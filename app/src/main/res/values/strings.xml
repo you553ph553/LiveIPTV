@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Live IPTV</string>
+    <string name="add_m3u_url">+ Adresse m3u</string>
+    <string name="add_m3u_file">+ Fichier m3u</string>
+    <string name="empty_playlists">Aucune liste. Ajoutez une adresse ou un fichier m3u.</string>
+    <string name="remote_hint">OK : ouvrir  •  Appui long : actualiser, renommer, supprimer</string>
+    <string name="search_channel_hint">Rechercher une chaîne</string>
+    <string name="groups_button">Groupes</string>
+    <string name="refresh_button">Actualiser</string>
+    <string name="all_groups">Tous les groupes</string>
+    <string name="action_refresh">Actualiser</string>
+    <string name="action_rename">Renommer</string>
+    <string name="action_delete">Supprimer</string>
+    <string name="action_cancel">Annuler</string>
+    <string name="action_save">Enregistrer</string>
+    <string name="action_add">Ajouter</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_back">Retour</string>
+    <string name="prev_channel">Chaîne précédente</string>
+    <string name="next_channel">Chaîne suivante</string>
+</resources>

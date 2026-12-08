@@ -1,0 +1,2 @@
+Pas de gradlew fourni. Android Studio telecharge Gradle 8.5 tout seul.
+En ligne de commande : gradle assembleDebug  (Gradle 8.5 + JDK 17)

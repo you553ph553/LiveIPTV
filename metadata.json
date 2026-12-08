@@ -1,0 +1,6 @@
+{
+  "name": "Live IPTV",
+  "description": "Lecteur IPTV M3U pour Android TV et téléphone avec recherche, groupes et lecteur ExoPlayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
