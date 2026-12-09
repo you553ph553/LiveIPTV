@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 private val LiveIptvColorScheme = darkColorScheme(
     primary = BroadcastBlue,
     onPrimary = TextPrimary,
-    primaryContainer = BroadcastBluePressed,
+    primaryContainer = BroadcastBlueDeep,
     onPrimaryContainer = TextPrimary,
     secondary = BroadcastCyan,
     onSecondary = CinemaBackground,

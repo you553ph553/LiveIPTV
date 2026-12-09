@@ -26,7 +26,7 @@ data class PlaylistEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("playlistId")]
+    indices = [Index("playlistId"), Index("isFavorite"), Index("lastWatchedAt")]
 )
 data class ChannelEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -37,5 +37,18 @@ data class ChannelEntity(
     val streamUrl: String,
     val logoUrl: String? = null,
     val userAgent: String? = null,
-    val referrer: String? = null
+    val referrer: String? = null,
+    val isFavorite: Boolean = false,
+    val lastWatchedAt: Long = 0L
+)
+
+@Entity(tableName = "recordings")
+data class RecordingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelName: String,
+    val groupTitle: String,
+    val filePath: String,
+    val fileSizeBytes: Long = 0L,
+    val durationMillis: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
 )

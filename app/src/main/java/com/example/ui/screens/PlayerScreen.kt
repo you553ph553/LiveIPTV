@@ -1,13 +1,19 @@
 package com.example.ui.screens
 
 import android.app.Activity
-import android.view.View
+import android.app.PictureInPictureParams
+import android.os.Build
+import android.util.Rational
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +28,23 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -37,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +66,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -58,6 +78,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -77,12 +98,20 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
+import com.example.data.AppSettings
+import com.example.data.AspectMode
 import com.example.data.ChannelEntity
+import com.example.data.RecordingProgress
 import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.BroadcastCyan
 import com.example.ui.theme.CinemaSurface
+import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.FavoriteGold
+import com.example.ui.theme.RecordingRed
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
@@ -90,6 +119,13 @@ import java.util.concurrent.TimeUnit
 fun PlayerScreen(
     channels: List<ChannelEntity>,
     initialChannelId: Long,
+    settings: AppSettings,
+    recordingProgress: RecordingProgress?,
+    isInPipMode: Boolean,
+    onMarkWatched: (Long) -> Unit,
+    onToggleFavorite: (ChannelEntity) -> Unit,
+    onToggleRecording: (ChannelEntity) -> Unit,
+    onOpenMultiView: (Long) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -101,14 +137,21 @@ fun PlayerScreen(
     }
 
     var currentIndex by remember(channels, initialChannelId) { mutableIntStateOf(initialIndex) }
-    var showOverlayBanner by remember { mutableStateOf(true) }
-    var isControllerVisible by remember { mutableStateOf(false) }
+    var showOverlay by remember { mutableStateOf(true) }
+    var showChannelPicker by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var retryCounter by remember { mutableIntStateOf(0) }
 
     val currentChannel = channels.getOrNull(currentIndex)
 
-    // Hide system bars for fullscreen TV/mobile playback
+    BackHandler(enabled = showOverlay || showChannelPicker) {
+        if (showChannelPicker) {
+            showChannelPicker = false
+        } else if (showOverlay) {
+            showOverlay = false
+        }
+    }
+
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
@@ -130,16 +173,28 @@ fun PlayerScreen(
             .build()
     }
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build()
+    val exoPlayer = remember { ExoPlayer.Builder(context).build() }
+
+    fun switchToPreviousChannel() {
+        if (channels.isNotEmpty()) {
+            currentIndex = if (currentIndex <= 0) channels.lastIndex else currentIndex - 1
+        }
     }
 
-    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    fun switchToNextChannel() {
+        if (channels.isNotEmpty()) {
+            currentIndex = if (currentIndex >= channels.lastIndex) 0 else currentIndex + 1
+        }
+    }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = error.localizedMessage ?: "Impossible de lire ce flux vidéo."
+                if (settings.autoPlayNextOnError && channels.size > 1) {
+                    switchToNextChannel()
+                } else {
+                    playbackError = error.localizedMessage ?: "Impossible de lire ce flux vidéo."
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -152,7 +207,14 @@ fun PlayerScreen(
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> exoPlayer.pause()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    val activity = context as? Activity
+                    val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                        (activity?.isInPictureInPictureMode == true)
+                    if (!inPip) {
+                        exoPlayer.pause()
+                    }
+                }
                 Lifecycle.Event.ON_RESUME -> {
                     if (exoPlayer.playbackState != Player.STATE_IDLE) {
                         exoPlayer.playWhenReady = true
@@ -170,14 +232,14 @@ fun PlayerScreen(
         }
     }
 
-    // Play current channel whenever index or retryCounter changes
-    LaunchedEffect(currentChannel?.id, retryCounter) {
+    LaunchedEffect(currentChannel?.id, retryCounter, settings.customUserAgent) {
         val ch = currentChannel ?: return@LaunchedEffect
         playbackError = null
-        showOverlayBanner = true
+        showOverlay = true
+        onMarkWatched(ch.id)
 
         val headers = buildMap {
-            put("User-Agent", ch.userAgent ?: "LiveIPTV/1.0 (Android)")
+            put("User-Agent", ch.userAgent ?: settings.customUserAgent)
             if (!ch.referrer.isNullOrBlank()) {
                 put("Referer", ch.referrer)
             }
@@ -192,11 +254,10 @@ fun PlayerScreen(
         exoPlayer.playWhenReady = true
     }
 
-    // Auto-hide channel title overlay after 4 seconds
-    LaunchedEffect(currentIndex, showOverlayBanner) {
-        if (showOverlayBanner) {
-            delay(4_000)
-            showOverlayBanner = false
+    LaunchedEffect(currentIndex, showOverlay, showChannelPicker, settings.overlayTimeoutSeconds) {
+        if (showOverlay && !showChannelPicker) {
+            delay(settings.overlayTimeoutSeconds * 1000L)
+            showOverlay = false
         }
     }
 
@@ -204,16 +265,22 @@ fun PlayerScreen(
         runCatching { focusRequester.requestFocus() }
     }
 
-    fun switchToPreviousChannel() {
-        if (channels.isNotEmpty()) {
-            currentIndex = if (currentIndex <= 0) channels.lastIndex else currentIndex - 1
+    fun enterPip() {
+        val activity = context as? Activity ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                activity.enterPictureInPictureMode(params)
+            }
         }
     }
 
-    fun switchToNextChannel() {
-        if (channels.isNotEmpty()) {
-            currentIndex = if (currentIndex >= channels.lastIndex) 0 else currentIndex + 1
-        }
+    val resizeMode = when (settings.aspectMode) {
+        AspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        AspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
     }
 
     Box(
@@ -222,6 +289,12 @@ fun PlayerScreen(
             .background(Color.Black)
             .focusRequester(focusRequester)
             .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                showOverlay = !showOverlay
+            }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -234,29 +307,22 @@ fun PlayerScreen(
                         true
                     }
                     Key.DirectionUp -> {
-                        if (!isControllerVisible) {
+                        if (!showOverlay && !showChannelPicker) {
                             switchToPreviousChannel()
                             true
-                        } else {
-                            false
-                        }
+                        } else false
                     }
                     Key.DirectionDown -> {
-                        if (!isControllerVisible) {
+                        if (!showOverlay && !showChannelPicker) {
                             switchToNextChannel()
                             true
-                        } else {
-                            false
-                        }
+                        } else false
                     }
                     Key.DirectionCenter, Key.Enter -> {
-                        if (!isControllerVisible) {
-                            showOverlayBanner = true
-                            playerViewRef?.showController()
+                        if (!showOverlay) {
+                            showOverlay = true
                             true
-                        } else {
-                            false
-                        }
+                        } else false
                     }
                     else -> false
                 }
@@ -266,130 +332,191 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    this.resizeMode = resizeMode
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    useController = true
-                    controllerShowTimeoutMs = 4000
-                    keepScreenOn = true
-                    setControllerVisibilityListener(
-                        PlayerView.ControllerVisibilityListener { visibility ->
-                            isControllerVisible = visibility == View.VISIBLE
-                            if (visibility == View.VISIBLE) {
-                                showOverlayBanner = true
-                            }
-                        }
-                    )
-                    playerViewRef = this
+                    useController = false
+                    keepScreenOn = settings.keepScreenOn
                 }
             },
             update = { view ->
-                if (view.player !== exoPlayer) {
-                    view.player = exoPlayer
-                }
+                if (view.player !== exoPlayer) view.player = exoPlayer
+                view.resizeMode = resizeMode
+                view.keepScreenOn = settings.keepScreenOn
             },
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("exo_player_view")
         )
 
-        // Top channel banner + touch/TV zap controls
+        // Recording Live Badge (always visible during recording unless in PiP)
+        if (!isInPipMode && recordingProgress != null) {
+            val mins = recordingProgress.elapsedSeconds / 60
+            val secs = recordingProgress.elapsedSeconds % 60
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xCC000000),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(20.dp)
+                    .testTag("player_rec_badge")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .background(RecordingRed, CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = String.format("REC %02d:%02d", mins, secs),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        // Top Channel Info Overlay
         AnimatedVisibility(
-            visible = showOverlayBanner || isControllerVisible,
+            visible = !isInPipMode && showOverlay && currentChannel != null,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(16.dp)
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(colors = listOf(Color(0xCC000000), Color.Transparent))
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xCC0D1117),
-                    modifier = Modifier.weight(1f, fill = false)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("player_back_button")
                     ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentChannel?.let { "${currentIndex + 1}. ${it.name}" }.orEmpty(),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("player_channel_title")
+                        )
+                        Text(
+                            text = currentChannel?.groupTitle.orEmpty(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFFCCCCCC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (channels.size > 1) {
                         IconButton(
-                            onClick = onBack,
+                            onClick = { switchToPreviousChannel() },
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("player_back_button")
+                                .testTag("prev_channel_button")
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = stringResource(R.string.prev_channel),
                                 tint = Color.White
                             )
                         }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Column {
-                            Text(
-                                text = currentChannel?.let { "${currentIndex + 1}. ${it.name}" } ?: "",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("player_channel_title")
+                        IconButton(
+                            onClick = { switchToNextChannel() },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("next_channel_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.next_channel),
+                                tint = Color.White
                             )
-                            if (!currentChannel?.groupTitle.isNullOrBlank()) {
-                                Text(
-                                    text = currentChannel?.groupTitle.orEmpty(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = BroadcastCyan,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
                 }
+            }
+        }
 
-                if (channels.size > 1) {
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xCC0D1117)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            IconButton(
-                                onClick = { switchToPreviousChannel() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("prev_channel_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                                    contentDescription = stringResource(R.string.prev_channel),
-                                    tint = Color.White
-                                )
-                            }
-                            IconButton(
-                                onClick = { switchToNextChannel() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("next_channel_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = stringResource(R.string.next_channel),
-                                    tint = Color.White
-                                )
-                            }
-                        }
+        // Bottom 5-button TV/Touch Overlay (Favori, Enregistrer, PIP, Multi-écran, Liste)
+        AnimatedVisibility(
+            visible = !isInPipMode && showOverlay && currentChannel != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xF2000000)))
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val ch = currentChannel!!
+                    OverlayActionButton(
+                        icon = if (ch.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        label = stringResource(R.string.overlay_fav),
+                        iconTint = if (ch.isFavorite) FavoriteGold else TextPrimary,
+                        testTag = "overlay_fav_button",
+                        onClick = { onToggleFavorite(ch) }
+                    )
+                    val isRec = recordingProgress != null
+                    OverlayActionButton(
+                        icon = Icons.Rounded.FiberManualRecord,
+                        label = if (isRec) stringResource(R.string.overlay_stop_rec) else stringResource(R.string.overlay_rec),
+                        iconTint = if (isRec) RecordingRed else TextPrimary,
+                        testTag = "overlay_rec_button",
+                        onClick = { onToggleRecording(ch) }
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        OverlayActionButton(
+                            icon = Icons.Rounded.PictureInPictureAlt,
+                            label = stringResource(R.string.overlay_pip),
+                            testTag = "overlay_pip_button",
+                            onClick = { enterPip() }
+                        )
                     }
+                    OverlayActionButton(
+                        icon = Icons.Rounded.GridView,
+                        label = stringResource(R.string.overlay_multi),
+                        testTag = "overlay_multi_button",
+                        onClick = { onOpenMultiView(ch.id) }
+                    )
+                    OverlayActionButton(
+                        icon = Icons.AutoMirrored.Rounded.List,
+                        label = stringResource(R.string.overlay_list),
+                        testTag = "overlay_list_button",
+                        onClick = { showChannelPicker = true }
+                    )
                 }
             }
         }
@@ -427,13 +554,16 @@ fun PlayerScreen(
                         Text(
                             text = playbackError.orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                         Spacer(modifier = Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = { retryCounter++ },
-                                colors = ButtonDefaults.buttonColors(containerColor = BroadcastBlue),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BroadcastBlue,
+                                    contentColor = Color(0xFF0E1014)
+                                ),
                                 modifier = Modifier.testTag("player_retry_button")
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null)
@@ -451,6 +581,173 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showChannelPicker) {
+        AlertDialog(
+            onDismissRequest = { showChannelPicker = false },
+            title = { Text("Changer de chaîne") },
+            text = {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                ) {
+                    itemsIndexed(channels, key = { _, ch -> ch.id }) { idx, ch ->
+                        val selected = idx == currentIndex
+                        Surface(
+                            onClick = {
+                                currentIndex = idx
+                                showChannelPicker = false
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) BroadcastBlue else CinemaSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. ${ch.name}",
+                                    color = if (selected) Color(0xFF0E1014) else TextPrimary,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showChannelPicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun OverlayActionButton(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color = TextPrimary,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val bg = if (isFocused) TextPrimary else CinemaSurfaceVariant
+    val fg = if (isFocused) Color(0xFF0E1014) else TextPrimary
+    val effectiveTint = if (isFocused) Color(0xFF0E1014) else iconTint
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .testTag(testTag)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = effectiveTint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun RecordingPlayerScreen(
+    title: String,
+    filePath: String,
+    settings: AppSettings,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(filePath))))
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { exoPlayer.release() }
+    }
+
+    val resizeMode = when (settings.aspectMode) {
+        AspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        AspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    this.resizeMode = resizeMode
+                    useController = true
+                    keepScreenOn = settings.keepScreenOn
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xAA000000),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = Color.White
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

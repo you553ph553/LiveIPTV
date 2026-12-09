@@ -17,3 +17,20 @@ data class PlayerRoute(
     val selectedGroup: String? = null,
     val searchQuery: String = ""
 )
+
+@Serializable
+data class RecordingPlayerRoute(
+    val title: String,
+    val filePath: String
+)
+
+@Serializable
+data class MultiViewRoute(
+    val initialChannelId: Long = 0L
+)
+
+@Serializable
+data object RecordingsRoute
+
+@Serializable
+data object SettingsRoute

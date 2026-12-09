@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,27 +23,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,23 +65,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.ui.ChannelsScreenState
 import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.BroadcastCyan
 import com.example.ui.theme.CinemaBackground
+import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.FavoriteGold
+import com.example.ui.theme.RecordingRed
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
 @Composable
 fun ChannelsScreen(
@@ -92,11 +95,13 @@ fun ChannelsScreen(
     onSearchChange: (String) -> Unit,
     onSelectGroup: (String?) -> Unit,
     onRefresh: () -> Unit,
-    onOpenChannel: (ChannelEntity) -> Unit
+    onOpenChannel: (ChannelEntity) -> Unit,
+    onToggleFavorite: (ChannelEntity) -> Unit,
+    onStartRecording: (ChannelEntity) -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    var showGroupsDialog by remember { mutableStateOf(false) }
+    var channelOptionsTarget by remember { mutableStateOf<ChannelEntity?>(null) }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -114,9 +119,7 @@ fun ChannelsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xFF131B29), CinemaBackground)
-                    )
+                    Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
                 )
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
@@ -124,8 +127,8 @@ fun ChannelsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1100.dp)
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .widthIn(max = 1200.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
                 // Header
                 Row(
@@ -141,145 +144,141 @@ fun ChannelsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
-                            tint = MaterialTheme.colorScheme.onBackground
+                            tint = TextPrimary
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
+                    Spacer(modifier = Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = state.playlist?.name ?: "Chaînes",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${state.channels.size} affichée(s) sur ${state.totalCount} chaînes",
+                            text = "${state.channels.size} affichée(s) sur ${state.totalCount} • Appui long : favori / enregistrer",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("refresh_channels_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.refresh_button),
+                            tint = BroadcastBlue
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                if (isBusy) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = BroadcastBlue
+                    )
+                }
 
-                // Search + Groups + Refresh controls (adaptive for compact phone vs wide TV)
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val isCompact = maxWidth < 580.dp
-                    if (isCompact) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useTwoPane = maxWidth >= 680.dp
+
+                    if (useTwoPane) {
+                        // TV / Tablet two-pane layout matching activity_channels.xml
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .width(240.dp)
+                                    .fillMaxHeight()
+                                    .padding(end = 18.dp)
+                            ) {
+                                item {
+                                    GroupSidebarItem(
+                                        name = stringResource(R.string.all_groups),
+                                        count = state.totalCount,
+                                        selected = state.selectedGroup == null,
+                                        onClick = { onSelectGroup(null) }
+                                    )
+                                }
+                                items(state.groups, key = { it.name }) { grp ->
+                                    GroupSidebarItem(
+                                        name = grp.name,
+                                        count = grp.count,
+                                        selected = state.selectedGroup == grp.name,
+                                        onClick = { onSelectGroup(grp.name) }
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                SearchChannelField(
+                                    query = state.searchQuery,
+                                    onQueryChange = onSearchChange,
+                                    onSearchDone = { keyboardController?.hide() },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                ChannelsListBody(
+                                    channels = state.channels,
+                                    onOpenChannel = onOpenChannel,
+                                    onLongClickChannel = { channelOptionsTarget = it }
+                                )
+                            }
+                        }
+                    } else {
+                        // Phone compact layout with horizontal group pills
+                        Column(modifier = Modifier.fillMaxSize()) {
                             SearchChannelField(
                                 query = state.searchQuery,
                                 onQueryChange = onSearchChange,
                                 onSearchDone = { keyboardController?.hide() },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                GroupsFilterButton(
-                                    selectedGroup = state.selectedGroup,
-                                    onClick = { showGroupsDialog = true },
-                                    modifier = Modifier.weight(1f)
+                                FilterChip(
+                                    selected = state.selectedGroup == null,
+                                    onClick = { onSelectGroup(null) },
+                                    label = { Text("${stringResource(R.string.all_groups)} (${state.totalCount})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CinemaSurfaceElevated,
+                                        selectedLabelColor = BroadcastBlue
+                                    )
                                 )
-                                RefreshChannelsButton(
-                                    enabled = !isBusy,
-                                    onClick = onRefresh,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                state.groups.forEach { grp ->
+                                    FilterChip(
+                                        selected = state.selectedGroup == grp.name,
+                                        onClick = { onSelectGroup(grp.name) },
+                                        label = { Text("${grp.name} (${grp.count})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = CinemaSurfaceElevated,
+                                            selectedLabelColor = BroadcastBlue
+                                        )
+                                    )
+                                }
                             }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            SearchChannelField(
-                                query = state.searchQuery,
-                                onQueryChange = onSearchChange,
-                                onSearchDone = { keyboardController?.hide() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            GroupsFilterButton(
-                                selectedGroup = state.selectedGroup,
-                                onClick = { showGroupsDialog = true }
-                            )
-                            RefreshChannelsButton(
-                                enabled = !isBusy,
-                                onClick = onRefresh
-                            )
-                        }
-                    }
-                }
-
-                if (state.selectedGroup != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AssistChip(
-                        onClick = { onSelectGroup(null) },
-                        label = { Text("Groupe : ${state.selectedGroup}") },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Effacer le filtre",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = CinemaSurfaceElevated,
-                            labelColor = BroadcastCyan
-                        )
-                    )
-                }
-
-                if (isBusy) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = BroadcastCyan
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (state.channels.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tv,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Aucune chaîne ne correspond à votre recherche.",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 290.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(state.channels, key = { _, ch -> ch.id }) { index, channel ->
-                            ChannelRowCard(
-                                index = index + 1,
-                                channel = channel,
-                                onClick = { onOpenChannel(channel) }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ChannelsListBody(
+                                channels = state.channels,
+                                onOpenChannel = onOpenChannel,
+                                onLongClickChannel = { channelOptionsTarget = it }
                             )
                         }
                     }
@@ -288,44 +287,73 @@ fun ChannelsScreen(
         }
     }
 
-    if (showGroupsDialog) {
+    channelOptionsTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { showGroupsDialog = false },
-            title = { Text("Groupes de chaînes") },
+            onDismissRequest = { channelOptionsTarget = null },
+            title = {
+                Text(
+                    text = target.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                        .testTag("groups_dialog")
-                ) {
-                    item {
-                        GroupOptionItem(
-                            name = stringResource(R.string.all_groups),
-                            count = state.totalCount,
-                            isSelected = state.selectedGroup == null,
-                            onClick = {
-                                onSelectGroup(null)
-                                showGroupsDialog = false
-                            }
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        onClick = {
+                            channelOptionsTarget = null
+                            onToggleFavorite(target)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = CinemaSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (target.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = null,
+                                tint = FavoriteGold
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = if (target.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                                color = TextPrimary
+                            )
+                        }
                     }
-                    items(state.groups, key = { it.name }) { group ->
-                        GroupOptionItem(
-                            name = group.name,
-                            count = group.count,
-                            isSelected = state.selectedGroup == group.name,
-                            onClick = {
-                                onSelectGroup(group.name)
-                                showGroupsDialog = false
-                            }
-                        )
+
+                    Surface(
+                        onClick = {
+                            channelOptionsTarget = null
+                            onStartRecording(target)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = CinemaSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FiberManualRecord,
+                                contentDescription = null,
+                                tint = RecordingRed
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Enregistrer le flux",
+                                color = TextPrimary
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGroupsDialog = false }) {
+                TextButton(onClick = { channelOptionsTarget = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -344,13 +372,11 @@ private fun SearchChannelField(
         value = query,
         onValueChange = onQueryChange,
         placeholder = { Text(stringResource(R.string.search_channel_hint)) },
-        leadingIcon = {
-            Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
-        },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQueryChange("") }) {
-                    Icon(imageVector = Icons.Rounded.Close, contentDescription = "Effacer")
+                    Icon(Icons.Rounded.Close, contentDescription = "Effacer")
                 }
             }
         },
@@ -363,73 +389,30 @@ private fun SearchChannelField(
 }
 
 @Composable
-private fun GroupsFilterButton(
-    selectedGroup: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier
-            .height(52.dp)
-            .testTag("groups_button")
-    ) {
-        Icon(imageVector = Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = selectedGroup ?: stringResource(R.string.groups_button),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun RefreshChannelsButton(
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = BroadcastBlue),
-        modifier = modifier
-            .height(52.dp)
-            .testTag("refresh_channels_button")
-    ) {
-        Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = stringResource(R.string.refresh_button),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ChannelRowCard(
-    index: Int,
-    channel: ChannelEntity,
+private fun GroupSidebarItem(
+    name: String,
+    count: Int,
+    selected: Boolean,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val bg = when {
+        isFocused -> TextPrimary
+        selected -> CinemaSurfaceElevated
+        else -> CinemaSurface
+    }
+    val textColor = if (isFocused) Color(0xFF0E1014) else TextPrimary
+    val countColor = if (isFocused) Color(0xFF3C4043) else TextSecondary
+
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) CinemaSurfaceElevated else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) BroadcastBlue else MaterialTheme.colorScheme.outline
-        ),
-        tonalElevation = if (isFocused) 6.dp else 1.dp,
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("channel_card_${channel.id}")
     ) {
         Row(
             modifier = Modifier
@@ -437,93 +420,10 @@ private fun ChannelRowCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = CinemaSurfaceVariant,
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (!channel.logoUrl.isNullOrBlank()) {
-                        SubcomposeAsyncImage(
-                            model = channel.logoUrl,
-                            contentDescription = channel.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
-                            error = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tv,
-                                    contentDescription = null,
-                                    tint = BroadcastCyan
-                                )
-                            }
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Tv,
-                            contentDescription = null,
-                            tint = BroadcastCyan
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "$index. ${channel.name}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = channel.groupTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = "Lire ${channel.name}",
-                tint = if (isFocused) Color.White else BroadcastBlue
-            )
-        }
-    }
-}
-
-@Composable
-private fun GroupOptionItem(
-    name: String,
-    count: Int,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) BroadcastBlue else CinemaSurfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
             Text(
                 text = name,
                 style = MaterialTheme.typography.bodyLarge,
-                color = Color.White,
+                color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -531,9 +431,131 @@ private fun GroupOptionItem(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isSelected) Color.White else BroadcastCyan
+                style = MaterialTheme.typography.bodyMedium,
+                color = countColor
             )
+        }
+    }
+}
+
+@Composable
+private fun ChannelsListBody(
+    channels: List<ChannelEntity>,
+    onOpenChannel: (ChannelEntity) -> Unit,
+    onLongClickChannel: (ChannelEntity) -> Unit
+) {
+    if (channels.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Rounded.Tv,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(46.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Aucune chaîne ne correspond à votre recherche.",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextSecondary
+                )
+            }
+        }
+    } else {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            itemsIndexed(channels, key = { _, ch -> ch.id }) { index, channel ->
+                ChannelRowCard(
+                    index = index + 1,
+                    channel = channel,
+                    onClick = { onOpenChannel(channel) },
+                    onLongClick = { onLongClickChannel(channel) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChannelRowCard(
+    index: Int,
+    channel: ChannelEntity,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
+        border = BorderStroke(
+            width = if (isFocused) 2.dp else 1.dp,
+            color = if (isFocused) Color.White else Color(0xFF2B2F38)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("channel_card_${channel.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChannelThumbBox(
+                logoUrl = channel.logoUrl,
+                modifier = Modifier.size(76.dp, 46.dp)
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$index. ${channel.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = channel.groupTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (channel.isFavorite) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = "Favori",
+                    tint = FavoriteGold,
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .size(22.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onLongClick,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options pour ${channel.name}",
+                    tint = TextSecondary
+                )
+            }
         }
     }
 }

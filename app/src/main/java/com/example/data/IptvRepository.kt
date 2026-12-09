@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -29,7 +30,33 @@ class IptvRepository(
 
     fun observeChannels(playlistId: Long): Flow<List<ChannelEntity>> = dao.observeChannels(playlistId)
 
+    fun observeAllChannels(): Flow<List<ChannelEntity>> = dao.observeAllChannels()
+
+    fun observeFavoriteChannels(): Flow<List<ChannelEntity>> = dao.observeFavoriteChannels()
+
+    fun observeRecentChannels(): Flow<List<ChannelEntity>> = dao.observeRecentChannels()
+
+    fun observeRecordings(): Flow<List<RecordingEntity>> = dao.observeRecordings()
+
     suspend fun getChannels(playlistId: Long): List<ChannelEntity> = dao.getChannels(playlistId)
+
+    suspend fun toggleFavorite(channelId: Long): Boolean {
+        val current = dao.getChannelById(channelId) ?: return false
+        val next = !current.isFavorite
+        dao.setChannelFavorite(channelId, next)
+        return next
+    }
+
+    suspend fun markChannelWatched(channelId: Long) {
+        dao.markChannelWatched(channelId, System.currentTimeMillis())
+    }
+
+    suspend fun saveRecording(recording: RecordingEntity): Long = dao.insertRecording(recording)
+
+    suspend fun deleteRecording(recording: RecordingEntity) = withContext(Dispatchers.IO) {
+        runCatching { File(recording.filePath).delete() }
+        dao.deleteRecordingById(recording.id)
+    }
 
     suspend fun addPlaylistFromUrl(rawUrl: String, customName: String?): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
@@ -152,7 +179,7 @@ class IptvRepository(
     private fun fetchUrlContent(url: String): String {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "LiveIPTV/1.0 (Android)")
+            .header("User-Agent", "LiveIPTV/2.0 (Android)")
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {

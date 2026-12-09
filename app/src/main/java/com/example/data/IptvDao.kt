@@ -25,6 +25,24 @@ interface IptvDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY position ASC")
     suspend fun getChannels(playlistId: Long): List<ChannelEntity>
 
+    @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC")
+    fun observeAllChannels(): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels WHERE isFavorite = 1 ORDER BY name COLLATE NOCASE ASC")
+    fun observeFavoriteChannels(): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 20")
+    fun observeRecentChannels(): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels WHERE id = :channelId")
+    suspend fun getChannelById(channelId: Long): ChannelEntity?
+
+    @Query("UPDATE channels SET isFavorite = :isFavorite WHERE id = :channelId")
+    suspend fun setChannelFavorite(channelId: Long, isFavorite: Boolean)
+
+    @Query("UPDATE channels SET lastWatchedAt = :watchedAt WHERE id = :channelId")
+    suspend fun markChannelWatched(channelId: Long, watchedAt: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
@@ -49,15 +67,36 @@ interface IptvDao {
         channels: List<ChannelEntity>,
         rawCache: String?
     ) {
+        val existing = getChannels(playlistId)
+        val favUrls = existing.filter { it.isFavorite }.map { it.streamUrl }.toSet()
+        val watchedByUrl = existing.filter { it.lastWatchedAt > 0L }
+            .associate { it.streamUrl to it.lastWatchedAt }
+
+        val merged = channels.map { ch ->
+            ch.copy(
+                isFavorite = ch.streamUrl in favUrls,
+                lastWatchedAt = watchedByUrl[ch.streamUrl] ?: 0L
+            )
+        }
+
         deleteChannelsForPlaylist(playlistId)
-        if (channels.isNotEmpty()) {
-            insertChannels(channels)
+        if (merged.isNotEmpty()) {
+            insertChannels(merged)
         }
         updatePlaylistMeta(
             playlistId = playlistId,
-            count = channels.size,
+            count = merged.size,
             updatedAt = System.currentTimeMillis(),
             rawCache = rawCache
         )
     }
+
+    @Query("SELECT * FROM recordings ORDER BY createdAt DESC")
+    fun observeRecordings(): Flow<List<RecordingEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecording(recording: RecordingEntity): Long
+
+    @Query("DELETE FROM recordings WHERE id = :id")
+    suspend fun deleteRecordingById(id: Long)
 }

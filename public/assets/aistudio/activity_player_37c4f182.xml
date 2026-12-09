@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:resize_mode="fit"
+        app:show_buffering="when_playing"
+        app:use_controller="false" />
+
+    <LinearLayout
+        android:id="@+id/info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/overlay_top"
+        android:orientation="vertical"
+        android:padding="28dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="28sp" />
+
+        <TextView
+            android:id="@+id/tvGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#CCCCCC"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvRec"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="24dp"
+        android:background="@drawable/rec_bg"
+        android:drawableStart="@drawable/ic_record"
+        android:drawablePadding="8dp"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/overlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/overlay_bottom"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="32dp"
+        android:paddingTop="60dp"
+        android:paddingEnd="32dp"
+        android:paddingBottom="28dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/btnFav"
+            style="@style/OverlayBtn"
+            android:drawableTop="@drawable/ic_star_border"
+            android:text="Favori" />
+
+        <TextView
+            android:id="@+id/btnRec"
+            style="@style/OverlayBtn"
+            android:drawableTop="@drawable/ic_record"
+            android:text="Enregistrer" />
+
+        <TextView
+            android:id="@+id/btnPip"
+            style="@style/OverlayBtn"
+            android:drawableTop="@drawable/ic_pip"
+            android:text="PIP" />
+
+        <TextView
+            android:id="@+id/btnMulti"
+            style="@style/OverlayBtn"
+            android:drawableTop="@drawable/ic_grid"
+            android:text="Multi-écran" />
+
+        <TextView
+            android:id="@+id/btnList"
+            style="@style/OverlayBtn"
+            android:drawableTop="@drawable/ic_list"
+            android:text="Liste" />
+    </LinearLayout>
+</FrameLayout>

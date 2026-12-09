@@ -19,4 +19,22 @@
     <string name="action_back">Retour</string>
     <string name="prev_channel">Chaîne précédente</string>
     <string name="next_channel">Chaîne suivante</string>
+
+    <string name="nav_home">Accueil</string>
+    <string name="nav_recordings">Enregistrements</string>
+    <string name="nav_settings">Réglages</string>
+    <string name="hero_play">Regarder</string>
+    <string name="favorites_section">Favoris</string>
+    <string name="recent_section">Récemment regardées</string>
+    <string name="playlists_section">Mes listes M3U</string>
+    <string name="overlay_fav">Favori</string>
+    <string name="overlay_rec">Enregistrer</string>
+    <string name="overlay_stop_rec">Arrêter REC</string>
+    <string name="overlay_pip">PIP</string>
+    <string name="overlay_multi">Multi-écran</string>
+    <string name="overlay_list">Liste</string>
+    <string name="recordings_empty">Aucun enregistrement. Pendant la lecture, appuyez sur OK puis « Enregistrer ».</string>
+    <string name="settings_subtitle">Lecture, enregistrement et affichage de Live IPTV.</string>
+    <string name="multi_view_title">Multi-écran</string>
+    <string name="multi_view_hint">OK sur une fenêtre : choisir une chaîne • Le son suit la fenêtre sélectionnée</string>
 </resources>

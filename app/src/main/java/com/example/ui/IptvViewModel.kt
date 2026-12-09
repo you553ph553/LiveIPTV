@@ -4,10 +4,16 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppSettings
+import com.example.data.AspectMode
 import com.example.data.ChannelEntity
 import com.example.data.IptvDatabase
 import com.example.data.IptvRepository
 import com.example.data.PlaylistEntity
+import com.example.data.RecordingEntity
+import com.example.data.RecordingProgress
+import com.example.data.SettingsStore
+import com.example.data.StreamRecorder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,13 +43,28 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         context = application.applicationContext,
         dao = IptvDatabase.getInstance(application).iptvDao()
     )
+    private val settingsStore = SettingsStore(application.applicationContext)
+    private val streamRecorder = StreamRecorder(application.applicationContext, viewModelScope)
 
     val playlists: StateFlow<List<PlaylistEntity>> = repository.observePlaylists()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList()
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val favoriteChannels: StateFlow<List<ChannelEntity>> = repository.observeFavoriteChannels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentChannels: StateFlow<List<ChannelEntity>> = repository.observeRecentChannels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allChannels: StateFlow<List<ChannelEntity>> = repository.observeAllChannels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recordings: StateFlow<List<RecordingEntity>> = repository.observeRecordings()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    val recordingProgress: StateFlow<RecordingProgress?> = streamRecorder.progress
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -53,6 +74,8 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedGroup = MutableStateFlow<String?>(null)
+
+    fun recordingsFolderPath(): String = streamRecorder.getRecordingsDir().absolutePath
 
     fun clearFeedback() {
         _feedbackMessage.value = null
@@ -116,6 +139,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         selectedGroup: String?,
         searchQuery: String
     ): List<ChannelEntity> {
+        if (playlistId <= 0L) {
+            return allChannels.value
+        }
         val all = repository.getChannels(playlistId)
         val trimmed = searchQuery.trim()
         val filtered = all.filter { ch ->
@@ -126,6 +152,52 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             matchesGroup && matchesQuery
         }
         return filtered.ifEmpty { all }
+    }
+
+    fun toggleFavorite(channel: ChannelEntity) {
+        viewModelScope.launch {
+            val added = repository.toggleFavorite(channel.id)
+            _feedbackMessage.value = if (added) {
+                "${channel.name} ajoutée aux favoris"
+            } else {
+                "${channel.name} retirée des favoris"
+            }
+        }
+    }
+
+    fun markChannelWatched(channelId: Long) {
+        viewModelScope.launch {
+            repository.markChannelWatched(channelId)
+        }
+    }
+
+    fun toggleRecording(channel: ChannelEntity) {
+        if (recordingProgress.value != null) {
+            streamRecorder.stopRecording()
+            _feedbackMessage.value = "Enregistrement arrêté"
+        } else {
+            _feedbackMessage.value = "Enregistrement démarré : ${channel.name}"
+            streamRecorder.startRecording(
+                channel = channel,
+                defaultUserAgent = settings.value.customUserAgent
+            ) { saved, err ->
+                viewModelScope.launch {
+                    if (saved != null) {
+                        repository.saveRecording(saved)
+                        _feedbackMessage.value = "Enregistrement sauvegardé : ${saved.channelName}"
+                    } else if (!err.isNullOrBlank()) {
+                        _feedbackMessage.value = err
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteRecording(recording: RecordingEntity) {
+        viewModelScope.launch {
+            repository.deleteRecording(recording)
+            _feedbackMessage.value = "Enregistrement supprimé"
+        }
     }
 
     fun addPlaylistFromUrl(url: String, customName: String?, onSuccess: (Long) -> Unit = {}) {
@@ -181,5 +253,30 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             repository.deletePlaylist(playlistId)
             _feedbackMessage.value = "Liste supprimée"
         }
+    }
+
+    fun setAspectMode(mode: AspectMode) {
+        viewModelScope.launch { settingsStore.setAspectMode(mode) }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setKeepScreenOn(enabled) }
+    }
+
+    fun setAutoPlayNextOnError(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setAutoPlayNextOnError(enabled) }
+    }
+
+    fun setOverlayTimeoutSeconds(seconds: Int) {
+        viewModelScope.launch { settingsStore.setOverlayTimeoutSeconds(seconds) }
+    }
+
+    fun setCustomUserAgent(ua: String) {
+        viewModelScope.launch { settingsStore.setCustomUserAgent(ua) }
+    }
+
+    override fun onCleared() {
+        streamRecorder.stopRecording()
+        super.onCleared()
     }
 }

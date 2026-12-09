@@ -5,11 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,8 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,8 +38,11 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,31 +73,47 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.data.ChannelEntity
 import com.example.data.PlaylistEntity
+import com.example.ui.components.TopNavBar
+import com.example.ui.components.TopTab
 import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.BroadcastCyan
+import com.example.ui.theme.BroadcastBlueDeep
 import com.example.ui.theme.CinemaBackground
+import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.FavoriteGold
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
 @Composable
 fun PlaylistsScreen(
     playlists: List<PlaylistEntity>,
+    favoriteChannels: List<ChannelEntity>,
+    recentChannels: List<ChannelEntity>,
+    allChannels: List<ChannelEntity>,
     isBusy: Boolean,
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
+    onNavigateRecordings: () -> Unit,
+    onNavigateMultiView: () -> Unit,
+    onNavigateSettings: () -> Unit,
     onAddUrl: (url: String, customName: String?) -> Unit,
     onAddFileUri: (uri: Uri) -> Unit,
     onOpenPlaylist: (PlaylistEntity) -> Unit,
+    onPlayChannel: (ChannelEntity) -> Unit,
     onRefreshPlaylist: (PlaylistEntity) -> Unit,
     onRenamePlaylist: (PlaylistEntity, String) -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit
@@ -119,6 +139,16 @@ fun PlaylistsScreen(
         }
     }
 
+    val heroChannel = recentChannels.firstOrNull()
+        ?: favoriteChannels.firstOrNull()
+        ?: allChannels.firstOrNull()
+    val heroKicker = when {
+        recentChannels.isNotEmpty() -> "REPRENDRE LA LECTURE"
+        favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORI"
+        heroChannel != null -> "EN DIRECT"
+        else -> "LIVE IPTV 2.0"
+    }
+
     Scaffold(
         containerColor = CinemaBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -128,9 +158,7 @@ fun PlaylistsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xFF131B29), CinemaBackground)
-                    )
+                    Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
                 )
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
@@ -138,166 +166,198 @@ fun PlaylistsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 860.dp)
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    .widthIn(max = 1140.dp)
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.White,
-                            tonalElevation = 4.dp,
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_launcher_artwork),
-                                contentDescription = stringResource(R.string.app_name),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = "${playlists.size} liste(s) enregistrée(s)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Action buttons: + Adresse m3u & + Fichier m3u
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = { showAddUrlDialog = true },
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = BroadcastBlue),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("add_url_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AddLink,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.add_m3u_url),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("add_file_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.add_m3u_file),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                TopNavBar(
+                    activeTab = TopTab.HOME,
+                    onNavigateHome = {},
+                    onNavigateRecordings = onNavigateRecordings,
+                    onNavigateMultiView = onNavigateMultiView,
+                    onNavigateSettings = onNavigateSettings
+                )
 
                 if (isBusy) {
-                    Spacer(modifier = Modifier.height(12.dp))
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = BroadcastCyan
+                        color = BroadcastBlue
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = stringResource(R.string.remote_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (playlists.isEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CinemaSurface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = CinemaSurfaceVariant,
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LiveTv,
-                                        contentDescription = null,
-                                        tint = BroadcastCyan,
-                                        modifier = Modifier.size(32.dp)
-                                    )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    // Hero Banner Card
+                    item {
+                        HeroBannerCard(
+                            kicker = heroKicker,
+                            channel = heroChannel,
+                            onAction = {
+                                if (heroChannel != null) {
+                                    onPlayChannel(heroChannel)
+                                } else {
+                                    showAddUrlDialog = true
                                 }
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                        )
+                    }
+
+                    // Add M3U URL / File buttons
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(
+                                onClick = { showAddUrlDialog = true },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BroadcastBlue,
+                                    contentColor = Color(0xFF0E1014)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("add_url_button")
+                            ) {
+                                Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.add_m3u_url),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            FilledTonalButton(
+                                onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = CinemaSurfaceVariant,
+                                    contentColor = TextPrimary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("add_file_button")
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.add_m3u_file),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Favorites horizontal row
+                    if (favoriteChannels.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = FavoriteGold,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.favorites_section),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = TextPrimary
+                                    )
+                                }
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
+                                        HomeChannelCard(
+                                            channel = ch,
+                                            onClick = { onPlayChannel(ch) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Recent channels horizontal row
+                    if (recentChannels.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = stringResource(R.string.recent_section),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = TextPrimary
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(recentChannels, key = { "rec_${it.id}" }) { ch ->
+                                        HomeChannelCard(
+                                            channel = ch,
+                                            onClick = { onPlayChannel(ch) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Playlists section header
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = stringResource(R.string.empty_playlists),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = stringResource(R.string.playlists_section),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TextPrimary
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Importez une URL M3U/M3U8 ou un fichier depuis votre appareil.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = stringResource(R.string.remote_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
                             )
                         }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
+
+                    if (playlists.isEmpty()) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = CinemaSurface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LiveTv,
+                                        contentDescription = null,
+                                        tint = BroadcastBlue,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = stringResource(R.string.empty_playlists),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                         items(playlists, key = { it.id }) { playlist ->
                             PlaylistRowCard(
                                 playlist = playlist,
@@ -333,7 +393,7 @@ fun PlaylistsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OptionActionRow(
                         icon = Icons.Rounded.Refresh,
                         label = stringResource(R.string.action_refresh),
@@ -411,6 +471,229 @@ fun PlaylistsScreen(
     }
 }
 
+@Composable
+private fun HeroBannerCard(
+    kicker: String,
+    channel: ChannelEntity?,
+    onAction: () -> Unit
+) {
+    var btnFocused by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
+            )
+    ) {
+        val isCompact = maxWidth < 560.dp
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChannelThumbBox(logoUrl = channel?.logoUrl, modifier = Modifier.size(72.dp, 46.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = kicker,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BroadcastBlue
+                        )
+                        Text(
+                            text = channel?.name ?: "Bienvenue sur Live IPTV",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = channel?.groupTitle ?: "Ajoutez une liste M3U pour commencer",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFB8C0CC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Button(
+                    onClick = onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (btnFocused) Color.White else BroadcastBlue,
+                        contentColor = Color(0xFF0E1014)
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .onFocusChanged { btnFocused = it.isFocused }
+                        .testTag("hero_action_button")
+                ) {
+                    Icon(
+                        imageVector = if (channel != null) Icons.Rounded.PlayArrow else Icons.Rounded.AddLink,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.add_m3u_url),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(26.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ChannelThumbBox(logoUrl = channel?.logoUrl, modifier = Modifier.size(136.dp, 78.dp))
+                Spacer(modifier = Modifier.width(22.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = kicker,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = BroadcastBlue
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = channel?.name ?: "Bienvenue sur Live IPTV",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = channel?.groupTitle ?: "Ajoutez une liste M3U ou un fichier pour regarder vos chaînes",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color(0xFFB8C0CC),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Button(
+                    onClick = onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (btnFocused) Color.White else BroadcastBlue,
+                        contentColor = Color(0xFF0E1014)
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .onFocusChanged { btnFocused = it.isFocused }
+                        .testTag("hero_action_button")
+                ) {
+                    Icon(
+                        imageVector = if (channel != null) Icons.Rounded.PlayArrow else Icons.Rounded.AddLink,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.add_m3u_url),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeChannelCard(
+    channel: ChannelEntity,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
+        border = BorderStroke(
+            width = if (isFocused) 3.dp else 1.dp,
+            color = if (isFocused) Color.White else OutlineSubtleColor
+        ),
+        modifier = Modifier
+            .width(196.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("home_channel_card_${channel.id}")
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            ChannelThumbBox(
+                logoUrl = channel.logoUrl,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(98.dp)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = channel.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = channel.groupTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun ChannelThumbBox(
+    logoUrl: String?,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF0E1014),
+        modifier = modifier
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            if (!logoUrl.isNullOrBlank()) {
+                SubcomposeAsyncImage(
+                    model = logoUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp),
+                    error = {
+                        Icon(
+                            imageVector = Icons.Rounded.Tv,
+                            contentDescription = null,
+                            tint = Color(0xFF5F6368)
+                        )
+                    }
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Tv,
+                    contentDescription = null,
+                    tint = Color(0xFF5F6368)
+                )
+            }
+        }
+    }
+}
+
+private val OutlineSubtleColor = Color(0xFF2B2F38)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistRowCard(
@@ -423,12 +706,11 @@ private fun PlaylistRowCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) CinemaSurfaceElevated else CinemaSurface,
+        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
         border = BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) BroadcastBlue else MaterialTheme.colorScheme.outline
+            color = if (isFocused) Color.White else OutlineSubtleColor
         ),
-        tonalElevation = if (isFocused) 6.dp else 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -458,7 +740,7 @@ private fun PlaylistRowCard(
                             Icons.Rounded.Public
                         },
                         contentDescription = null,
-                        tint = if (isFocused) Color.White else BroadcastCyan
+                        tint = if (isFocused) Color(0xFF0E1014) else BroadcastBlue
                     )
                 }
             }
@@ -469,7 +751,7 @@ private fun PlaylistRowCard(
                 Text(
                     text = playlist.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -478,7 +760,7 @@ private fun PlaylistRowCard(
                 Text(
                     text = "${playlist.channelCount} chaînes • $kindLabel",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -493,7 +775,7 @@ private fun PlaylistRowCard(
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Options de ${playlist.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = TextSecondary
                 )
             }
         }
@@ -504,7 +786,7 @@ private fun PlaylistRowCard(
 private fun OptionActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
+    tint: Color = TextPrimary,
     testTag: String,
     onClick: () -> Unit
 ) {

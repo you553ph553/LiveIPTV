@@ -6,8 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class],
-    version = 1,
+    entities = [PlaylistEntity::class, ChannelEntity::class, RecordingEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class IptvDatabase : RoomDatabase() {
@@ -23,7 +23,10 @@ abstract class IptvDatabase : RoomDatabase() {
                     context.applicationContext,
                     IptvDatabase::class.java,
                     "live_iptv.db"
-                ).build().also { instance = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { instance = it }
             }
         }
     }
