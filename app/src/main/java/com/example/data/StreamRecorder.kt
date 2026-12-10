@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,6 +48,9 @@ class StreamRecorder(
 
     private var activeJob: Job? = null
 
+    val isActiveRecording: Boolean
+        get() = activeJob?.isActive == true
+
     fun getRecordingsDir(): File {
         val base = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
         return File(base, "LiveIPTV_Recordings").apply { mkdirs() }
@@ -54,6 +59,7 @@ class StreamRecorder(
     fun startRecording(
         channel: ChannelEntity,
         defaultUserAgent: String,
+        maxDurationMinutes: Int = 0,
         onCompleted: (RecordingEntity?, String?) -> Unit
     ) {
         if (activeJob?.isActive == true) {
@@ -62,12 +68,13 @@ class StreamRecorder(
         }
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val safeName = channel.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(36).ifBlank { "stream" }
+        val safeName = channel.name.replace(Regex("[^a-zA-Z0-9._-]+"), "_").take(36).ifBlank { "stream" }
         val outputFile = File(getRecordingsDir(), "${safeName}_$timestamp.ts")
         val startedAt = System.currentTimeMillis()
+        val limitMs = maxDurationMinutes.coerceAtLeast(0) * 60_000L
         val userAgent = channel.userAgent ?: defaultUserAgent
 
-        KeepAliveService.start(context, "REC • ${channel.name}")
+        KeepAliveService.update(context, isRecording = true, isBgAudio = false)
 
         activeJob = scope.launch(Dispatchers.IO) {
             var totalBytes = 0L
@@ -87,11 +94,13 @@ class StreamRecorder(
 
             try {
                 FileOutputStream(outputFile).use { fos ->
-                    if (channel.streamUrl.contains(".m3u8", ignoreCase = true)) {
+                    if (isHlsUrl(channel.streamUrl)) {
                         totalBytes = recordHlsLoop(
                             playlistUrl = channel.streamUrl,
                             userAgent = userAgent,
                             referrer = channel.referrer,
+                            startedAt = startedAt,
+                            limitMs = limitMs,
                             output = fos,
                             onBytes = { added -> totalBytes += added }
                         )
@@ -100,6 +109,8 @@ class StreamRecorder(
                             streamUrl = channel.streamUrl,
                             userAgent = userAgent,
                             referrer = channel.referrer,
+                            startedAt = startedAt,
+                            limitMs = limitMs,
                             output = fos,
                             onBytes = { added -> totalBytes += added }
                         )
@@ -112,7 +123,7 @@ class StreamRecorder(
             } finally {
                 timerJob.cancel()
                 _progress.value = null
-                KeepAliveService.stop(context)
+                KeepAliveService.update(context, isRecording = false, isBgAudio = KeepAliveService.isBgAudioActive)
 
                 val durationMs = System.currentTimeMillis() - startedAt
                 val finalSize = outputFile.length()
@@ -141,29 +152,58 @@ class StreamRecorder(
         activeJob = null
     }
 
+    private fun isHlsUrl(url: String): Boolean =
+        url.substringBefore('?').lowercase(Locale.US).endsWith(".m3u8")
+
+    private fun overLimit(startedAt: Long, limitMs: Long): Boolean =
+        limitMs > 0L && (System.currentTimeMillis() - startedAt) >= limitMs
+
     private suspend fun recordDirectStream(
         streamUrl: String,
         userAgent: String,
         referrer: String?,
+        startedAt: Long,
+        limitMs: Long,
         output: FileOutputStream,
         onBytes: (Long) -> Unit
     ): Long {
         val request = buildRequest(streamUrl, userAgent, referrer)
         var written = 0L
+        var switchedToHls = false
+
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP ${response.code}")
+                throw IOException("HTTP ${response.code}")
             }
-            val input = response.body?.byteStream() ?: throw IllegalStateException("Flux vide")
-            val buffer = ByteArray(16 * 1024)
-            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                output.write(buffer, 0, read)
-                written += read
-                onBytes(read.toLong())
+            val input = response.body?.byteStream() ?: throw IOException("Flux vide")
+            val buffer = ByteArray(32 * 1024)
+            var firstRead = input.read(buffer)
+            if (firstRead >= 7 && String(buffer, 0, 7, Charsets.ISO_8859_1) == "#EXTM3U") {
+                switchedToHls = true
+            } else {
+                var read = firstRead
+                while (read >= 0 && currentCoroutineContext().isActive && !overLimit(startedAt, limitMs)) {
+                    if (read > 0) {
+                        output.write(buffer, 0, read)
+                        written += read
+                        onBytes(read.toLong())
+                    }
+                    read = input.read(buffer)
+                }
+                output.flush()
             }
-            output.flush()
+        }
+
+        if (switchedToHls) {
+            return recordHlsLoop(
+                playlistUrl = streamUrl,
+                userAgent = userAgent,
+                referrer = referrer,
+                startedAt = startedAt,
+                limitMs = limitMs,
+                output = output,
+                onBytes = onBytes
+            )
         }
         return written
     }
@@ -172,63 +212,85 @@ class StreamRecorder(
         playlistUrl: String,
         userAgent: String,
         referrer: String?,
+        startedAt: Long,
+        limitMs: Long,
         output: FileOutputStream,
         onBytes: (Long) -> Unit
     ): Long {
         var activeUrl = playlistUrl
         val seenSegments = LinkedHashSet<String>()
         var totalWritten = 0L
+        val bwRegex = Regex("BANDWIDTH=(\\d+)")
 
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        while (currentCoroutineContext().isActive && !overLimit(startedAt, limitMs)) {
             val playlistText = fetchText(activeUrl, userAgent, referrer)
             val lines = playlistText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
 
-            // If master playlist, pick highest bandwidth or first variant playlist
-            val variant = pickVariantPlaylist(activeUrl, lines)
+            val variant = pickBestVariantPlaylist(activeUrl, lines, bwRegex)
             if (variant != null) {
                 activeUrl = variant
                 continue
             }
 
+            if (lines.any { it.startsWith("#EXT-X-KEY", ignoreCase = true) && !it.contains("METHOD=NONE", ignoreCase = true) }) {
+                throw IOException("Flux HLS chiffré non pris en charge")
+            }
+            if (lines.any { it.startsWith("#EXT-X-MAP", ignoreCase = true) }) {
+                throw IOException("HLS fMP4 non pris en charge")
+            }
+
+            var targetDuration = 6
+            for (line in lines) {
+                if (line.startsWith("#EXT-X-TARGETDURATION:", ignoreCase = true)) {
+                    targetDuration = line.substringAfter(':').trim().toIntOrNull() ?: 6
+                }
+            }
+
             val segments = lines.filter { !it.startsWith("#") }.map { resolveUrl(activeUrl, it) }
-            var downloadedAny = false
             for (segUrl in segments) {
-                if (!kotlinx.coroutines.currentCoroutineContext().isActive) break
+                if (!currentCoroutineContext().isActive || overLimit(startedAt, limitMs)) break
                 if (seenSegments.add(segUrl)) {
-                    downloadedAny = true
                     val bytes = downloadSegment(segUrl, userAgent, referrer, output)
                     totalWritten += bytes
                     onBytes(bytes)
-                    if (seenSegments.size > 300) {
-                        val first = seenSegments.firstOrNull()
-                        if (first != null) seenSegments.remove(first)
-                    }
                 }
             }
+            while (seenSegments.size > 400) {
+                val first = seenSegments.firstOrNull() ?: break
+                seenSegments.remove(first)
+            }
             output.flush()
-            if (lines.any { it.startsWith("#EXT-X-ENDLIST", ignoreCase = true) }) {
+            if (lines.any { it.equals("#EXT-X-ENDLIST", ignoreCase = true) }) {
                 break
             }
-            delay(if (downloadedAny) 1500L else 2500L)
+            val waitMs = (targetDuration * 500L).coerceIn(1000L, 5000L)
+            delay(waitMs)
         }
         return totalWritten
     }
 
-    private fun pickVariantPlaylist(baseUrl: String, lines: List<String>): String? {
-        var nextIsVariant = false
-        for (line in lines) {
-            if (line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
-                nextIsVariant = true
-            } else if (nextIsVariant && !line.startsWith("#")) {
-                return resolveUrl(baseUrl, line)
+    private fun pickBestVariantPlaylist(baseUrl: String, lines: List<String>, bwRegex: Regex): String? {
+        if (!lines.any { it.startsWith("#EXT-X-STREAM-INF", ignoreCase = true) }) return null
+        var bestBandwidth = -1L
+        var bestUri: String? = null
+        for (i in lines.indices) {
+            if (lines[i].startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
+                val bw = bwRegex.find(lines[i])?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                var j = i + 1
+                while (j < lines.size && (lines[j].isEmpty() || lines[j].startsWith("#"))) j++
+                if (j < lines.size && bw > bestBandwidth) {
+                    bestBandwidth = bw
+                    bestUri = lines[j]
+                }
             }
         }
-        return null
+        return bestUri?.let { resolveUrl(baseUrl, it) }
+            ?: throw IOException("Playlist HLS vide")
     }
 
     private fun fetchText(url: String, userAgent: String, referrer: String?): String {
         httpClient.newCall(buildRequest(url, userAgent, referrer)).execute().use { res ->
-            if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+            if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
             return res.body?.string().orEmpty()
         }
     }

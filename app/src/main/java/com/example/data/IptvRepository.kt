@@ -47,6 +47,12 @@ class IptvRepository(
         return next
     }
 
+    suspend fun getLastWatchedChannel(): ChannelEntity? = dao.getLastWatchedChannel()
+
+    suspend fun clearRecents() {
+        dao.clearRecents()
+    }
+
     suspend fun markChannelWatched(channelId: Long) {
         dao.markChannelWatched(channelId, System.currentTimeMillis())
     }

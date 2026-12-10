@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
 data object PlaylistsRoute
 
 @Serializable
+data object FavoritesRoute
+
+@Serializable
 data class ChannelsRoute(
     val playlistId: Long
 )
@@ -15,7 +18,8 @@ data class PlayerRoute(
     val playlistId: Long,
     val channelId: Long,
     val selectedGroup: String? = null,
-    val searchQuery: String = ""
+    val searchQuery: String = "",
+    val favoritesOnly: Boolean = false
 )
 
 @Serializable
@@ -26,7 +30,8 @@ data class RecordingPlayerRoute(
 
 @Serializable
 data class MultiViewRoute(
-    val initialChannelId: Long = 0L
+    val initialChannelId: Long = 0L,
+    val count: Int = 4
 )
 
 @Serializable

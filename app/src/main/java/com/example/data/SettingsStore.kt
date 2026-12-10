@@ -17,12 +17,32 @@ enum class AspectMode(val label: String) {
     FILL("Étirer")
 }
 
+enum class BufferPreset(
+    val label: String,
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val bufferForPlaybackMs: Int,
+    val bufferForPlaybackAfterRebufferMs: Int,
+    val targetBufferMb: Int
+) {
+    LOW("Faible", 1500, 6000, 800, 1500, 8),
+    NORMAL("Normale", 3000, 15000, 1500, 3000, 24),
+    HIGH("Élevée", 8000, 30000, 2500, 5000, 48)
+}
+
 data class AppSettings(
     val aspectMode: AspectMode = AspectMode.FIT,
     val keepScreenOn: Boolean = true,
     val autoPlayNextOnError: Boolean = false,
-    val overlayTimeoutSeconds: Int = 4,
-    val customUserAgent: String = "LiveIPTV/2.0 (Android)"
+    val overlayTimeoutSeconds: Int = 7,
+    val customUserAgent: String = "LiveIPTV/3.0 (Android)",
+    val resumeLast: Boolean = true,
+    val pipEnabled: Boolean = true,
+    val bgAudioEnabled: Boolean = true,
+    val showLogos: Boolean = true,
+    val bufferPreset: BufferPreset = BufferPreset.NORMAL,
+    val multiViewCount: Int = 4,
+    val recLimitMinutes: Int = 0
 )
 
 class SettingsStore(private val context: Context) {
@@ -33,6 +53,13 @@ class SettingsStore(private val context: Context) {
         val AUTO_PLAY_NEXT_ON_ERROR = booleanPreferencesKey("auto_play_next_on_error")
         val OVERLAY_TIMEOUT = intPreferencesKey("overlay_timeout_seconds")
         val USER_AGENT = stringPreferencesKey("custom_user_agent")
+        val RESUME_LAST = booleanPreferencesKey("resume_last")
+        val PIP_ENABLED = booleanPreferencesKey("pip_enabled")
+        val BG_AUDIO_ENABLED = booleanPreferencesKey("bg_audio_enabled")
+        val SHOW_LOGOS = booleanPreferencesKey("show_logos")
+        val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
+        val MULTI_VIEW_COUNT = intPreferencesKey("multi_view_count")
+        val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -40,13 +67,24 @@ class SettingsStore(private val context: Context) {
             AspectMode.entries.firstOrNull { it.name == name }
         } ?: AspectMode.FIT
 
+        val buffer = prefs[Keys.BUFFER_PRESET]?.let { name ->
+            BufferPreset.entries.firstOrNull { it.name == name }
+        } ?: BufferPreset.NORMAL
+
         AppSettings(
             aspectMode = mode,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             autoPlayNextOnError = prefs[Keys.AUTO_PLAY_NEXT_ON_ERROR] ?: false,
-            overlayTimeoutSeconds = (prefs[Keys.OVERLAY_TIMEOUT] ?: 4).coerceIn(2, 10),
+            overlayTimeoutSeconds = (prefs[Keys.OVERLAY_TIMEOUT] ?: 7).coerceIn(2, 10),
             customUserAgent = prefs[Keys.USER_AGENT]?.takeIf { it.isNotBlank() }
-                ?: "LiveIPTV/2.0 (Android)"
+                ?: "LiveIPTV/3.0 (Android)",
+            resumeLast = prefs[Keys.RESUME_LAST] ?: true,
+            pipEnabled = prefs[Keys.PIP_ENABLED] ?: true,
+            bgAudioEnabled = prefs[Keys.BG_AUDIO_ENABLED] ?: true,
+            showLogos = prefs[Keys.SHOW_LOGOS] ?: true,
+            bufferPreset = buffer,
+            multiViewCount = (prefs[Keys.MULTI_VIEW_COUNT] ?: 4).coerceIn(2, 4),
+            recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0
         )
     }
 
@@ -67,7 +105,35 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setCustomUserAgent(userAgent: String) {
-        val cleaned = userAgent.trim().ifBlank { "LiveIPTV/2.0 (Android)" }
+        val cleaned = userAgent.trim().ifBlank { "LiveIPTV/3.0 (Android)" }
         context.settingsDataStore.edit { it[Keys.USER_AGENT] = cleaned }
+    }
+
+    suspend fun setResumeLast(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.RESUME_LAST] = enabled }
+    }
+
+    suspend fun setPipEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.PIP_ENABLED] = enabled }
+    }
+
+    suspend fun setBgAudioEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.BG_AUDIO_ENABLED] = enabled }
+    }
+
+    suspend fun setShowLogos(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SHOW_LOGOS] = enabled }
+    }
+
+    suspend fun setBufferPreset(preset: BufferPreset) {
+        context.settingsDataStore.edit { it[Keys.BUFFER_PRESET] = preset.name }
+    }
+
+    suspend fun setMultiViewCount(count: Int) {
+        context.settingsDataStore.edit { it[Keys.MULTI_VIEW_COUNT] = count.coerceIn(2, 4) }
+    }
+
+    suspend fun setRecLimitMinutes(minutes: Int) {
+        context.settingsDataStore.edit { it[Keys.REC_LIMIT_MINUTES] = minutes.coerceAtLeast(0) }
     }
 }

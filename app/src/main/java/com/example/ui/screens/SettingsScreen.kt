@@ -26,15 +26,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.AspectMode
+import com.example.data.BufferPreset
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
 import com.example.ui.theme.BroadcastBlue
@@ -58,26 +63,57 @@ import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+
+private val RECORD_LIMIT_OPTIONS = listOf(
+    0 to "Illimitée",
+    30 to "30 minutes",
+    60 to "1 heure",
+    120 to "2 heures",
+    180 to "3 heures"
+)
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    recordingsPath: String,
+    feedbackMessage: String?,
+    onClearFeedback: () -> Unit,
     onNavigateHome: () -> Unit,
-    onNavigateRecordings: () -> Unit,
+    onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
+    onNavigateRecordings: () -> Unit,
+    onResumeLastChange: (Boolean) -> Unit,
+    onPipEnabledChange: (Boolean) -> Unit,
+    onBgAudioEnabledChange: (Boolean) -> Unit,
+    onShowLogosChange: (Boolean) -> Unit,
+    onBufferPresetChange: (BufferPreset) -> Unit,
+    onMultiViewCountChange: (Int) -> Unit,
+    onRecLimitMinutesChange: (Int) -> Unit,
+    onClearRecents: () -> Unit,
     onAspectModeChange: (AspectMode) -> Unit,
     onKeepScreenOnChange: (Boolean) -> Unit,
     onAutoPlayNextChange: (Boolean) -> Unit,
     onOverlayTimeoutChange: (Int) -> Unit,
     onUserAgentChange: (String) -> Unit
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
     var showUserAgentDialog by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(feedbackMessage) {
+        if (!feedbackMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(feedbackMessage)
+            onClearFeedback()
+        }
+    }
 
     Scaffold(
         containerColor = CinemaBackground,
-        contentWindowInsets = WindowInsets.safeDrawing
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -96,8 +132,9 @@ fun SettingsScreen(
                 TopNavBar(
                     activeTab = TopTab.SETTINGS,
                     onNavigateHome = onNavigateHome,
-                    onNavigateRecordings = onNavigateRecordings,
+                    onNavigateFavorites = onNavigateFavorites,
                     onNavigateMultiView = onNavigateMultiView,
+                    onNavigateRecordings = onNavigateRecordings,
                     onNavigateSettings = {}
                 )
 
@@ -137,6 +174,15 @@ fun SettingsScreen(
 
                             SettingsListColumn(
                                 settings = settings,
+                                recordingsPath = recordingsPath,
+                                onResumeLastChange = onResumeLastChange,
+                                onPipEnabledChange = onPipEnabledChange,
+                                onBgAudioEnabledChange = onBgAudioEnabledChange,
+                                onShowLogosChange = onShowLogosChange,
+                                onBufferPresetChange = onBufferPresetChange,
+                                onMultiViewCountChange = onMultiViewCountChange,
+                                onRecLimitMinutesChange = onRecLimitMinutesChange,
+                                onRequestClearHistory = { showClearHistoryDialog = true },
                                 onAspectModeChange = onAspectModeChange,
                                 onKeepScreenOnChange = onKeepScreenOnChange,
                                 onAutoPlayNextChange = onAutoPlayNextChange,
@@ -160,6 +206,15 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(14.dp))
                             SettingsListColumn(
                                 settings = settings,
+                                recordingsPath = recordingsPath,
+                                onResumeLastChange = onResumeLastChange,
+                                onPipEnabledChange = onPipEnabledChange,
+                                onBgAudioEnabledChange = onBgAudioEnabledChange,
+                                onShowLogosChange = onShowLogosChange,
+                                onBufferPresetChange = onBufferPresetChange,
+                                onMultiViewCountChange = onMultiViewCountChange,
+                                onRecLimitMinutesChange = onRecLimitMinutesChange,
+                                onRequestClearHistory = { showClearHistoryDialog = true },
                                 onAspectModeChange = onAspectModeChange,
                                 onKeepScreenOnChange = onKeepScreenOnChange,
                                 onAutoPlayNextChange = onAutoPlayNextChange,
@@ -205,11 +260,47 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            title = { Text("Effacer l'historique ?") },
+            text = {
+                Text("Supprime la liste « Récemment regardées » et la reprise automatique de la dernière chaîne.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearRecents()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RecordingRed),
+                    modifier = Modifier.testTag("confirm_clear_history_button")
+                ) {
+                    Text("Effacer")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun SettingsListColumn(
     settings: AppSettings,
+    recordingsPath: String,
+    onResumeLastChange: (Boolean) -> Unit,
+    onPipEnabledChange: (Boolean) -> Unit,
+    onBgAudioEnabledChange: (Boolean) -> Unit,
+    onShowLogosChange: (Boolean) -> Unit,
+    onBufferPresetChange: (BufferPreset) -> Unit,
+    onMultiViewCountChange: (Int) -> Unit,
+    onRecLimitMinutesChange: (Int) -> Unit,
+    onRequestClearHistory: () -> Unit,
     onAspectModeChange: (AspectMode) -> Unit,
     onKeepScreenOnChange: (Boolean) -> Unit,
     onAutoPlayNextChange: (Boolean) -> Unit,
@@ -217,10 +308,80 @@ private fun SettingsListColumn(
     onOpenUserAgentDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val recLimitLabel = RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second
+        ?: "Illimitée"
+
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier.verticalScroll(rememberScrollState())
     ) {
+        SettingSwitchRow(
+            title = "Reprendre la dernière chaîne",
+            description = "Au lancement, l'application s'ouvre directement sur la dernière chaîne regardée.",
+            checked = settings.resumeLast,
+            testTag = "setting_resume_last",
+            onToggle = { onResumeLastChange(!settings.resumeLast) }
+        )
+
+        SettingSwitchRow(
+            title = "Picture-in-Picture (PIP)",
+            description = "Quand vous quittez l'application (bouton Accueil), la chaîne continue dans une petite fenêtre.",
+            checked = settings.pipEnabled,
+            testTag = "setting_pip",
+            onToggle = { onPipEnabledChange(!settings.pipEnabled) }
+        )
+
+        SettingSwitchRow(
+            title = "Audio en arrière-plan",
+            description = "Le son continue quand vous allez dans les menus d'Android TV (sans PIP).",
+            checked = settings.bgAudioEnabled,
+            testTag = "setting_bg_audio",
+            onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
+        )
+
+        SettingSwitchRow(
+            title = "Afficher les logos des chaînes",
+            description = "Désactivez pour accélérer les très grandes listes.",
+            checked = settings.showLogos,
+            testTag = "setting_show_logos",
+            onToggle = { onShowLogosChange(!settings.showLogos) }
+        )
+
+        SettingValueRow(
+            title = "Mémoire tampon (buffer)",
+            description = "Plus élevée = lecture plus stable, mais démarrage plus lent.",
+            valueText = settings.bufferPreset.label,
+            testTag = "setting_buffer",
+            onClick = {
+                val presets = BufferPreset.entries
+                val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
+                onBufferPresetChange(next)
+            }
+        )
+
+        SettingValueRow(
+            title = "Fenêtres du multi-écran",
+            description = "Nombre de chaînes affichées en même temps (2 à 4).",
+            valueText = "${settings.multiViewCount} fenêtres",
+            testTag = "setting_multi_count",
+            onClick = {
+                val next = if (settings.multiViewCount >= 4) 2 else settings.multiViewCount + 1
+                onMultiViewCountChange(next)
+            }
+        )
+
+        SettingValueRow(
+            title = "Durée maximale d'un enregistrement",
+            description = "L'enregistrement s'arrête tout seul passé ce délai.",
+            valueText = recLimitLabel,
+            testTag = "setting_rec_limit",
+            onClick = {
+                val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
+                val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
+                onRecLimitMinutesChange(next)
+            }
+        )
+
         SettingValueRow(
             title = "Format vidéo",
             description = "Ajuster à l'écran, remplir ou étirer l'image du lecteur.",
@@ -255,7 +416,7 @@ private fun SettingsListColumn(
             valueText = "${settings.overlayTimeoutSeconds} s",
             testTag = "setting_overlay_timeout",
             onClick = {
-                val options = listOf(2, 4, 6, 8, 10)
+                val options = listOf(2, 4, 6, 7, 10)
                 val idx = options.indexOf(settings.overlayTimeoutSeconds)
                 val next = options[(idx + 1) % options.size]
                 onOverlayTimeoutChange(next)
@@ -270,6 +431,31 @@ private fun SettingsListColumn(
             onClick = onOpenUserAgentDialog
         )
 
+        SettingValueRow(
+            title = "Dossier des enregistrements",
+            description = recordingsPath,
+            valueText = "",
+            testTag = "setting_rec_folder",
+            onClick = {}
+        )
+
+        SettingValueRow(
+            title = "Effacer l'historique « Récemment regardées »",
+            description = "Supprime aussi la reprise automatique de la dernière chaîne.",
+            valueText = "Effacer",
+            valueColor = RecordingRed,
+            testTag = "setting_clear_history",
+            onClick = onRequestClearHistory
+        )
+
+        SettingValueRow(
+            title = "Version",
+            description = stringResource(R.string.settings_version_value),
+            valueText = "3.0",
+            testTag = "setting_version",
+            onClick = {}
+        )
+
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
@@ -279,6 +465,7 @@ private fun SettingValueRow(
     title: String,
     description: String,
     valueText: String,
+    valueColor: Color = BroadcastBlue,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -306,15 +493,19 @@ private fun SettingValueRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(text = description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                if (description.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(text = description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelLarge,
-                color = BroadcastBlue
-            )
+            if (valueText.isNotBlank()) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = valueColor
+                )
+            }
         }
     }
 }

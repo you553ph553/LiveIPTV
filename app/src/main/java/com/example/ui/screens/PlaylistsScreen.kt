@@ -92,7 +92,6 @@ import com.example.ui.theme.BroadcastBlueDeep
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.TextPrimary
@@ -104,11 +103,13 @@ fun PlaylistsScreen(
     favoriteChannels: List<ChannelEntity>,
     recentChannels: List<ChannelEntity>,
     allChannels: List<ChannelEntity>,
+    showLogos: Boolean,
     isBusy: Boolean,
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
-    onNavigateRecordings: () -> Unit,
+    onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
+    onNavigateRecordings: () -> Unit,
     onNavigateSettings: () -> Unit,
     onAddUrl: (url: String, customName: String?) -> Unit,
     onAddFileUri: (uri: Uri) -> Unit,
@@ -146,7 +147,7 @@ fun PlaylistsScreen(
         recentChannels.isNotEmpty() -> "REPRENDRE LA LECTURE"
         favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORI"
         heroChannel != null -> "EN DIRECT"
-        else -> "LIVE IPTV 2.0"
+        else -> "BIENVENUE"
     }
 
     Scaffold(
@@ -171,8 +172,9 @@ fun PlaylistsScreen(
                 TopNavBar(
                     activeTab = TopTab.HOME,
                     onNavigateHome = {},
-                    onNavigateRecordings = onNavigateRecordings,
+                    onNavigateFavorites = onNavigateFavorites,
                     onNavigateMultiView = onNavigateMultiView,
+                    onNavigateRecordings = onNavigateRecordings,
                     onNavigateSettings = onNavigateSettings
                 )
 
@@ -192,11 +194,11 @@ fun PlaylistsScreen(
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    // Hero Banner Card
                     item {
                         HeroBannerCard(
                             kicker = heroKicker,
                             channel = heroChannel,
+                            showLogos = showLogos,
                             onAction = {
                                 if (heroChannel != null) {
                                     onPlayChannel(heroChannel)
@@ -207,7 +209,6 @@ fun PlaylistsScreen(
                         )
                     }
 
-                    // Add M3U URL / File buttons
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -257,7 +258,6 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    // Favorites horizontal row
                     if (favoriteChannels.isNotEmpty()) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -281,6 +281,7 @@ fun PlaylistsScreen(
                                     items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
                                         HomeChannelCard(
                                             channel = ch,
+                                            showLogos = showLogos,
                                             onClick = { onPlayChannel(ch) }
                                         )
                                     }
@@ -289,7 +290,6 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    // Recent channels horizontal row
                     if (recentChannels.isNotEmpty()) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -304,6 +304,7 @@ fun PlaylistsScreen(
                                     items(recentChannels, key = { "rec_${it.id}" }) { ch ->
                                         HomeChannelCard(
                                             channel = ch,
+                                            showLogos = showLogos,
                                             onClick = { onPlayChannel(ch) }
                                         )
                                     }
@@ -312,7 +313,6 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    // Playlists section header
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -395,14 +395,25 @@ fun PlaylistsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OptionActionRow(
-                        icon = Icons.Rounded.Refresh,
-                        label = stringResource(R.string.action_refresh),
-                        testTag = "option_refresh_button",
+                        icon = Icons.Rounded.PlayArrow,
+                        label = "Ouvrir",
+                        testTag = "option_open_button",
                         onClick = {
                             optionsPlaylist = null
-                            onRefreshPlaylist(target)
+                            onOpenPlaylist(target)
                         }
                     )
+                    if (!target.isLocalFile) {
+                        OptionActionRow(
+                            icon = Icons.Rounded.Refresh,
+                            label = stringResource(R.string.action_refresh),
+                            testTag = "option_refresh_button",
+                            onClick = {
+                                optionsPlaylist = null
+                                onRefreshPlaylist(target)
+                            }
+                        )
+                    }
                     OptionActionRow(
                         icon = Icons.Rounded.Edit,
                         label = stringResource(R.string.action_rename),
@@ -446,7 +457,7 @@ fun PlaylistsScreen(
     deletePlaylist?.let { target ->
         AlertDialog(
             onDismissRequest = { deletePlaylist = null },
-            title = { Text("Supprimer la liste ?") },
+            title = { Text("Supprimer « ${target.name} » ?") },
             text = {
                 Text("Voulez-vous supprimer « ${target.name} » et ses ${target.channelCount} chaînes ?")
             },
@@ -475,6 +486,7 @@ fun PlaylistsScreen(
 private fun HeroBannerCard(
     kicker: String,
     channel: ChannelEntity?,
+    showLogos: Boolean,
     onAction: () -> Unit
 ) {
     var btnFocused by remember { mutableStateOf(false) }
@@ -496,7 +508,10 @@ private fun HeroBannerCard(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChannelThumbBox(logoUrl = channel?.logoUrl, modifier = Modifier.size(72.dp, 46.dp))
+                    ChannelThumbBox(
+                        logoUrl = if (showLogos) channel?.logoUrl else null,
+                        modifier = Modifier.size(72.dp, 46.dp)
+                    )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -506,14 +521,14 @@ private fun HeroBannerCard(
                             color = BroadcastBlue
                         )
                         Text(
-                            text = channel?.name ?: "Bienvenue sur Live IPTV",
+                            text = channel?.name ?: "Ajoutez votre première liste m3u",
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = channel?.groupTitle ?: "Ajoutez une liste M3U pour commencer",
+                            text = channel?.groupTitle ?: "Par adresse (URL) ou depuis un fichier",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFFB8C0CC),
                             maxLines = 1,
@@ -540,7 +555,7 @@ private fun HeroBannerCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.add_m3u_url),
+                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -552,7 +567,10 @@ private fun HeroBannerCard(
                     .padding(26.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ChannelThumbBox(logoUrl = channel?.logoUrl, modifier = Modifier.size(136.dp, 78.dp))
+                ChannelThumbBox(
+                    logoUrl = if (showLogos) channel?.logoUrl else null,
+                    modifier = Modifier.size(136.dp, 78.dp)
+                )
                 Spacer(modifier = Modifier.width(22.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -563,7 +581,7 @@ private fun HeroBannerCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = channel?.name ?: "Bienvenue sur Live IPTV",
+                        text = channel?.name ?: "Ajoutez votre première liste m3u",
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                         maxLines = 1,
@@ -571,7 +589,7 @@ private fun HeroBannerCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = channel?.groupTitle ?: "Ajoutez une liste M3U ou un fichier pour regarder vos chaînes",
+                        text = channel?.groupTitle ?: "Par adresse (URL) ou depuis un fichier",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color(0xFFB8C0CC),
                         maxLines = 1,
@@ -597,7 +615,7 @@ private fun HeroBannerCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.add_m3u_url),
+                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -609,6 +627,7 @@ private fun HeroBannerCard(
 @Composable
 private fun HomeChannelCard(
     channel: ChannelEntity,
+    showLogos: Boolean,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -629,7 +648,7 @@ private fun HomeChannelCard(
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             ChannelThumbBox(
-                logoUrl = channel.logoUrl,
+                logoUrl = if (showLogos) channel.logoUrl else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(98.dp)

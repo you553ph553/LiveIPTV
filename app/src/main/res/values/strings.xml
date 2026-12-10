@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Live IPTV</string>
-    <string name="add_m3u_url">+ Adresse m3u</string>
-    <string name="add_m3u_file">+ Fichier m3u</string>
+    <string name="add_m3u_url">Ajouter une adresse</string>
+    <string name="add_m3u_file">Ajouter un fichier</string>
     <string name="empty_playlists">Aucune liste. Ajoutez une adresse ou un fichier m3u.</string>
-    <string name="remote_hint">OK : ouvrir  •  Appui long : actualiser, renommer, supprimer</string>
+    <string name="remote_hint">OK : ouvrir  •  Appui long : ouvrir, actualiser, renommer, supprimer</string>
     <string name="search_channel_hint">Rechercher une chaîne</string>
     <string name="groups_button">Groupes</string>
     <string name="refresh_button">Actualiser</string>
-    <string name="all_groups">Tous les groupes</string>
+    <string name="all_groups">Toutes les chaînes</string>
     <string name="action_refresh">Actualiser</string>
     <string name="action_rename">Renommer</string>
     <string name="action_delete">Supprimer</string>
@@ -21,20 +21,22 @@
     <string name="next_channel">Chaîne suivante</string>
 
     <string name="nav_home">Accueil</string>
+    <string name="nav_favorites">Favoris</string>
     <string name="nav_recordings">Enregistrements</string>
     <string name="nav_settings">Réglages</string>
-    <string name="hero_play">Regarder</string>
+    <string name="hero_play">Lire</string>
     <string name="favorites_section">Favoris</string>
     <string name="recent_section">Récemment regardées</string>
-    <string name="playlists_section">Mes listes M3U</string>
+    <string name="playlists_section">Mes listes</string>
     <string name="overlay_fav">Favori</string>
     <string name="overlay_rec">Enregistrer</string>
-    <string name="overlay_stop_rec">Arrêter REC</string>
+    <string name="overlay_stop_rec">Arrêter</string>
     <string name="overlay_pip">PIP</string>
     <string name="overlay_multi">Multi-écran</string>
     <string name="overlay_list">Liste</string>
     <string name="recordings_empty">Aucun enregistrement. Pendant la lecture, appuyez sur OK puis « Enregistrer ».</string>
-    <string name="settings_subtitle">Lecture, enregistrement et affichage de Live IPTV.</string>
+    <string name="settings_subtitle">Lecture, enregistrement et affichage de Live IPTV 3.0.</string>
+    <string name="settings_version_value">Live IPTV 3.0</string>
     <string name="multi_view_title">Multi-écran</string>
-    <string name="multi_view_hint">OK sur une fenêtre : choisir une chaîne • Le son suit la fenêtre sélectionnée</string>
+    <string name="multi_view_hint">OK : choisir une chaîne • Appui long : options • CH+/CH- : zapper • Le son suit la fenêtre active</string>
 </resources>

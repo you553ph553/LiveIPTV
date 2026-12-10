@@ -17,11 +17,13 @@ import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,29 +36,45 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class TopTab {
     HOME,
-    RECORDINGS,
+    FAVORITES,
     MULTI_VIEW,
-    SETTINGS
+    RECORDINGS,
+    SETTINGS,
+    NONE
 }
 
 @Composable
 fun TopNavBar(
     activeTab: TopTab,
     onNavigateHome: () -> Unit,
-    onNavigateRecordings: () -> Unit,
+    onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
+    onNavigateRecordings: () -> Unit,
     onNavigateSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var clockText by remember { mutableStateOf(formatCurrentTime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = formatCurrentTime()
+            delay(15_000L)
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -68,7 +86,7 @@ fun TopNavBar(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = Color.White,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_launcher_artwork),
@@ -76,7 +94,7 @@ fun TopNavBar(
                     modifier = Modifier.padding(3.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.titleLarge,
@@ -84,10 +102,12 @@ fun TopNavBar(
             )
         }
 
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -99,11 +119,11 @@ fun TopNavBar(
                 onClick = onNavigateHome
             )
             NavPill(
-                label = stringResource(R.string.nav_recordings),
-                icon = Icons.Rounded.FiberManualRecord,
-                selected = activeTab == TopTab.RECORDINGS,
-                testTag = "nav_recordings",
-                onClick = onNavigateRecordings
+                label = stringResource(R.string.nav_favorites),
+                icon = Icons.Rounded.Star,
+                selected = activeTab == TopTab.FAVORITES,
+                testTag = "nav_favorites",
+                onClick = onNavigateFavorites
             )
             NavPill(
                 label = stringResource(R.string.overlay_multi),
@@ -113,6 +133,13 @@ fun TopNavBar(
                 onClick = onNavigateMultiView
             )
             NavPill(
+                label = stringResource(R.string.nav_recordings),
+                icon = Icons.Rounded.FiberManualRecord,
+                selected = activeTab == TopTab.RECORDINGS,
+                testTag = "nav_recordings",
+                onClick = onNavigateRecordings
+            )
+            NavPill(
                 label = stringResource(R.string.nav_settings),
                 icon = Icons.Rounded.Settings,
                 selected = activeTab == TopTab.SETTINGS,
@@ -120,7 +147,21 @@ fun TopNavBar(
                 onClick = onNavigateSettings
             )
         }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Text(
+            text = clockText,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary,
+            modifier = Modifier.testTag("topbar_clock")
+        )
     }
+}
+
+private fun formatCurrentTime(): String {
+    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 }
 
 @Composable

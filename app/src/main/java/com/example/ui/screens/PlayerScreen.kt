@@ -2,8 +2,11 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -51,6 +54,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,9 +75,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -92,9 +95,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
@@ -102,6 +103,8 @@ import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.ChannelEntity
 import com.example.data.RecordingProgress
+import com.example.player.PlayerHolder
+import com.example.service.KeepAliveService
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceVariant
@@ -110,9 +113,13 @@ import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
-import okhttp3.OkHttpClient
 import java.io.File
-import java.util.concurrent.TimeUnit
+import java.util.Locale
+
+private val DotRed = Color(0xFFF28B82)
+private val DotGreen = Color(0xFF81C995)
+private val DotYellow = Color(0xFFFDD663)
+private val DotBlue = Color(0xFF8AB4F8)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -122,6 +129,7 @@ fun PlayerScreen(
     settings: AppSettings,
     recordingProgress: RecordingProgress?,
     isInPipMode: Boolean,
+    pipLeaveTrigger: Int,
     onMarkWatched: (Long) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onToggleRecording: (ChannelEntity) -> Unit,
@@ -130,25 +138,39 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val focusRequester = remember { FocusRequester() }
+    val rootFocusRequester = remember { FocusRequester() }
+    val firstOverlayFocusRequester = remember { FocusRequester() }
 
     val initialIndex = remember(channels, initialChannelId) {
         channels.indexOfFirst { it.id == initialChannelId }.coerceAtLeast(0)
     }
 
     var currentIndex by remember(channels, initialChannelId) { mutableIntStateOf(initialIndex) }
+    var prevIndex by remember { mutableIntStateOf(-1) }
     var showOverlay by remember { mutableStateOf(true) }
     var showChannelPicker by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var infoBannerOverride by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var reconnectCount by remember { mutableIntStateOf(0) }
+    var reconnectTrigger by remember { mutableIntStateOf(0) }
     var retryCounter by remember { mutableIntStateOf(0) }
+    var digitsBuffer by remember { mutableStateOf("") }
+    var lastZapTime by remember { mutableLongStateOf(0L) }
+    var childNavigationActive by remember { mutableStateOf(false) }
 
     val currentChannel = channels.getOrNull(currentIndex)
 
-    BackHandler(enabled = showOverlay || showChannelPicker) {
-        if (showChannelPicker) {
-            showChannelPicker = false
-        } else if (showOverlay) {
-            showOverlay = false
+    fun exitPlayer() {
+        childNavigationActive = true
+        PlayerHolder.release(context)
+        onBack()
+    }
+
+    BackHandler {
+        when {
+            showChannelPicker -> showChannelPicker = false
+            showOverlay -> showOverlay = false
+            else -> exitPlayer()
         }
     }
 
@@ -164,42 +186,116 @@ fun PlayerScreen(
         }
     }
 
-    val okHttpClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+    val initialChannel = channels.getOrNull(initialIndex)
+    val exoPlayer = remember(settings.bufferPreset) {
+        PlayerHolder.getOrCreate(
+            context = context,
+            bufferPreset = settings.bufferPreset,
+            userAgent = initialChannel?.userAgent ?: settings.customUserAgent,
+            referrer = initialChannel?.referrer
+        )
     }
 
-    val exoPlayer = remember { ExoPlayer.Builder(context).build() }
-
-    fun switchToPreviousChannel() {
-        if (channels.isNotEmpty()) {
-            currentIndex = if (currentIndex <= 0) channels.lastIndex else currentIndex - 1
+    fun goToIndex(target: Int) {
+        if (channels.isEmpty()) return
+        val normalized = ((target % channels.size) + channels.size) % channels.size
+        if (normalized != currentIndex) {
+            prevIndex = currentIndex
+            currentIndex = normalized
         }
+        reconnectCount = 0
+        playbackError = null
+        infoBannerOverride = null
     }
 
-    fun switchToNextChannel() {
-        if (channels.isNotEmpty()) {
-            currentIndex = if (currentIndex >= channels.lastIndex) 0 else currentIndex + 1
-        }
+    fun zap(delta: Int) {
+        if (channels.size < 2) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastZapTime < 220L) return
+        lastZapTime = now
+        goToIndex(currentIndex + delta)
     }
 
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                if (settings.autoPlayNextOnError && channels.size > 1) {
-                    switchToNextChannel()
-                } else {
-                    playbackError = error.localizedMessage ?: "Impossible de lire ce flux vidéo."
-                }
+    fun onDigitPressed(digit: Int) {
+        if (channels.size < 2) return
+        val nextDigits = if (digitsBuffer.length >= 4) digit.toString() else digitsBuffer + digit.toString()
+        digitsBuffer = nextDigits
+        val num = nextDigits.toIntOrNull()
+        val preview = if (num != null) channels.getOrNull(num - 1)?.name else null
+        infoBannerOverride = "Chaîne $nextDigits" to (preview ?: "Numéro inconnu")
+        showOverlay = true
+    }
+
+    fun pipSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    fun enterPip(): Boolean {
+        val activity = context as? Activity ?: return false
+        if (!pipSupported() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return runCatching {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            activity.enterPictureInPictureMode(params)
+        }.getOrDefault(false)
+    }
+
+    // Apply digit buffer after 1.5s
+    LaunchedEffect(digitsBuffer) {
+        if (digitsBuffer.isNotEmpty()) {
+            delay(1500L)
+            val num = digitsBuffer.toIntOrNull()
+            digitsBuffer = ""
+            if (num != null && num in 1..channels.size) {
+                goToIndex(num - 1)
+            } else {
+                infoBannerOverride = null
             }
+        }
+    }
 
+    // Auto-reconnect up to 3 times on PlaybackException
+    LaunchedEffect(reconnectTrigger) {
+        if (reconnectTrigger > 0 && currentChannel != null) {
+            delay(2000L)
+            infoBannerOverride = null
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }
+    }
+
+    // Auto-PiP when user presses Home
+    LaunchedEffect(pipLeaveTrigger) {
+        if (pipLeaveTrigger > 0 && settings.pipEnabled && !childNavigationActive && !showChannelPicker) {
+            if (exoPlayer.playWhenReady) {
+                showOverlay = false
+                enterPip()
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer, settings.bgAudioEnabled, settings.autoPlayNextOnError) {
+        val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
+                    infoBannerOverride = null
+                    reconnectCount = 0
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (reconnectCount < 3) {
+                    reconnectCount++
+                    infoBannerOverride = "Reconnexion… ($reconnectCount/3)" to currentChannel?.name
+                    showOverlay = true
+                    reconnectTrigger++
+                } else if (settings.autoPlayNextOnError && channels.size > 1) {
+                    zap(1)
+                } else {
+                    infoBannerOverride = null
+                    playbackError = error.localizedMessage ?: "Lecture impossible : ${error.errorCodeName}"
                 }
             }
         }
@@ -207,17 +303,42 @@ fun PlayerScreen(
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_START -> {
+                    childNavigationActive = false
+                    PlayerHolder.setVideoTrackEnabled(true)
+                    KeepAliveService.update(
+                        context = context,
+                        isRecording = KeepAliveService.isRecordingActive,
+                        isBgAudio = false
+                    )
+                    if (exoPlayer.playbackState != Player.STATE_IDLE) {
+                        exoPlayer.playWhenReady = true
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
                     val activity = context as? Activity
                     val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                         (activity?.isInPictureInPictureMode == true)
-                    if (!inPip) {
-                        exoPlayer.pause()
-                    }
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (exoPlayer.playbackState != Player.STATE_IDLE) {
-                        exoPlayer.playWhenReady = true
+                    when {
+                        inPip && activity?.isFinishing == true -> {
+                            PlayerHolder.release(context)
+                        }
+                        inPip -> Unit
+                        childNavigationActive -> {
+                            exoPlayer.pause()
+                        }
+                        settings.bgAudioEnabled -> {
+                            PlayerHolder.keepAlive = true
+                            PlayerHolder.setVideoTrackEnabled(false)
+                            KeepAliveService.update(
+                                context = context,
+                                isRecording = KeepAliveService.isRecordingActive,
+                                isBgAudio = true
+                            )
+                        }
+                        else -> {
+                            exoPlayer.pause()
+                        }
                     }
                 }
                 else -> Unit
@@ -228,53 +349,47 @@ fun PlayerScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
-            exoPlayer.release()
         }
     }
 
     LaunchedEffect(currentChannel?.id, retryCounter, settings.customUserAgent) {
         val ch = currentChannel ?: return@LaunchedEffect
         playbackError = null
+        infoBannerOverride = null
+        reconnectCount = 0
         showOverlay = true
         onMarkWatched(ch.id)
 
-        val headers = buildMap {
-            put("User-Agent", ch.userAgent ?: settings.customUserAgent)
-            if (!ch.referrer.isNullOrBlank()) {
-                put("Referer", ch.referrer)
-            }
-        }
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-            .setDefaultRequestProperties(headers)
-        val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
-            .createMediaSource(MediaItem.fromUri(ch.streamUrl))
-
+        val factory = PlayerHolder.createMediaSourceFactory(
+            userAgent = ch.userAgent ?: settings.customUserAgent,
+            referrer = ch.referrer
+        )
+        val mediaSource = factory.createMediaSource(MediaItem.fromUri(ch.streamUrl))
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
 
+    // Clear transient info HUD after 4 seconds
+    LaunchedEffect(infoBannerOverride) {
+        if (infoBannerOverride != null) {
+            delay(4000L)
+            infoBannerOverride = null
+        }
+    }
+
+    // Auto-hide overlay after configured timeout
     LaunchedEffect(currentIndex, showOverlay, showChannelPicker, settings.overlayTimeoutSeconds) {
         if (showOverlay && !showChannelPicker) {
+            runCatching { firstOverlayFocusRequester.requestFocus() }
             delay(settings.overlayTimeoutSeconds * 1000L)
             showOverlay = false
+            runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    fun enterPip() {
-        val activity = context as? Activity ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                activity.enterPictureInPictureMode(params)
-            }
-        }
+        runCatching { rootFocusRequester.requestFocus() }
     }
 
     val resizeMode = when (settings.aspectMode) {
@@ -287,7 +402,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusRequester(focusRequester)
+            .focusRequester(rootFocusRequester)
             .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -296,36 +411,102 @@ fun PlayerScreen(
                 showOverlay = !showOverlay
             }
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.ChannelUp -> {
-                        switchToNextChannel()
-                        true
-                    }
-                    Key.ChannelDown -> {
-                        switchToPreviousChannel()
-                        true
-                    }
-                    Key.DirectionUp -> {
-                        if (!showOverlay && !showChannelPicker) {
-                            switchToPreviousChannel()
-                            true
-                        } else false
-                    }
-                    Key.DirectionDown -> {
-                        if (!showOverlay && !showChannelPicker) {
-                            switchToNextChannel()
-                            true
-                        } else false
-                    }
-                    Key.DirectionCenter, Key.Enter -> {
-                        if (!showOverlay) {
-                            showOverlay = true
-                            true
-                        } else false
-                    }
-                    else -> false
+                if (isInPipMode || event.type != KeyEventType.KeyDown) {
+                    return@onPreviewKeyEvent false
                 }
+                val keyCode = event.nativeKeyEvent.keyCode
+                val isFirst = event.nativeKeyEvent.repeatCount == 0
+
+                when (keyCode) {
+                    // CH+ / CH- are the ONLY navigation keys that zap channels
+                    KeyEvent.KEYCODE_CHANNEL_UP -> {
+                        zap(1)
+                        return@onPreviewKeyEvent true
+                    }
+                    KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                        zap(-1)
+                        return@onPreviewKeyEvent true
+                    }
+                    KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                        if (isFirst && prevIndex >= 0) goToIndex(prevIndex)
+                        return@onPreviewKeyEvent true
+                    }
+
+                    // Colored remote buttons
+                    KeyEvent.KEYCODE_PROG_RED -> {
+                        if (isFirst && currentChannel != null) onToggleFavorite(currentChannel)
+                        return@onPreviewKeyEvent true
+                    }
+                    KeyEvent.KEYCODE_PROG_GREEN -> {
+                        if (isFirst && currentChannel != null) onToggleRecording(currentChannel)
+                        return@onPreviewKeyEvent true
+                    }
+                    KeyEvent.KEYCODE_PROG_YELLOW -> {
+                        if (isFirst && currentChannel != null) {
+                            childNavigationActive = true
+                            showOverlay = false
+                            onOpenMultiView(currentChannel.id)
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    KeyEvent.KEYCODE_PROG_BLUE -> {
+                        if (isFirst) {
+                            showOverlay = false
+                            showChannelPicker = true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+
+                    // Play / Pause remote keys
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_MEDIA_PLAY,
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        if (isFirst) {
+                            val play = when (keyCode) {
+                                KeyEvent.KEYCODE_MEDIA_PLAY -> true
+                                KeyEvent.KEYCODE_MEDIA_PAUSE -> false
+                                else -> !exoPlayer.playWhenReady
+                            }
+                            exoPlayer.playWhenReady = play
+                            infoBannerOverride = (if (play) "Lecture" else "Pause") to currentChannel?.name
+                            showOverlay = true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                }
+
+                // Numeric channel entry (0..9)
+                if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+                    if (isFirst) onDigitPressed(keyCode - KeyEvent.KEYCODE_0)
+                    return@onPreviewKeyEvent true
+                }
+                if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+                    if (isFirst) onDigitPressed(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
+                    return@onPreviewKeyEvent true
+                }
+
+                // Arrows & OK open overlay instead of zapping
+                if (!showOverlay && !showChannelPicker) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_MENU,
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (isFirst) showOverlay = true
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                } else if (showOverlay && !showChannelPicker) {
+                    if (keyCode == KeyEvent.KEYCODE_MENU) {
+                        showOverlay = false
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                false
             }
     ) {
         AndroidView(
@@ -333,6 +514,7 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     this.resizeMode = resizeMode
+                    setKeepContentOnPlayerReset(true)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     useController = false
                     keepScreenOn = settings.keepScreenOn
@@ -372,7 +554,7 @@ fun PlayerScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = String.format("REC %02d:%02d", mins, secs),
+                        text = String.format(Locale.US, "REC %02d:%02d", mins, secs),
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White
                     )
@@ -382,11 +564,16 @@ fun PlayerScreen(
 
         // Top Channel Info Overlay
         AnimatedVisibility(
-            visible = !isInPipMode && showOverlay && currentChannel != null,
+            visible = !isInPipMode && (showOverlay || infoBannerOverride != null) && currentChannel != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
+            val primaryTitle = infoBannerOverride?.first
+                ?: currentChannel?.let { "${currentIndex + 1}. ${it.name}" }.orEmpty()
+            val subTitle = infoBannerOverride?.second
+                ?: currentChannel?.groupTitle.orEmpty()
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -401,7 +588,7 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = { exitPlayer() },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("player_back_button")
@@ -415,7 +602,7 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = currentChannel?.let { "${currentIndex + 1}. ${it.name}" }.orEmpty(),
+                            text = primaryTitle,
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color.White,
                             maxLines = 1,
@@ -423,7 +610,7 @@ fun PlayerScreen(
                             modifier = Modifier.testTag("player_channel_title")
                         )
                         Text(
-                            text = currentChannel?.groupTitle.orEmpty(),
+                            text = subTitle,
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color(0xFFCCCCCC),
                             maxLines = 1,
@@ -432,7 +619,7 @@ fun PlayerScreen(
                     }
                     if (channels.size > 1) {
                         IconButton(
-                            onClick = { switchToPreviousChannel() },
+                            onClick = { zap(-1) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("prev_channel_button")
@@ -444,7 +631,7 @@ fun PlayerScreen(
                             )
                         }
                         IconButton(
-                            onClick = { switchToNextChannel() },
+                            onClick = { zap(1) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("next_channel_button")
@@ -484,38 +671,54 @@ fun PlayerScreen(
                     val ch = currentChannel!!
                     OverlayActionButton(
                         icon = if (ch.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        label = stringResource(R.string.overlay_fav),
+                        label = if (ch.isFavorite) "Retirer" else stringResource(R.string.overlay_fav),
+                        dotColor = DotRed,
                         iconTint = if (ch.isFavorite) FavoriteGold else TextPrimary,
                         testTag = "overlay_fav_button",
+                        modifier = Modifier.focusRequester(firstOverlayFocusRequester),
                         onClick = { onToggleFavorite(ch) }
                     )
                     val isRec = recordingProgress != null
                     OverlayActionButton(
                         icon = Icons.Rounded.FiberManualRecord,
                         label = if (isRec) stringResource(R.string.overlay_stop_rec) else stringResource(R.string.overlay_rec),
+                        dotColor = DotGreen,
                         iconTint = if (isRec) RecordingRed else TextPrimary,
                         testTag = "overlay_rec_button",
                         onClick = { onToggleRecording(ch) }
                     )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (pipSupported()) {
                         OverlayActionButton(
                             icon = Icons.Rounded.PictureInPictureAlt,
                             label = stringResource(R.string.overlay_pip),
+                            dotColor = null,
                             testTag = "overlay_pip_button",
-                            onClick = { enterPip() }
+                            onClick = {
+                                showOverlay = false
+                                enterPip()
+                            }
                         )
                     }
                     OverlayActionButton(
                         icon = Icons.Rounded.GridView,
                         label = stringResource(R.string.overlay_multi),
+                        dotColor = DotYellow,
                         testTag = "overlay_multi_button",
-                        onClick = { onOpenMultiView(ch.id) }
+                        onClick = {
+                            childNavigationActive = true
+                            showOverlay = false
+                            onOpenMultiView(ch.id)
+                        }
                     )
                     OverlayActionButton(
                         icon = Icons.AutoMirrored.Rounded.List,
                         label = stringResource(R.string.overlay_list),
+                        dotColor = DotBlue,
                         testTag = "overlay_list_button",
-                        onClick = { showChannelPicker = true }
+                        onClick = {
+                            showOverlay = false
+                            showChannelPicker = true
+                        }
                     )
                 }
             }
@@ -559,7 +762,10 @@ fun PlayerScreen(
                         Spacer(modifier = Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
-                                onClick = { retryCounter++ },
+                                onClick = {
+                                    reconnectCount = 0
+                                    retryCounter++
+                                },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BroadcastBlue,
                                     contentColor = Color(0xFF0E1014)
@@ -572,7 +778,7 @@ fun PlayerScreen(
                             }
                             if (channels.size > 1) {
                                 FilledTonalButton(
-                                    onClick = { switchToNextChannel() },
+                                    onClick = { zap(1) },
                                     modifier = Modifier.testTag("player_error_next_button")
                                 ) {
                                     Text(stringResource(R.string.next_channel))
@@ -586,39 +792,57 @@ fun PlayerScreen(
     }
 
     if (showChannelPicker) {
+        var pickerQuery by remember { mutableStateOf("") }
+        val filteredChannels = remember(channels, pickerQuery) {
+            val q = pickerQuery.trim()
+            if (q.isEmpty()) channels else channels.filter {
+                it.name.contains(q, ignoreCase = true) || it.groupTitle.contains(q, ignoreCase = true)
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { showChannelPicker = false },
             title = { Text("Changer de chaîne") },
             text = {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                ) {
-                    itemsIndexed(channels, key = { _, ch -> ch.id }) { idx, ch ->
-                        val selected = idx == currentIndex
-                        Surface(
-                            onClick = {
-                                currentIndex = idx
-                                showChannelPicker = false
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) BroadcastBlue else CinemaSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pickerQuery,
+                        onValueChange = { pickerQuery = it },
+                        placeholder = { Text(stringResource(R.string.search_channel_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(300.dp)
+                    ) {
+                        itemsIndexed(filteredChannels, key = { _, ch -> ch.id }) { _, ch ->
+                            val realIdx = channels.indexOfFirst { it.id == ch.id }
+                            val selected = realIdx == currentIndex
+                            Surface(
+                                onClick = {
+                                    if (realIdx >= 0) goToIndex(realIdx)
+                                    showChannelPicker = false
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) BroadcastBlue else CinemaSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "${idx + 1}. ${ch.name}",
-                                    color = if (selected) Color(0xFF0E1014) else TextPrimary,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "${realIdx + 1}. ${ch.name}",
+                                        color = if (selected) Color(0xFF0E1014) else TextPrimary,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -637,8 +861,10 @@ fun PlayerScreen(
 private fun OverlayActionButton(
     icon: ImageVector,
     label: String,
+    dotColor: Color?,
     iconTint: Color = TextPrimary,
     testTag: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -652,7 +878,7 @@ private fun OverlayActionButton(
         shape = RoundedCornerShape(14.dp),
         color = bg,
         border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
-        modifier = Modifier
+        modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
             .testTag(testTag)
     ) {
@@ -667,12 +893,22 @@ private fun OverlayActionButton(
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = fg,
-                maxLines = 1
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (dotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(dotColor, CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

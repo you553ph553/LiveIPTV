@@ -1,0 +1,15 @@
+LIVE IPTV 3.0 - Android TV
+==========================
+Tout le projet est dans ce dossier "LiveIPTV" (le dossier cache ".github" doit aussi etre envoye).
+
+1. Sur GitHub : supprimer les anciens fichiers du depot (ou creer un nouveau depot vide).
+2. Envoyer tout le contenu de ce dossier a la racine du depot.
+3. Onglet Actions -> "Build APK" -> coche verte -> telecharger l'artefact "LiveIPTV-apk".
+
+Telecommande
+- CH+ / CH-      : changer de chaine (les fleches ne zappent plus)
+- Fleches / OK   : ouvrir le menu de lecture ; gauche/droite = choisir ; OK = valider
+- Rouge          : favori        - Vert  : enregistrer
+- Jaune          : multi-ecran   - Bleu  : liste des chaines
+- Chiffres       : taper un numero de chaine ; touche "derniere chaine" : retour a la precedente
+- Lecture/Pause  : pause

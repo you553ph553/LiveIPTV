@@ -27,7 +27,7 @@ class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        val channelTitle = intent?.getStringExtra(EXTRA_TITLE) ?: "Enregistrement en cours"
+        val channelTitle = intent?.getStringExtra(EXTRA_TITLE) ?: "Lecture en cours"
         ensureNotificationChannel()
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -43,23 +43,27 @@ class KeepAliveService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(channelTitle)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .setContentIntent(pendingIntent)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            stopSelf()
         }
 
         acquireWakeLock()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -70,7 +74,7 @@ class KeepAliveService : Service() {
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LiveIPTV::RecordingWakeLock")
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LiveIPTV::MediaWakeLock")
             .apply {
                 setReferenceCounted(false)
                 acquire(4 * 60 * 60 * 1000L)
@@ -107,6 +111,30 @@ class KeepAliveService : Service() {
         private const val ACTION_STOP = "com.example.service.STOP"
         private const val EXTRA_TITLE = "extra_title"
 
+        @Volatile
+        var isRecordingActive: Boolean = false
+            private set
+
+        @Volatile
+        var isBgAudioActive: Boolean = false
+            private set
+
+        fun update(context: Context, isRecording: Boolean, isBgAudio: Boolean) {
+            isRecordingActive = isRecording
+            isBgAudioActive = isBgAudio
+            val app = context.applicationContext
+            if (isRecording || isBgAudio) {
+                val title = if (isRecording) {
+                    "Enregistrement en cours"
+                } else {
+                    "Lecture audio en arrière-plan"
+                }
+                start(app, title)
+            } else {
+                stop(app)
+            }
+        }
+
         fun start(context: Context, title: String) {
             val intent = Intent(context, KeepAliveService::class.java).apply {
                 putExtra(EXTRA_TITLE, title)
@@ -119,6 +147,8 @@ class KeepAliveService : Service() {
         }
 
         fun stop(context: Context) {
+            isRecordingActive = false
+            isBgAudioActive = false
             runCatching {
                 context.stopService(Intent(context, KeepAliveService::class.java))
             }

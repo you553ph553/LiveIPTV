@@ -72,6 +72,7 @@ fun RecordingsScreen(
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
     onNavigateHome: () -> Unit,
+    onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
     onNavigateSettings: () -> Unit,
     onPlayRecording: (RecordingEntity) -> Unit,
@@ -108,8 +109,9 @@ fun RecordingsScreen(
                 TopNavBar(
                     activeTab = TopTab.RECORDINGS,
                     onNavigateHome = onNavigateHome,
-                    onNavigateRecordings = {},
+                    onNavigateFavorites = onNavigateFavorites,
                     onNavigateMultiView = onNavigateMultiView,
+                    onNavigateRecordings = {},
                     onNavigateSettings = onNavigateSettings
                 )
 

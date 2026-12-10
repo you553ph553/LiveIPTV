@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -50,6 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -59,6 +67,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -70,6 +80,7 @@ import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import okhttp3.OkHttpClient
@@ -79,14 +90,20 @@ import java.util.concurrent.TimeUnit
 fun MultiViewScreen(
     allChannels: List<ChannelEntity>,
     initialChannelId: Long,
+    windowCount: Int,
     settings: AppSettings,
+    onOpenFullscreen: (ChannelEntity) -> Unit,
     onBack: () -> Unit
 ) {
-    val slotChannels = remember(allChannels, initialChannelId) {
+    val count = windowCount.coerceIn(2, 4)
+    val maxW = if (count >= 3) 640 else 960
+    val maxH = if (count >= 3) 360 else 540
+
+    val slotChannels = remember(allChannels, initialChannelId, count) {
         val list = mutableStateListOf<ChannelEntity?>(null, null, null, null)
         if (allChannels.isNotEmpty()) {
             val firstIdx = allChannels.indexOfFirst { it.id == initialChannelId }.coerceAtLeast(0)
-            for (slot in 0 until 4) {
+            for (slot in 0 until count) {
                 if (slot < allChannels.size) {
                     list[slot] = allChannels[(firstIdx + slot) % allChannels.size]
                 }
@@ -97,6 +114,16 @@ fun MultiViewScreen(
 
     var activeAudioSlot by remember { mutableIntStateOf(0) }
     var pickingForSlot by remember { mutableStateOf<Int?>(null) }
+    var optionsForSlot by remember { mutableStateOf<Int?>(null) }
+
+    fun zapActiveSlot(delta: Int) {
+        if (allChannels.isEmpty()) return
+        val slot = activeAudioSlot.coerceIn(0, count - 1)
+        val current = slotChannels[slot]
+        val curIdx = if (current != null) allChannels.indexOfFirst { it.id == current.id } else -1
+        val nextIdx = if (curIdx < 0) 0 else (((curIdx + delta) % allChannels.size) + allChannels.size) % allChannels.size
+        slotChannels[slot] = allChannels[nextIdx]
+    }
 
     Scaffold(
         containerColor = CinemaBackground,
@@ -107,6 +134,20 @@ fun MultiViewScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(12.dp)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_CHANNEL_UP -> {
+                            zapActiveSlot(1)
+                            true
+                        }
+                        KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                            zapActiveSlot(-1)
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -127,7 +168,7 @@ fun MultiViewScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.multi_view_title),
+                        text = "${stringResource(R.string.multi_view_title)} ($count fenêtres)",
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary
                     )
@@ -143,71 +184,182 @@ fun MultiViewScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 2x2 Grid
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MultiViewTile(
-                        slotIndex = 0,
-                        channel = slotChannels[0],
-                        isAudioActive = activeAudioSlot == 0,
-                        settings = settings,
-                        onSelectAudio = { activeAudioSlot = 0 },
-                        onChangeChannel = { pickingForSlot = 0 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    MultiViewTile(
-                        slotIndex = 1,
-                        channel = slotChannels[1],
-                        isAudioActive = activeAudioSlot == 1,
-                        settings = settings,
-                        onSelectAudio = { activeAudioSlot = 1 },
-                        onChangeChannel = { pickingForSlot = 1 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
+            when (count) {
+                2 -> {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (slot in 0 until 2) {
+                            MultiViewTile(
+                                slotIndex = slot,
+                                channel = slotChannels[slot],
+                                isAudioActive = activeAudioSlot == slot,
+                                maxVideoWidth = maxW,
+                                maxVideoHeight = maxH,
+                                settings = settings,
+                                onSelectAudio = { activeAudioSlot = slot },
+                                onChangeChannel = { pickingForSlot = slot },
+                                onLongOptions = { optionsForSlot = slot },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MultiViewTile(
-                        slotIndex = 2,
-                        channel = slotChannels[2],
-                        isAudioActive = activeAudioSlot == 2,
-                        settings = settings,
-                        onSelectAudio = { activeAudioSlot = 2 },
-                        onChangeChannel = { pickingForSlot = 2 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    MultiViewTile(
-                        slotIndex = 3,
-                        channel = slotChannels[3],
-                        isAudioActive = activeAudioSlot == 3,
-                        settings = settings,
-                        onSelectAudio = { activeAudioSlot = 3 },
-                        onChangeChannel = { pickingForSlot = 3 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
+                3 -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (slot in 0 until 2) {
+                                MultiViewTile(
+                                    slotIndex = slot,
+                                    channel = slotChannels[slot],
+                                    isAudioActive = activeAudioSlot == slot,
+                                    maxVideoWidth = maxW,
+                                    maxVideoHeight = maxH,
+                                    settings = settings,
+                                    onSelectAudio = { activeAudioSlot = slot },
+                                    onChangeChannel = { pickingForSlot = slot },
+                                    onLongOptions = { optionsForSlot = slot },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                        MultiViewTile(
+                            slotIndex = 2,
+                            channel = slotChannels[2],
+                            isAudioActive = activeAudioSlot == 2,
+                            maxVideoWidth = maxW,
+                            maxVideoHeight = maxH,
+                            settings = settings,
+                            onSelectAudio = { activeAudioSlot = 2 },
+                            onChangeChannel = { pickingForSlot = 2 },
+                            onLongOptions = { optionsForSlot = 2 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    }
+                }
+                else -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (slot in 0 until 2) {
+                                MultiViewTile(
+                                    slotIndex = slot,
+                                    channel = slotChannels[slot],
+                                    isAudioActive = activeAudioSlot == slot,
+                                    maxVideoWidth = maxW,
+                                    maxVideoHeight = maxH,
+                                    settings = settings,
+                                    onSelectAudio = { activeAudioSlot = slot },
+                                    onChangeChannel = { pickingForSlot = slot },
+                                    onLongOptions = { optionsForSlot = slot },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (slot in 2 until 4) {
+                                MultiViewTile(
+                                    slotIndex = slot,
+                                    channel = slotChannels[slot],
+                                    isAudioActive = activeAudioSlot == slot,
+                                    maxVideoWidth = maxW,
+                                    maxVideoHeight = maxH,
+                                    settings = settings,
+                                    onSelectAudio = { activeAudioSlot = slot },
+                                    onChangeChannel = { pickingForSlot = slot },
+                                    onLongOptions = { optionsForSlot = slot },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    optionsForSlot?.let { slot ->
+        val ch = slotChannels[slot]
+        AlertDialog(
+            onDismissRequest = { optionsForSlot = null },
+            title = { Text(ch?.name ?: "Fenêtre vide") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MultiTileOptionRow(
+                        icon = Icons.Rounded.SwapHoriz,
+                        label = "Choisir une chaîne",
+                        onClick = {
+                            optionsForSlot = null
+                            pickingForSlot = slot
+                        }
+                    )
+                    MultiTileOptionRow(
+                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        label = "Activer le son",
+                        onClick = {
+                            activeAudioSlot = slot
+                            optionsForSlot = null
+                        }
+                    )
+                    MultiTileOptionRow(
+                        icon = Icons.Rounded.Close,
+                        label = "Retirer la chaîne",
+                        tint = RecordingRed,
+                        onClick = {
+                            slotChannels[slot] = null
+                            optionsForSlot = null
+                        }
+                    )
+                    if (ch != null) {
+                        MultiTileOptionRow(
+                            icon = Icons.Rounded.Fullscreen,
+                            label = "Plein écran",
+                            tint = BroadcastBlue,
+                            onClick = {
+                                optionsForSlot = null
+                                onOpenFullscreen(ch)
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { optionsForSlot = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     pickingForSlot?.let { slot ->
@@ -277,15 +429,43 @@ fun MultiViewScreen(
     }
 }
 
+@Composable
+private fun MultiTileOptionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = TextPrimary,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = CinemaSurfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = tint)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(text = label, color = tint)
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalFoundationApi::class)
 @OptIn(UnstableApi::class)
 @Composable
 private fun MultiViewTile(
     slotIndex: Int,
     channel: ChannelEntity?,
     isAudioActive: Boolean,
+    maxVideoWidth: Int,
+    maxVideoHeight: Int,
     settings: AppSettings,
     onSelectAudio: () -> Unit,
     onChangeChannel: () -> Unit,
+    onLongOptions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -300,9 +480,25 @@ private fun MultiViewTile(
             .build()
     }
 
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember(maxVideoWidth, maxVideoHeight) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1500, 5000, 700, 1200)
+            .setTargetBufferBytes(6 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(0, false)
+            .build()
 
-    DisposableEffect(Unit) {
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setMaxVideoSize(maxVideoWidth, maxVideoHeight)
+                    .build()
+            }
+    }
+
+    DisposableEffect(player) {
         onDispose { player.release() }
     }
 
@@ -343,17 +539,23 @@ private fun MultiViewTile(
         color = CinemaSurface,
         border = BorderStroke(if (isFocused || isAudioActive) 3.dp else 1.dp, borderColor),
         modifier = modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
-            .clickable {
-                if (channel == null) {
-                    onChangeChannel()
-                } else if (isAudioActive) {
-                    onChangeChannel()
-                } else {
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) {
                     onSelectAudio()
                 }
             }
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                onClick = {
+                    if (channel == null || isAudioActive) {
+                        onChangeChannel()
+                    } else {
+                        onSelectAudio()
+                    }
+                },
+                onLongClick = onLongOptions
+            )
             .testTag("multiview_tile_$slotIndex")
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -366,6 +568,10 @@ private fun MultiViewTile(
                             useController = false
                             keepScreenOn = settings.keepScreenOn
                         }
+                    },
+                    update = { pv ->
+                        if (pv.player !== player) pv.player = player
+                        pv.keepScreenOn = settings.keepScreenOn
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -388,7 +594,6 @@ private fun MultiViewTile(
                 }
             }
 
-            // Tile header badge
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -418,12 +623,12 @@ private fun MultiViewTile(
                     )
                 }
                 IconButton(
-                    onClick = onChangeChannel,
-                    modifier = Modifier.size(32.dp)
+                    onClick = onLongOptions,
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
-                        contentDescription = "Changer la chaîne",
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Options de la fenêtre ${slotIndex + 1}",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )

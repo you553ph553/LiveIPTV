@@ -34,6 +34,12 @@ interface IptvDao {
     @Query("SELECT * FROM channels WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 20")
     fun observeRecentChannels(): Flow<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 1")
+    suspend fun getLastWatchedChannel(): ChannelEntity?
+
+    @Query("UPDATE channels SET lastWatchedAt = 0 WHERE lastWatchedAt > 0")
+    suspend fun clearRecents()
+
     @Query("SELECT * FROM channels WHERE id = :channelId")
     suspend fun getChannelById(channelId: Long): ChannelEntity?
 
