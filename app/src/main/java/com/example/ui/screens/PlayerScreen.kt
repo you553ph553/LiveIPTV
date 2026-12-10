@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -66,18 +67,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -126,10 +127,14 @@ private val DotBlue = Color(0xFF8AB4F8)
 fun PlayerScreen(
     channels: List<ChannelEntity>,
     initialChannelId: Long,
+    favoriteChannelIds: Set<Long>,
     settings: AppSettings,
     recordingProgress: RecordingProgress?,
+    feedbackMessage: String?,
+    onClearFeedback: () -> Unit,
     isInPipMode: Boolean,
     pipLeaveTrigger: Int,
+    onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     onMarkWatched: (Long) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onToggleRecording: (ChannelEntity) -> Unit,
@@ -141,11 +146,11 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val firstOverlayFocusRequester = remember { FocusRequester() }
 
-    val initialIndex = remember(channels, initialChannelId) {
+    val initialIndex = remember(initialChannelId) {
         channels.indexOfFirst { it.id == initialChannelId }.coerceAtLeast(0)
     }
 
-    var currentIndex by remember(channels, initialChannelId) { mutableIntStateOf(initialIndex) }
+    var currentIndex by remember(initialChannelId) { mutableIntStateOf(initialIndex) }
     var prevIndex by remember { mutableIntStateOf(-1) }
     var showOverlay by remember { mutableStateOf(true) }
     var showChannelPicker by remember { mutableStateOf(false) }
@@ -157,8 +162,25 @@ fun PlayerScreen(
     var digitsBuffer by remember { mutableStateOf("") }
     var lastZapTime by remember { mutableLongStateOf(0L) }
     var childNavigationActive by remember { mutableStateOf(false) }
+    var overlayInteractionTick by remember { mutableIntStateOf(0) }
+    var toastText by remember { mutableStateOf<String?>(null) }
 
-    val currentChannel = channels.getOrNull(currentIndex)
+    val currentChannel = channels.getOrNull(currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0)))
+    val isCurrentFavorite = currentChannel != null && favoriteChannelIds.contains(currentChannel.id)
+
+    LaunchedEffect(feedbackMessage) {
+        if (!feedbackMessage.isNullOrBlank()) {
+            toastText = feedbackMessage
+            onClearFeedback()
+        }
+    }
+
+    LaunchedEffect(toastText) {
+        if (toastText != null) {
+            delay(2600L)
+            toastText = null
+        }
+    }
 
     fun exitPlayer() {
         childNavigationActive = true
@@ -211,7 +233,7 @@ fun PlayerScreen(
     fun zap(delta: Int) {
         if (channels.size < 2) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastZapTime < 220L) return
+        if (now - lastZapTime < 200L) return
         lastZapTime = now
         goToIndex(currentIndex + delta)
     }
@@ -239,6 +261,130 @@ fun PlayerScreen(
                 .build()
             activity.enterPictureInPictureMode(params)
         }.getOrDefault(false)
+    }
+
+    // Keep latest actions for Activity-level dispatchKeyEvent so CH+/CH- & 4 colored keys
+    // ALWAYS execute immediately even without pressing OK first or when PlayerView is present.
+    val latestHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
+        if (isInPipMode || showChannelPicker || event.action != KeyEvent.ACTION_DOWN) {
+            return@rememberUpdatedState false
+        }
+        val keyCode = event.keyCode
+        val isFirst = event.repeatCount == 0
+
+        when (keyCode) {
+            // CH+ / CH- (and PAGE_UP / PAGE_DOWN fallback used by some TV remotes)
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_PAGE_UP -> {
+                zap(1)
+                return@rememberUpdatedState true
+            }
+            KeyEvent.KEYCODE_CHANNEL_DOWN,
+            KeyEvent.KEYCODE_PAGE_DOWN -> {
+                zap(-1)
+                return@rememberUpdatedState true
+            }
+            KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                if (isFirst && prevIndex >= 0) goToIndex(prevIndex)
+                return@rememberUpdatedState true
+            }
+
+            // 4 colored remote buttons (always active without pressing OK first):
+            // Rouge = Enregistrer, Vert = Multi-fenêtres, Jaune = Favoris, Bleu = Liste
+            KeyEvent.KEYCODE_PROG_RED -> {
+                if (isFirst && currentChannel != null) {
+                    onToggleRecording(currentChannel)
+                    overlayInteractionTick++
+                }
+                return@rememberUpdatedState true
+            }
+            KeyEvent.KEYCODE_PROG_GREEN -> {
+                if (isFirst && currentChannel != null) {
+                    childNavigationActive = true
+                    showOverlay = false
+                    onOpenMultiView(currentChannel.id)
+                }
+                return@rememberUpdatedState true
+            }
+            KeyEvent.KEYCODE_PROG_YELLOW -> {
+                if (isFirst && currentChannel != null) {
+                    onToggleFavorite(currentChannel)
+                    overlayInteractionTick++
+                }
+                return@rememberUpdatedState true
+            }
+            KeyEvent.KEYCODE_PROG_BLUE -> {
+                if (isFirst) {
+                    showOverlay = false
+                    showChannelPicker = true
+                }
+                return@rememberUpdatedState true
+            }
+
+            // Play / Pause remote keys
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (isFirst) {
+                    val play = when (keyCode) {
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> true
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> false
+                        else -> !exoPlayer.playWhenReady
+                    }
+                    exoPlayer.playWhenReady = play
+                    infoBannerOverride = (if (play) "Lecture" else "Pause") to currentChannel?.name
+                    showOverlay = true
+                    overlayInteractionTick++
+                }
+                return@rememberUpdatedState true
+            }
+        }
+
+        // Numeric channel entry (0..9)
+        if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+            if (isFirst) onDigitPressed(keyCode - KeyEvent.KEYCODE_0)
+            return@rememberUpdatedState true
+        }
+        if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+            if (isFirst) onDigitPressed(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
+            return@rememberUpdatedState true
+        }
+
+        // Arrows & OK open overlay when hidden (do NOT zap on D-pad Up/Down)
+        if (!showOverlay) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (isFirst) showOverlay = true
+                    return@rememberUpdatedState true
+                }
+            }
+        } else {
+            when (keyCode) {
+                KeyEvent.KEYCODE_MENU -> {
+                    showOverlay = false
+                    return@rememberUpdatedState true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    overlayInteractionTick++
+                }
+            }
+        }
+        false
+    }
+
+    DisposableEffect(Unit) {
+        onRegisterKeyHandler { event -> latestHandler(event) }
+        onDispose { onRegisterKeyHandler(null) }
     }
 
     // Apply digit buffer after 1.5s
@@ -379,7 +525,13 @@ fun PlayerScreen(
     }
 
     // Auto-hide overlay after configured timeout
-    LaunchedEffect(currentIndex, showOverlay, showChannelPicker, settings.overlayTimeoutSeconds) {
+    LaunchedEffect(
+        currentIndex,
+        showOverlay,
+        showChannelPicker,
+        overlayInteractionTick,
+        settings.overlayTimeoutSeconds
+    ) {
         if (showOverlay && !showChannelPicker) {
             runCatching { firstOverlayFocusRequester.requestFocus() }
             delay(settings.overlayTimeoutSeconds * 1000L)
@@ -410,104 +562,6 @@ fun PlayerScreen(
             ) {
                 showOverlay = !showOverlay
             }
-            .onPreviewKeyEvent { event ->
-                if (isInPipMode || event.type != KeyEventType.KeyDown) {
-                    return@onPreviewKeyEvent false
-                }
-                val keyCode = event.nativeKeyEvent.keyCode
-                val isFirst = event.nativeKeyEvent.repeatCount == 0
-
-                when (keyCode) {
-                    // CH+ / CH- are the ONLY navigation keys that zap channels
-                    KeyEvent.KEYCODE_CHANNEL_UP -> {
-                        zap(1)
-                        return@onPreviewKeyEvent true
-                    }
-                    KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                        zap(-1)
-                        return@onPreviewKeyEvent true
-                    }
-                    KeyEvent.KEYCODE_LAST_CHANNEL -> {
-                        if (isFirst && prevIndex >= 0) goToIndex(prevIndex)
-                        return@onPreviewKeyEvent true
-                    }
-
-                    // Colored remote buttons
-                    KeyEvent.KEYCODE_PROG_RED -> {
-                        if (isFirst && currentChannel != null) onToggleFavorite(currentChannel)
-                        return@onPreviewKeyEvent true
-                    }
-                    KeyEvent.KEYCODE_PROG_GREEN -> {
-                        if (isFirst && currentChannel != null) onToggleRecording(currentChannel)
-                        return@onPreviewKeyEvent true
-                    }
-                    KeyEvent.KEYCODE_PROG_YELLOW -> {
-                        if (isFirst && currentChannel != null) {
-                            childNavigationActive = true
-                            showOverlay = false
-                            onOpenMultiView(currentChannel.id)
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-                    KeyEvent.KEYCODE_PROG_BLUE -> {
-                        if (isFirst) {
-                            showOverlay = false
-                            showChannelPicker = true
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-
-                    // Play / Pause remote keys
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                    KeyEvent.KEYCODE_MEDIA_PLAY,
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                        if (isFirst) {
-                            val play = when (keyCode) {
-                                KeyEvent.KEYCODE_MEDIA_PLAY -> true
-                                KeyEvent.KEYCODE_MEDIA_PAUSE -> false
-                                else -> !exoPlayer.playWhenReady
-                            }
-                            exoPlayer.playWhenReady = play
-                            infoBannerOverride = (if (play) "Lecture" else "Pause") to currentChannel?.name
-                            showOverlay = true
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-                }
-
-                // Numeric channel entry (0..9)
-                if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
-                    if (isFirst) onDigitPressed(keyCode - KeyEvent.KEYCODE_0)
-                    return@onPreviewKeyEvent true
-                }
-                if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
-                    if (isFirst) onDigitPressed(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
-                    return@onPreviewKeyEvent true
-                }
-
-                // Arrows & OK open overlay instead of zapping
-                if (!showOverlay && !showChannelPicker) {
-                    when (keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER,
-                        KeyEvent.KEYCODE_MENU,
-                        KeyEvent.KEYCODE_DPAD_LEFT,
-                        KeyEvent.KEYCODE_DPAD_RIGHT,
-                        KeyEvent.KEYCODE_DPAD_UP,
-                        KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (isFirst) showOverlay = true
-                            return@onPreviewKeyEvent true
-                        }
-                    }
-                } else if (showOverlay && !showChannelPicker) {
-                    if (keyCode == KeyEvent.KEYCODE_MENU) {
-                        showOverlay = false
-                        return@onPreviewKeyEvent true
-                    }
-                }
-                false
-            }
     ) {
         AndroidView(
             factory = { ctx ->
@@ -517,6 +571,9 @@ fun PlayerScreen(
                     setKeepContentOnPlayerReset(true)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     keepScreenOn = settings.keepScreenOn
                 }
             },
@@ -617,6 +674,23 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (pipSupported()) {
+                        IconButton(
+                            onClick = {
+                                showOverlay = false
+                                enterPip()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("overlay_pip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = stringResource(R.string.overlay_pip),
+                                tint = Color.White
+                            )
+                        }
+                    }
                     if (channels.size > 1) {
                         IconButton(
                             onClick = { zap(-1) },
@@ -647,7 +721,38 @@ fun PlayerScreen(
             }
         }
 
-        // Bottom 5-button TV/Touch Overlay (Favori, Enregistrer, PIP, Multi-écran, Liste)
+        // Small floating feedback toast pill (e.g., favorite added/removed, recording status)
+        AnimatedVisibility(
+            visible = !isInPipMode && toastText != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(bottom = 112.dp, start = 24.dp, end = 24.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xDD1A1D24),
+                border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                modifier = Modifier.testTag("player_feedback_toast")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = toastText.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        // Bottom 4 transparent colored buttons in exact order:
+        // Rouge = Enregistrer | Vert = Multi-fenêtres | Jaune = Favoris | Bleu = Liste
         AnimatedVisibility(
             visible = !isInPipMode && showOverlay && currentChannel != null,
             enter = fadeIn(),
@@ -657,52 +762,37 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xF2000000)))
-                    )
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val ch = currentChannel!!
-                    OverlayActionButton(
-                        icon = if (ch.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        label = if (ch.isFavorite) "Retirer" else stringResource(R.string.overlay_fav),
-                        dotColor = DotRed,
-                        iconTint = if (ch.isFavorite) FavoriteGold else TextPrimary,
-                        testTag = "overlay_fav_button",
-                        modifier = Modifier.focusRequester(firstOverlayFocusRequester),
-                        onClick = { onToggleFavorite(ch) }
-                    )
                     val isRec = recordingProgress != null
-                    OverlayActionButton(
+
+                    // 1. Rouge = Enregistrer
+                    TransparentColoredButton(
                         icon = Icons.Rounded.FiberManualRecord,
                         label = if (isRec) stringResource(R.string.overlay_stop_rec) else stringResource(R.string.overlay_rec),
-                        dotColor = DotGreen,
-                        iconTint = if (isRec) RecordingRed else TextPrimary,
+                        dotColor = DotRed,
+                        iconTint = if (isRec) RecordingRed else Color.White,
                         testTag = "overlay_rec_button",
-                        onClick = { onToggleRecording(ch) }
+                        modifier = Modifier.focusRequester(firstOverlayFocusRequester),
+                        onClick = {
+                            onToggleRecording(ch)
+                            overlayInteractionTick++
+                        }
                     )
-                    if (pipSupported()) {
-                        OverlayActionButton(
-                            icon = Icons.Rounded.PictureInPictureAlt,
-                            label = stringResource(R.string.overlay_pip),
-                            dotColor = null,
-                            testTag = "overlay_pip_button",
-                            onClick = {
-                                showOverlay = false
-                                enterPip()
-                            }
-                        )
-                    }
-                    OverlayActionButton(
+
+                    // 2. Vert = Multi-fenêtres
+                    TransparentColoredButton(
                         icon = Icons.Rounded.GridView,
                         label = stringResource(R.string.overlay_multi),
-                        dotColor = DotYellow,
+                        dotColor = DotGreen,
+                        iconTint = Color.White,
                         testTag = "overlay_multi_button",
                         onClick = {
                             childNavigationActive = true
@@ -710,10 +800,26 @@ fun PlayerScreen(
                             onOpenMultiView(ch.id)
                         }
                     )
-                    OverlayActionButton(
+
+                    // 3. Jaune = Favoris
+                    TransparentColoredButton(
+                        icon = if (isCurrentFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        label = if (isCurrentFavorite) "Retirer" else stringResource(R.string.nav_favorites),
+                        dotColor = DotYellow,
+                        iconTint = if (isCurrentFavorite) FavoriteGold else Color.White,
+                        testTag = "overlay_fav_button",
+                        onClick = {
+                            onToggleFavorite(ch)
+                            overlayInteractionTick++
+                        }
+                    )
+
+                    // 4. Bleu = Liste
+                    TransparentColoredButton(
                         icon = Icons.AutoMirrored.Rounded.List,
                         label = stringResource(R.string.overlay_list),
                         dotColor = DotBlue,
+                        iconTint = Color.White,
                         testTag = "overlay_list_button",
                         onClick = {
                             showOverlay = false
@@ -858,26 +964,29 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun OverlayActionButton(
+private fun TransparentColoredButton(
     icon: ImageVector,
     label: String,
-    dotColor: Color?,
-    iconTint: Color = TextPrimary,
+    dotColor: Color,
+    iconTint: Color = Color.White,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
-    val bg = if (isFocused) TextPrimary else CinemaSurfaceVariant
-    val fg = if (isFocused) Color(0xFF0E1014) else TextPrimary
-    val effectiveTint = if (isFocused) Color(0xFF0E1014) else iconTint
+    val bg = if (isFocused) Color(0x40FFFFFF) else Color.Transparent
+    val border = if (isFocused) {
+        BorderStroke(2.dp, Color.White)
+    } else {
+        BorderStroke(1.dp, Color(0x44FFFFFF))
+    }
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = bg,
-        border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
+        border = border,
         modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
             .testTag(testTag)
@@ -889,23 +998,28 @@ private fun OverlayActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = effectiveTint,
+                tint = iconTint,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (dotColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(dotColor, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fg,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        shadow = Shadow(
+                            color = Color.Black,
+                            offset = Offset(1f, 1f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
             }

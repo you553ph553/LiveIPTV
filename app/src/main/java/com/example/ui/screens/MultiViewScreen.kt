@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.view.KeyEvent
+import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -49,15 +50,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -92,6 +91,7 @@ fun MultiViewScreen(
     initialChannelId: Long,
     windowCount: Int,
     settings: AppSettings,
+    onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     onOpenFullscreen: (ChannelEntity) -> Unit,
     onBack: () -> Unit
 ) {
@@ -125,6 +125,28 @@ fun MultiViewScreen(
         slotChannels[slot] = allChannels[nextIdx]
     }
 
+    val latestKeyHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
+        if (pickingForSlot != null || optionsForSlot != null || event.action != KeyEvent.ACTION_DOWN) {
+            return@rememberUpdatedState false
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
+                zapActiveSlot(1)
+                true
+            }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                zapActiveSlot(-1)
+                true
+            }
+            else -> false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onRegisterKeyHandler { event -> latestKeyHandler(event) }
+        onDispose { onRegisterKeyHandler(null) }
+    }
+
     Scaffold(
         containerColor = CinemaBackground,
         contentWindowInsets = WindowInsets.safeDrawing
@@ -134,20 +156,6 @@ fun MultiViewScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(12.dp)
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_CHANNEL_UP -> {
-                            zapActiveSlot(1)
-                            true
-                        }
-                        KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                            zapActiveSlot(-1)
-                            true
-                        }
-                        else -> false
-                    }
-                }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -566,6 +574,9 @@ private fun MultiViewTile(
                             this.player = player
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             useController = false
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             keepScreenOn = settings.keepScreenOn
                         }
                     },

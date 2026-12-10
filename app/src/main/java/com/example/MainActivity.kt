@@ -2,6 +2,7 @@ package com.example
 
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     private var isInPipState by mutableStateOf(false)
     private var pipLeaveTrigger by mutableIntStateOf(0)
+    private var activeKeyEventHandler: ((KeyEvent) -> Boolean)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,10 +79,19 @@ class MainActivity : ComponentActivity() {
             LiveIptvTheme {
                 LiveIptvNavHost(
                     isInPipMode = isInPipState,
-                    pipLeaveTrigger = pipLeaveTrigger
+                    pipLeaveTrigger = pipLeaveTrigger,
+                    onRegisterKeyHandler = { handler -> activeKeyEventHandler = handler }
                 )
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = activeKeyEventHandler
+        if (handler != null && handler(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onUserLeaveHint() {
@@ -100,6 +112,7 @@ class MainActivity : ComponentActivity() {
 private fun LiveIptvNavHost(
     isInPipMode: Boolean,
     pipLeaveTrigger: Int,
+    onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     viewModel: IptvViewModel = viewModel()
 ) {
     val navController = rememberNavController()
@@ -113,7 +126,17 @@ private fun LiveIptvNavHost(
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
+    val favoriteChannelIds = remember(favoriteChannels) {
+        favoriteChannels.map { it.id }.toSet()
+    }
+
     var multiLauncherInitialChannelId by remember { mutableStateOf<Long?>(null) }
+    var screenKeyHandler by remember { mutableStateOf<((KeyEvent) -> Boolean)?>(null) }
+    val isModalOpen = multiLauncherInitialChannelId != null
+    DisposableEffect(screenKeyHandler, isModalOpen) {
+        onRegisterKeyHandler(if (isModalOpen) null else screenKeyHandler)
+        onDispose { onRegisterKeyHandler(null) }
+    }
     var autoResumeHandled by rememberSaveable { mutableStateOf(false) }
 
     // V3.0 cold-start auto-resume of last watched channel if enabled
@@ -273,8 +296,7 @@ private fun LiveIptvNavHost(
                 route.playlistId,
                 route.selectedGroup,
                 route.searchQuery,
-                route.favoritesOnly,
-                favoriteChannels
+                route.favoritesOnly
             ) {
                 playerChannels = viewModel.getFilteredChannelsForPlayer(
                     playlistId = route.playlistId,
@@ -288,10 +310,14 @@ private fun LiveIptvNavHost(
                 PlayerScreen(
                     channels = playerChannels,
                     initialChannelId = route.channelId,
+                    favoriteChannelIds = favoriteChannelIds,
                     settings = settings,
                     recordingProgress = recordingProgress,
+                    feedbackMessage = feedbackMessage,
+                    onClearFeedback = viewModel::clearFeedback,
                     isInPipMode = isInPipMode,
                     pipLeaveTrigger = pipLeaveTrigger,
+                    onRegisterKeyHandler = { handler -> screenKeyHandler = handler },
                     onMarkWatched = viewModel::markChannelWatched,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleRecording = viewModel::toggleRecording,
@@ -308,6 +334,7 @@ private fun LiveIptvNavHost(
                 initialChannelId = route.initialChannelId,
                 windowCount = route.count,
                 settings = settings,
+                onRegisterKeyHandler = { handler -> screenKeyHandler = handler },
                 onOpenFullscreen = { ch ->
                     navController.navigate(
                         PlayerRoute(
