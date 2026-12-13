@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,9 +20,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -75,6 +75,12 @@ private val RECORD_LIMIT_OPTIONS = listOf(
     180 to "3 heures"
 )
 
+private val OVERLAY_TIMEOUT_OPTIONS = listOf(2, 4, 6, 7, 10)
+private val SettingsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
+private val SettingCardShape = RoundedCornerShape(14.dp)
+private val FocusedSettingBorder = BorderStroke(2.dp, Color.White)
+private val UnfocusedSettingBorder = BorderStroke(1.dp, CinemaSurfaceVariant)
+
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -118,9 +124,7 @@ fun SettingsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
-                )
+                .background(SettingsBgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -308,155 +312,185 @@ private fun SettingsListColumn(
     onOpenUserAgentDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val recLimitLabel = RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second
-        ?: "Illimitée"
+    val recLimitLabel = remember(settings.recLimitMinutes) {
+        RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
+    }
+    val versionLabel = stringResource(R.string.settings_version_value)
 
-    Column(
+    LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier.verticalScroll(rememberScrollState())
+        contentPadding = PaddingValues(bottom = 16.dp),
+        modifier = modifier
     ) {
-        SettingSwitchRow(
-            title = "Reprendre la dernière chaîne",
-            description = "Au lancement, l'application s'ouvre directement sur la dernière chaîne regardée.",
-            checked = settings.resumeLast,
-            testTag = "setting_resume_last",
-            onToggle = { onResumeLastChange(!settings.resumeLast) }
-        )
+        item(key = "resume_last") {
+            SettingSwitchRow(
+                title = "Reprendre la dernière chaîne",
+                description = "Au lancement, l'application s'ouvre directement sur la dernière chaîne regardée.",
+                checked = settings.resumeLast,
+                testTag = "setting_resume_last",
+                onToggle = { onResumeLastChange(!settings.resumeLast) }
+            )
+        }
 
-        SettingSwitchRow(
-            title = "Picture-in-Picture (PIP)",
-            description = "Quand vous quittez l'application (bouton Accueil), la chaîne continue dans une petite fenêtre.",
-            checked = settings.pipEnabled,
-            testTag = "setting_pip",
-            onToggle = { onPipEnabledChange(!settings.pipEnabled) }
-        )
+        item(key = "pip") {
+            SettingSwitchRow(
+                title = "Picture-in-Picture (PIP)",
+                description = "Quand vous quittez l'application (bouton Accueil), la chaîne continue dans une petite fenêtre.",
+                checked = settings.pipEnabled,
+                testTag = "setting_pip",
+                onToggle = { onPipEnabledChange(!settings.pipEnabled) }
+            )
+        }
 
-        SettingSwitchRow(
-            title = "Audio en arrière-plan",
-            description = "Le son continue quand vous allez dans les menus d'Android TV (sans PIP).",
-            checked = settings.bgAudioEnabled,
-            testTag = "setting_bg_audio",
-            onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
-        )
+        item(key = "bg_audio") {
+            SettingSwitchRow(
+                title = "Audio en arrière-plan",
+                description = "Le son continue quand vous allez dans les menus d'Android TV (sans PIP).",
+                checked = settings.bgAudioEnabled,
+                testTag = "setting_bg_audio",
+                onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
+            )
+        }
 
-        SettingSwitchRow(
-            title = "Afficher les logos des chaînes",
-            description = "Désactivez pour accélérer les très grandes listes.",
-            checked = settings.showLogos,
-            testTag = "setting_show_logos",
-            onToggle = { onShowLogosChange(!settings.showLogos) }
-        )
+        item(key = "show_logos") {
+            SettingSwitchRow(
+                title = "Afficher les logos des chaînes",
+                description = "Désactivez pour accélérer les très grandes listes.",
+                checked = settings.showLogos,
+                testTag = "setting_show_logos",
+                onToggle = { onShowLogosChange(!settings.showLogos) }
+            )
+        }
 
-        SettingValueRow(
-            title = "Mémoire tampon (buffer)",
-            description = "Plus élevée = lecture plus stable, mais démarrage plus lent.",
-            valueText = settings.bufferPreset.label,
-            testTag = "setting_buffer",
-            onClick = {
-                val presets = BufferPreset.entries
-                val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
-                onBufferPresetChange(next)
-            }
-        )
+        item(key = "buffer") {
+            SettingValueRow(
+                title = "Mémoire tampon (buffer)",
+                description = "Plus élevée = lecture plus stable, mais démarrage plus lent.",
+                valueText = settings.bufferPreset.label,
+                testTag = "setting_buffer",
+                onClick = {
+                    val presets = BufferPreset.entries
+                    val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
+                    onBufferPresetChange(next)
+                }
+            )
+        }
 
-        SettingValueRow(
-            title = "Fenêtres du multi-écran",
-            description = "Nombre de chaînes affichées en même temps (2 à 4).",
-            valueText = "${settings.multiViewCount} fenêtres",
-            testTag = "setting_multi_count",
-            onClick = {
-                val next = if (settings.multiViewCount >= 4) 2 else settings.multiViewCount + 1
-                onMultiViewCountChange(next)
-            }
-        )
+        item(key = "multi_count") {
+            SettingValueRow(
+                title = "Fenêtres du multi-écran",
+                description = "Nombre de chaînes affichées en même temps (2 à 4).",
+                valueText = "${settings.multiViewCount} fenêtres",
+                testTag = "setting_multi_count",
+                onClick = {
+                    val next = if (settings.multiViewCount >= 4) 2 else settings.multiViewCount + 1
+                    onMultiViewCountChange(next)
+                }
+            )
+        }
 
-        SettingValueRow(
-            title = "Durée maximale d'un enregistrement",
-            description = "L'enregistrement s'arrête tout seul passé ce délai.",
-            valueText = recLimitLabel,
-            testTag = "setting_rec_limit",
-            onClick = {
-                val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
-                val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
-                onRecLimitMinutesChange(next)
-            }
-        )
+        item(key = "rec_limit") {
+            SettingValueRow(
+                title = "Durée maximale d'un enregistrement",
+                description = "L'enregistrement s'arrête tout seul passé ce délai.",
+                valueText = recLimitLabel,
+                testTag = "setting_rec_limit",
+                onClick = {
+                    val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
+                    val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
+                    onRecLimitMinutesChange(next)
+                }
+            )
+        }
 
-        SettingValueRow(
-            title = "Format vidéo",
-            description = "Ajuster à l'écran, remplir ou étirer l'image du lecteur.",
-            valueText = settings.aspectMode.label,
-            testTag = "setting_aspect_mode",
-            onClick = {
-                val modes = AspectMode.entries
-                val next = modes[(modes.indexOf(settings.aspectMode) + 1) % modes.size]
-                onAspectModeChange(next)
-            }
-        )
+        item(key = "aspect_mode") {
+            SettingValueRow(
+                title = "Format vidéo",
+                description = "Ajuster à l'écran, remplir ou étirer l'image du lecteur.",
+                valueText = settings.aspectMode.label,
+                testTag = "setting_aspect_mode",
+                onClick = {
+                    val modes = AspectMode.entries
+                    val next = modes[(modes.indexOf(settings.aspectMode) + 1) % modes.size]
+                    onAspectModeChange(next)
+                }
+            )
+        }
 
-        SettingSwitchRow(
-            title = "Garder l'écran allumé",
-            description = "Empêcher la mise en veille pendant la lecture TV.",
-            checked = settings.keepScreenOn,
-            testTag = "setting_keep_screen_on",
-            onToggle = { onKeepScreenOnChange(!settings.keepScreenOn) }
-        )
+        item(key = "keep_screen_on") {
+            SettingSwitchRow(
+                title = "Garder l'écran allumé",
+                description = "Empêcher la mise en veille pendant la lecture TV.",
+                checked = settings.keepScreenOn,
+                testTag = "setting_keep_screen_on",
+                onToggle = { onKeepScreenOnChange(!settings.keepScreenOn) }
+            )
+        }
 
-        SettingSwitchRow(
-            title = "Zapper automatiquement en cas d'erreur",
-            description = "Passer à la chaîne suivante si un flux ne répond pas.",
-            checked = settings.autoPlayNextOnError,
-            testTag = "setting_auto_next",
-            onToggle = { onAutoPlayNextChange(!settings.autoPlayNextOnError) }
-        )
+        item(key = "auto_next") {
+            SettingSwitchRow(
+                title = "Zapper automatiquement en cas d'erreur",
+                description = "Passer à la chaîne suivante si un flux ne répond pas.",
+                checked = settings.autoPlayNextOnError,
+                testTag = "setting_auto_next",
+                onToggle = { onAutoPlayNextChange(!settings.autoPlayNextOnError) }
+            )
+        }
 
-        SettingValueRow(
-            title = "Durée de l'overlay lecteur",
-            description = "Délai avant le masquage automatique des contrôles.",
-            valueText = "${settings.overlayTimeoutSeconds} s",
-            testTag = "setting_overlay_timeout",
-            onClick = {
-                val options = listOf(2, 4, 6, 7, 10)
-                val idx = options.indexOf(settings.overlayTimeoutSeconds)
-                val next = options[(idx + 1) % options.size]
-                onOverlayTimeoutChange(next)
-            }
-        )
+        item(key = "overlay_timeout") {
+            SettingValueRow(
+                title = "Durée de l'overlay lecteur",
+                description = "Délai avant le masquage automatique des contrôles.",
+                valueText = "${settings.overlayTimeoutSeconds} s",
+                testTag = "setting_overlay_timeout",
+                onClick = {
+                    val idx = OVERLAY_TIMEOUT_OPTIONS.indexOf(settings.overlayTimeoutSeconds)
+                    val next = OVERLAY_TIMEOUT_OPTIONS[(idx + 1) % OVERLAY_TIMEOUT_OPTIONS.size]
+                    onOverlayTimeoutChange(next)
+                }
+            )
+        }
 
-        SettingValueRow(
-            title = "User-Agent réseau",
-            description = "En-tête HTTP utilisé par défaut pour les flux et listes M3U.",
-            valueText = settings.customUserAgent,
-            testTag = "setting_user_agent",
-            onClick = onOpenUserAgentDialog
-        )
+        item(key = "user_agent") {
+            SettingValueRow(
+                title = "User-Agent réseau",
+                description = "En-tête HTTP utilisé par défaut pour les flux et listes M3U.",
+                valueText = settings.customUserAgent,
+                testTag = "setting_user_agent",
+                onClick = onOpenUserAgentDialog
+            )
+        }
 
-        SettingValueRow(
-            title = "Dossier des enregistrements",
-            description = recordingsPath,
-            valueText = "",
-            testTag = "setting_rec_folder",
-            onClick = {}
-        )
+        item(key = "rec_folder") {
+            SettingValueRow(
+                title = "Dossier des enregistrements",
+                description = recordingsPath,
+                valueText = "",
+                testTag = "setting_rec_folder",
+                onClick = {}
+            )
+        }
 
-        SettingValueRow(
-            title = "Effacer l'historique « Récemment regardées »",
-            description = "Supprime aussi la reprise automatique de la dernière chaîne.",
-            valueText = "Effacer",
-            valueColor = RecordingRed,
-            testTag = "setting_clear_history",
-            onClick = onRequestClearHistory
-        )
+        item(key = "clear_history") {
+            SettingValueRow(
+                title = "Effacer l'historique « Récemment regardées »",
+                description = "Supprime aussi la reprise automatique de la dernière chaîne.",
+                valueText = "Effacer",
+                valueColor = RecordingRed,
+                testTag = "setting_clear_history",
+                onClick = onRequestClearHistory
+            )
+        }
 
-        SettingValueRow(
-            title = "Version",
-            description = stringResource(R.string.settings_version_value),
-            valueText = "3.0",
-            testTag = "setting_version",
-            onClick = {}
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
+        item(key = "version") {
+            SettingValueRow(
+                title = "Version",
+                description = versionLabel,
+                valueText = "3.0",
+                testTag = "setting_version",
+                onClick = {}
+            )
+        }
     }
 }
 
@@ -472,16 +506,13 @@ private fun SettingValueRow(
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = SettingCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) Color.White else CinemaSurfaceVariant
-        ),
+        border = if (isFocused) FocusedSettingBorder else UnfocusedSettingBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(SettingCardShape)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
@@ -521,16 +552,13 @@ private fun SettingSwitchRow(
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = SettingCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) Color.White else CinemaSurfaceVariant
-        ),
+        border = if (isFocused) FocusedSettingBorder else UnfocusedSettingBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(SettingCardShape)
             .clickable(onClick = onToggle)
             .testTag(testTag)
     ) {

@@ -1,5 +1,8 @@
 package com.example.data
 
+import java.io.BufferedReader
+import java.io.StringReader
+
 data class ParsedChannel(
     val name: String,
     val groupTitle: String,
@@ -11,11 +14,16 @@ data class ParsedChannel(
 
 object M3uParser {
 
-    private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
-
     fun parse(rawContent: String): List<ParsedChannel> {
-        val channels = mutableListOf<ParsedChannel>()
-        val lines = rawContent.lineSequence()
+        return BufferedReader(StringReader(rawContent)).use { parse(it) }
+    }
+
+    /**
+     * Streams lines directly from a BufferedReader and extracts #EXTINF attributes
+     * without allocating regex MatchResults or HashMaps per channel.
+     */
+    fun parse(reader: BufferedReader): List<ParsedChannel> {
+        val channels = ArrayList<ParsedChannel>(256)
 
         var pendingName: String? = null
         var pendingGroup: String? = null
@@ -23,7 +31,8 @@ object M3uParser {
         var pendingUserAgent: String? = null
         var pendingReferrer: String? = null
 
-        for (rawLine in lines) {
+        while (true) {
+            val rawLine = reader.readLine() ?: break
             val line = rawLine.trim().trimStart('\uFEFF')
             if (line.isEmpty()) continue
 
@@ -35,14 +44,10 @@ object M3uParser {
                     val metaPart = if (commaIdx >= 0) infoPart.substring(0, commaIdx) else infoPart
                     val rawTitle = if (commaIdx >= 0) infoPart.substring(commaIdx + 1).trim() else ""
 
-                    val attrs = mutableMapOf<String, String>()
-                    for (match in attrRegex.findAll(metaPart)) {
-                        attrs[match.groupValues[1].lowercase()] = match.groupValues[2].trim()
-                    }
-
-                    pendingGroup = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: pendingGroup
-                    pendingLogo = attrs["tvg-logo"]?.takeIf { it.isNotBlank() }
-                    val tvgName = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
+                    val extractedGroup = extractAttribute(metaPart, "group-title")
+                    if (extractedGroup != null) pendingGroup = extractedGroup
+                    pendingLogo = extractAttribute(metaPart, "tvg-logo")
+                    val tvgName = extractAttribute(metaPart, "tvg-name")
                     pendingName = rawTitle.takeIf { it.isNotBlank() } ?: tvgName
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
@@ -82,6 +87,27 @@ object M3uParser {
             }
         }
         return channels
+    }
+
+    private fun extractAttribute(metaPart: String, key: String): String? {
+        var searchFrom = 0
+        val keyLen = key.length
+        while (searchFrom < metaPart.length) {
+            val idx = metaPart.indexOf(key, startIndex = searchFrom, ignoreCase = true)
+            if (idx < 0) return null
+            val beforeOk = idx == 0 || metaPart[idx - 1].isWhitespace() || metaPart[idx - 1] == '"'
+            val eqIdx = idx + keyLen
+            if (beforeOk && eqIdx + 1 < metaPart.length && metaPart[eqIdx] == '=' && metaPart[eqIdx + 1] == '"') {
+                val valStart = eqIdx + 2
+                val valEnd = metaPart.indexOf('"', startIndex = valStart)
+                if (valEnd >= valStart) {
+                    return metaPart.substring(valStart, valEnd).trim().takeIf { it.isNotEmpty() }
+                }
+                return null
+            }
+            searchFrom = idx + keyLen
+        }
+        return null
     }
 
     private fun findTitleCommaIndex(infoPart: String): Int {

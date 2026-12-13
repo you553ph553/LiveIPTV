@@ -6,10 +6,15 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -29,10 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -43,8 +49,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.ChannelEntity
+import com.example.player.PlayerHolder
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
+import com.example.ui.StartupTarget
 import com.example.ui.navigation.ChannelsRoute
 import com.example.ui.navigation.FavoritesRoute
 import com.example.ui.navigation.MultiViewRoute
@@ -61,10 +69,11 @@ import com.example.ui.screens.RecordingPlayerScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.BroadcastBlue
+import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.LiveIptvTheme
 import com.example.ui.theme.TextPrimary
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -115,75 +124,80 @@ private fun LiveIptvNavHost(
     onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     viewModel: IptvViewModel = viewModel()
 ) {
-    val navController = rememberNavController()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    val favoriteChannels by viewModel.favoriteChannels.collectAsStateWithLifecycle()
-    val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
-    val allChannels by viewModel.allChannels.collectAsStateWithLifecycle()
-    val recordings by viewModel.recordings.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val recordingProgress by viewModel.recordingProgress.collectAsStateWithLifecycle()
-    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
-    val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+    val startupTarget by viewModel.startupTarget.collectAsStateWithLifecycle()
 
-    val favoriteChannelIds = remember(favoriteChannels) {
-        favoriteChannels.map { it.id }.toSet()
+    if (startupTarget is StartupTarget.Loading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CinemaBackground)
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
+
+    val startDestination: Any = remember(startupTarget) {
+        when (val target = startupTarget) {
+            is StartupTarget.Player -> PlayerRoute(
+                playlistId = target.channel.playlistId,
+                channelId = target.channel.id
+            )
+            else -> PlaylistsRoute
+        }
     }
 
     var multiLauncherInitialChannelId by remember { mutableStateOf<Long?>(null) }
     var screenKeyHandler by remember { mutableStateOf<((KeyEvent) -> Boolean)?>(null) }
     val isModalOpen = multiLauncherInitialChannelId != null
+
     DisposableEffect(screenKeyHandler, isModalOpen) {
         onRegisterKeyHandler(if (isModalOpen) null else screenKeyHandler)
         onDispose { onRegisterKeyHandler(null) }
     }
-    var autoResumeHandled by rememberSaveable { mutableStateOf(false) }
-
-    // V3.0 cold-start auto-resume of last watched channel if enabled
-    LaunchedEffect(Unit) {
-        if (!autoResumeHandled) {
-            autoResumeHandled = true
-            val currentSettings = viewModel.settings.first()
-            if (currentSettings.resumeLast) {
-                val last = viewModel.getLastWatchedChannel()
-                if (last != null) {
-                    viewModel.showFeedback("Reprise : ${last.name}")
-                    navController.navigate(
-                        PlayerRoute(
-                            playlistId = last.playlistId,
-                            channelId = last.id
-                        )
-                    )
-                }
-            }
-        }
-    }
 
     fun navigateTopTab(route: Any) {
         navController.navigate(route) {
-            popUpTo(PlaylistsRoute) { inclusive = false }
+            popUpTo<PlaylistsRoute> { inclusive = false }
             launchSingleTop = true
         }
     }
 
     fun requestMultiView(initialChannelId: Long = 0L) {
-        if (allChannels.isEmpty() && favoriteChannels.isEmpty()) {
-            viewModel.showFeedback("Ajoutez d'abord une liste ou des favoris")
-            return
+        scope.launch {
+            val seed = viewModel.getMultiViewSeedChannels(initialChannelId, 1)
+            if (seed.isEmpty()) {
+                viewModel.showFeedback("Ajoutez d'abord une liste ou des favoris")
+            } else {
+                multiLauncherInitialChannelId = initialChannelId
+            }
         }
-        multiLauncherInitialChannelId = initialChannelId
     }
 
     NavHost(
         navController = navController,
-        startDestination = PlaylistsRoute
+        startDestination = startDestination,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None }
     ) {
         composable<PlaylistsRoute> {
+            val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+            val favoriteChannels by viewModel.favoriteChannels.collectAsStateWithLifecycle()
+            val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
+            val firstChannel by viewModel.firstChannel.collectAsStateWithLifecycle()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+
             PlaylistsScreen(
                 playlists = playlists,
                 favoriteChannels = favoriteChannels,
                 recentChannels = recentChannels,
-                allChannels = allChannels,
+                firstChannel = firstChannel,
                 showLogos = settings.showLogos,
                 isBusy = isBusy,
                 feedbackMessage = feedbackMessage,
@@ -219,6 +233,9 @@ private fun LiveIptvNavHost(
             val state by remember {
                 viewModel.observeFavoritesState()
             }.collectAsStateWithLifecycle(initialValue = ChannelsScreenState(favoritesOnly = true))
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             ChannelsScreen(
                 state = state,
@@ -226,7 +243,13 @@ private fun LiveIptvNavHost(
                 isBusy = isBusy,
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(PlaylistsRoute) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                },
                 onNavigateHome = { navigateTopTab(PlaylistsRoute) },
                 onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
@@ -254,6 +277,9 @@ private fun LiveIptvNavHost(
             val state by remember(route.playlistId) {
                 viewModel.observeChannelsState(route.playlistId)
             }.collectAsStateWithLifecycle(initialValue = ChannelsScreenState())
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             ChannelsScreen(
                 state = state,
@@ -283,28 +309,50 @@ private fun LiveIptvNavHost(
 
         composable<PlayerRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<PlayerRoute>()
+            val seedChannel = remember(route.channelId, startupTarget) {
+                (startupTarget as? StartupTarget.Player)?.channel?.takeIf { it.id == route.channelId }
+            }
+
             var playerChannels by remember(
                 route.playlistId,
+                route.channelId,
                 route.selectedGroup,
                 route.searchQuery,
                 route.favoritesOnly
             ) {
-                mutableStateOf<List<ChannelEntity>>(emptyList())
+                mutableStateOf(if (seedChannel != null) listOf(seedChannel) else emptyList())
             }
 
             LaunchedEffect(
                 route.playlistId,
+                route.channelId,
                 route.selectedGroup,
                 route.searchQuery,
                 route.favoritesOnly
             ) {
-                playerChannels = viewModel.getFilteredChannelsForPlayer(
+                if (playerChannels.isEmpty()) {
+                    viewModel.getChannelById(route.channelId)?.let { single ->
+                        playerChannels = listOf(single)
+                    }
+                }
+                val fullList = viewModel.getFilteredChannelsForPlayer(
                     playlistId = route.playlistId,
                     selectedGroup = route.selectedGroup,
                     searchQuery = route.searchQuery,
                     favoritesOnly = route.favoritesOnly
                 )
+                if (fullList.isNotEmpty()) {
+                    playerChannels = fullList
+                }
             }
+
+            val favoriteChannels by viewModel.favoriteChannels.collectAsStateWithLifecycle()
+            val favoriteChannelIds = remember(favoriteChannels) {
+                favoriteChannels.mapTo(HashSet(favoriteChannels.size)) { it.id }
+            }
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val recordingProgress by viewModel.recordingProgress.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             if (playerChannels.isNotEmpty()) {
                 PlayerScreen(
@@ -322,18 +370,33 @@ private fun LiveIptvNavHost(
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleRecording = viewModel::toggleRecording,
                     onOpenMultiView = { chId -> requestMultiView(chId) },
-                    onBack = { navController.popBackStack() }
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navController.navigate(PlaylistsRoute) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    }
                 )
             }
         }
 
         composable<MultiViewRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<MultiViewRoute>()
+            var seedChannels by remember(route.initialChannelId, route.count) {
+                mutableStateOf<List<ChannelEntity>>(emptyList())
+            }
+            LaunchedEffect(route.initialChannelId, route.count) {
+                seedChannels = viewModel.getMultiViewSeedChannels(route.initialChannelId, route.count)
+            }
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+
             MultiViewScreen(
-                allChannels = allChannels,
+                initialSeedChannels = seedChannels,
                 initialChannelId = route.initialChannelId,
                 windowCount = route.count,
                 settings = settings,
+                onSearchChannels = { q -> viewModel.searchChannelsForPicker(q) },
                 onRegisterKeyHandler = { handler -> screenKeyHandler = handler },
                 onOpenFullscreen = { ch ->
                     navController.navigate(
@@ -350,6 +413,9 @@ private fun LiveIptvNavHost(
         }
 
         composable<RecordingsRoute> {
+            val recordings by viewModel.recordings.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+
             RecordingsScreen(
                 recordings = recordings,
                 recordingsPath = viewModel.recordingsFolderPath(),
@@ -376,6 +442,8 @@ private fun LiveIptvNavHost(
 
         composable<RecordingPlayerRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<RecordingPlayerRoute>()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+
             RecordingPlayerScreen(
                 title = route.title,
                 filePath = route.filePath,
@@ -385,6 +453,9 @@ private fun LiveIptvNavHost(
         }
 
         composable<SettingsRoute> {
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+
             SettingsScreen(
                 settings = settings,
                 recordingsPath = viewModel.recordingsFolderPath(),
@@ -429,6 +500,7 @@ private fun LiveIptvNavHost(
                         Surface(
                             onClick = {
                                 multiLauncherInitialChannelId = null
+                                PlayerHolder.release(context)
                                 viewModel.setMultiViewCount(count)
                                 navController.navigate(
                                     MultiViewRoute(

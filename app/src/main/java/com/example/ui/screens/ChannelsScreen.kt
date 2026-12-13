@@ -89,6 +89,11 @@ import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+private val ChannelsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
+private val ChannelCardShape = RoundedCornerShape(14.dp)
+private val FocusedChannelBorder = BorderStroke(2.dp, Color.White)
+private val UnfocusedChannelBorder = BorderStroke(1.dp, Color(0xFF2B2F38))
+
 @Composable
 fun ChannelsScreen(
     state: ChannelsScreenState,
@@ -127,9 +132,7 @@ fun ChannelsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
-                )
+                .background(ChannelsBgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -583,16 +586,13 @@ private fun ChannelRowCard(
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = ChannelCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) Color.White else Color(0xFF2B2F38)
-        ),
+        border = if (isFocused) FocusedChannelBorder else UnfocusedChannelBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(ChannelCardShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick

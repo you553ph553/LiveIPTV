@@ -113,7 +113,9 @@ import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -146,12 +148,8 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val firstOverlayFocusRequester = remember { FocusRequester() }
 
-    val initialIndex = remember(initialChannelId) {
-        channels.indexOfFirst { it.id == initialChannelId }.coerceAtLeast(0)
-    }
-
-    var currentIndex by remember(initialChannelId) { mutableIntStateOf(initialIndex) }
-    var prevIndex by remember { mutableIntStateOf(-1) }
+    var activeChannelId by remember(initialChannelId) { mutableLongStateOf(initialChannelId) }
+    var prevChannelId by remember(initialChannelId) { mutableLongStateOf(-1L) }
     var showOverlay by remember { mutableStateOf(true) }
     var showChannelPicker by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
@@ -165,7 +163,11 @@ fun PlayerScreen(
     var overlayInteractionTick by remember { mutableIntStateOf(0) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
-    val currentChannel = channels.getOrNull(currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0)))
+    val currentIndex = remember(channels, activeChannelId) {
+        val idx = channels.indexOfFirst { it.id == activeChannelId }
+        if (idx >= 0) idx else 0
+    }
+    val currentChannel = channels.getOrNull(currentIndex)
     val isCurrentFavorite = currentChannel != null && favoriteChannelIds.contains(currentChannel.id)
 
     LaunchedEffect(feedbackMessage) {
@@ -208,7 +210,9 @@ fun PlayerScreen(
         }
     }
 
-    val initialChannel = channels.getOrNull(initialIndex)
+    val initialChannel = remember(channels, initialChannelId) {
+        channels.firstOrNull { it.id == initialChannelId } ?: channels.firstOrNull()
+    }
     val exoPlayer = remember(settings.bufferPreset) {
         PlayerHolder.getOrCreate(
             context = context,
@@ -221,9 +225,10 @@ fun PlayerScreen(
     fun goToIndex(target: Int) {
         if (channels.isEmpty()) return
         val normalized = ((target % channels.size) + channels.size) % channels.size
-        if (normalized != currentIndex) {
-            prevIndex = currentIndex
-            currentIndex = normalized
+        val nextChannel = channels.getOrNull(normalized) ?: return
+        if (nextChannel.id != activeChannelId) {
+            prevChannelId = activeChannelId
+            activeChannelId = nextChannel.id
         }
         reconnectCount = 0
         playbackError = null
@@ -285,7 +290,10 @@ fun PlayerScreen(
                 return@rememberUpdatedState true
             }
             KeyEvent.KEYCODE_LAST_CHANNEL -> {
-                if (isFirst && prevIndex >= 0) goToIndex(prevIndex)
+                if (isFirst && prevChannelId > 0L) {
+                    val idx = channels.indexOfFirst { it.id == prevChannelId }
+                    if (idx >= 0) goToIndex(idx)
+                }
                 return@rememberUpdatedState true
             }
 
@@ -526,7 +534,7 @@ fun PlayerScreen(
 
     // Auto-hide overlay after configured timeout
     LaunchedEffect(
-        currentIndex,
+        activeChannelId,
         showOverlay,
         showChannelPicker,
         overlayInteractionTick,
@@ -899,10 +907,24 @@ fun PlayerScreen(
 
     if (showChannelPicker) {
         var pickerQuery by remember { mutableStateOf("") }
-        val filteredChannels = remember(channels, pickerQuery) {
-            val q = pickerQuery.trim()
-            if (q.isEmpty()) channels else channels.filter {
-                it.name.contains(q, ignoreCase = true) || it.groupTitle.contains(q, ignoreCase = true)
+        var filteredChannels by remember { mutableStateOf<List<IndexedValue<ChannelEntity>>>(emptyList()) }
+
+        LaunchedEffect(channels, pickerQuery) {
+            if (pickerQuery.isNotBlank()) delay(100L)
+            filteredChannels = withContext(Dispatchers.Default) {
+                val q = pickerQuery.trim()
+                if (q.isEmpty()) {
+                    channels.withIndex().take(250)
+                } else {
+                    channels.asSequence()
+                        .withIndex()
+                        .filter { (_, ch) ->
+                            ch.name.contains(q, ignoreCase = true) ||
+                                ch.groupTitle.contains(q, ignoreCase = true)
+                        }
+                        .take(250)
+                        .toList()
+                }
             }
         }
 
@@ -924,12 +946,13 @@ fun PlayerScreen(
                             .fillMaxWidth()
                             .height(300.dp)
                     ) {
-                        itemsIndexed(filteredChannels, key = { _, ch -> ch.id }) { _, ch ->
-                            val realIdx = channels.indexOfFirst { it.id == ch.id }
+                        itemsIndexed(filteredChannels, key = { _, item -> item.value.id }) { _, item ->
+                            val realIdx = item.index
+                            val ch = item.value
                             val selected = realIdx == currentIndex
                             Surface(
                                 onClick = {
-                                    if (realIdx >= 0) goToIndex(realIdx)
+                                    goToIndex(realIdx)
                                     showChannelPicker = false
                                 },
                                 shape = RoundedCornerShape(10.dp),

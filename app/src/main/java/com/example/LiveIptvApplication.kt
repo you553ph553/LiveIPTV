@@ -7,21 +7,23 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.data.NetworkClient
 
 class LiveIptvApplication : Application(), ImageLoaderFactory {
 
-    /** Small bounded cache optimized for low-RAM Android TV devices. */
+    /** Compact bounded image cache + shared OkHttp client for low-RAM devices. */
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .okHttpClient { NetworkClient.okHttp }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizeBytes(10 * 1024 * 1024)
+                    .maxSizeBytes(6 * 1024 * 1024)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("logos"))
-                    .maxSizeBytes(40L * 1024 * 1024)
+                    .maxSizeBytes(24L * 1024 * 1024)
                     .build()
             }
             .allowRgb565(true)
@@ -33,7 +35,7 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             Coil.imageLoader(this).memoryCache?.clear()
         }
     }

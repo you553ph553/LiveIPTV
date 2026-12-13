@@ -10,9 +10,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.data.BufferPreset
+import com.example.data.NetworkClient
 import com.example.service.KeepAliveService
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 /**
  * Shared single-screen ExoPlayer holder so playback survives backgrounding
@@ -20,15 +19,6 @@ import java.util.concurrent.TimeUnit
  */
 @OptIn(UnstableApi::class)
 object PlayerHolder {
-
-    private val okHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-    }
 
     var player: ExoPlayer? = null
         private set
@@ -91,7 +81,7 @@ object PlayerHolder {
                 put("Referer", referrer)
             }
         }
-        return OkHttpDataSource.Factory(okHttpClient)
+        return OkHttpDataSource.Factory(NetworkClient.okHttp)
             .setDefaultRequestProperties(headers)
     }
 

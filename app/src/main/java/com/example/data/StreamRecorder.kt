@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -23,7 +22,6 @@ import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class RecordingProgress(
     val channelId: Long,
@@ -36,12 +34,7 @@ class StreamRecorder(
     private val context: Context,
     private val scope: CoroutineScope
 ) {
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val httpClient get() = NetworkClient.okHttp
 
     private val _progress = MutableStateFlow<RecordingProgress?>(null)
     val progress: StateFlow<RecordingProgress?> = _progress.asStateFlow()

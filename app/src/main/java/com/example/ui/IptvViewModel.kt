@@ -16,12 +16,17 @@ import com.example.data.RecordingProgress
 import com.example.data.SettingsStore
 import com.example.data.StreamRecorder
 import com.example.player.PlayerHolder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -39,6 +44,18 @@ data class ChannelsScreenState(
     val groups: List<GroupSummary> = emptyList(),
     val selectedGroup: String? = null,
     val searchQuery: String = ""
+)
+
+sealed interface StartupTarget {
+    data object Loading : StartupTarget
+    data object Home : StartupTarget
+    data class Player(val channel: ChannelEntity) : StartupTarget
+}
+
+private data class ChannelGroupBucket(
+    val channels: List<ChannelEntity>,
+    val groups: List<GroupSummary>,
+    val validGroupNames: Set<String>
 )
 
 class IptvViewModel(application: Application) : AndroidViewModel(application) {
@@ -63,8 +80,11 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     val recentChannels: StateFlow<List<ChannelEntity>> = repository.observeRecentChannels()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val allChannels: StateFlow<List<ChannelEntity>> = repository.observeAllChannels()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val firstChannel: StateFlow<ChannelEntity?> = repository.observeFirstChannel()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val hasChannels: StateFlow<Boolean> = repository.observeHasChannels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val recordings: StateFlow<List<RecordingEntity>> = repository.observeRecordings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -74,6 +94,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     val recordingProgress: StateFlow<RecordingProgress?> = streamRecorder.progress
 
+    private val _startupTarget = MutableStateFlow<StartupTarget>(StartupTarget.Loading)
+    val startupTarget: StateFlow<StartupTarget> = _startupTarget.asStateFlow()
+
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
@@ -82,6 +105,18 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedGroup = MutableStateFlow<String?>(null)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val prefs = runCatching { settingsStore.settingsFlow.first() }.getOrDefault(AppSettings())
+            val last = if (prefs.resumeLast) repository.getLastWatchedChannel() else null
+            _startupTarget.value = if (last != null) {
+                StartupTarget.Player(last)
+            } else {
+                StartupTarget.Home
+            }
+        }
+    }
 
     fun recordingsFolderPath(): String = streamRecorder.getRecordingsDir().absolutePath
 
@@ -107,68 +142,84 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun observeChannelsState(playlistId: Long): Flow<ChannelsScreenState> {
-        return combine(
-            repository.observePlaylist(playlistId),
-            repository.observeChannels(playlistId),
-            _searchQuery,
-            _selectedGroup
-        ) { playlist, channelsInPlaylist, query, selectedGroup ->
-            val groupCounts = linkedMapOf<String, Int>()
-            var favCount = 0
-            for (ch in channelsInPlaylist) {
-                groupCounts[ch.groupTitle] = (groupCounts[ch.groupTitle] ?: 0) + 1
-                if (ch.isFavorite) favCount++
-            }
-            val groups = buildList {
-                add(GroupSummary(name = "Favoris", count = favCount, isFavoritesCategory = true))
-                addAll(
-                    groupCounts.entries
-                        .map { GroupSummary(it.key, it.value, isFavoritesCategory = false) }
-                        .sortedBy { it.name.lowercase() }
+        val groupedChannelsFlow = repository.observeChannels(playlistId)
+            .distinctUntilChanged()
+            .map { channelsInPlaylist ->
+                val groupCounts = linkedMapOf<String, Int>()
+                var favCount = 0
+                for (ch in channelsInPlaylist) {
+                    groupCounts[ch.groupTitle] = (groupCounts[ch.groupTitle] ?: 0) + 1
+                    if (ch.isFavorite) favCount++
+                }
+                val groups = buildList {
+                    add(GroupSummary(name = "Favoris", count = favCount, isFavoritesCategory = true))
+                    addAll(
+                        groupCounts.entries
+                            .map { GroupSummary(it.key, it.value, isFavoritesCategory = false) }
+                            .sortedBy { it.name.lowercase() }
+                    )
+                }
+                ChannelGroupBucket(
+                    channels = channelsInPlaylist,
+                    groups = groups,
+                    validGroupNames = groupCounts.keys
                 )
             }
 
+        return combine(
+            repository.observePlaylist(playlistId),
+            groupedChannelsFlow,
+            _searchQuery,
+            _selectedGroup
+        ) { playlist, bucket, query, selectedGroup ->
             val activeGroup = when {
                 selectedGroup == GROUP_FAVORITES -> GROUP_FAVORITES
-                selectedGroup != null && groupCounts.containsKey(selectedGroup) -> selectedGroup
+                selectedGroup != null && bucket.validGroupNames.contains(selectedGroup) -> selectedGroup
                 else -> null
             }
 
             val trimmedQuery = query.trim()
-            val filtered = channelsInPlaylist.filter { ch ->
-                val matchesGroup = when (activeGroup) {
-                    null -> true
-                    GROUP_FAVORITES -> ch.isFavorite
-                    else -> ch.groupTitle == activeGroup
+            val filtered = if (activeGroup == null && trimmedQuery.isEmpty()) {
+                bucket.channels
+            } else {
+                bucket.channels.filter { ch ->
+                    val matchesGroup = when (activeGroup) {
+                        null -> true
+                        GROUP_FAVORITES -> ch.isFavorite
+                        else -> ch.groupTitle == activeGroup
+                    }
+                    val matchesQuery = trimmedQuery.isEmpty() ||
+                        ch.name.contains(trimmedQuery, ignoreCase = true) ||
+                        ch.groupTitle.contains(trimmedQuery, ignoreCase = true)
+                    matchesGroup && matchesQuery
                 }
-                val matchesQuery = trimmedQuery.isEmpty() ||
-                    ch.name.contains(trimmedQuery, ignoreCase = true) ||
-                    ch.groupTitle.contains(trimmedQuery, ignoreCase = true)
-                matchesGroup && matchesQuery
             }
 
             ChannelsScreenState(
                 playlist = playlist,
                 favoritesOnly = false,
-                totalCount = channelsInPlaylist.size,
+                totalCount = bucket.channels.size,
                 channels = filtered,
-                groups = groups,
+                groups = bucket.groups,
                 selectedGroup = activeGroup,
                 searchQuery = query
             )
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     fun observeFavoritesState(): Flow<ChannelsScreenState> {
         return combine(
-            repository.observeFavoriteChannels(),
+            repository.observeFavoriteChannels().distinctUntilChanged(),
             _searchQuery
         ) { favs, query ->
             val trimmedQuery = query.trim()
-            val filtered = favs.filter { ch ->
-                trimmedQuery.isEmpty() ||
+            val filtered = if (trimmedQuery.isEmpty()) {
+                favs
+            } else {
+                favs.filter { ch ->
                     ch.name.contains(trimmedQuery, ignoreCase = true) ||
-                    ch.groupTitle.contains(trimmedQuery, ignoreCase = true)
+                        ch.groupTitle.contains(trimmedQuery, ignoreCase = true)
+                }
             }
             ChannelsScreenState(
                 playlist = null,
@@ -179,30 +230,35 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 selectedGroup = null,
                 searchQuery = query
             )
-        }
+        }.flowOn(Dispatchers.Default)
     }
+
+    suspend fun getChannelById(channelId: Long): ChannelEntity? = repository.getChannelById(channelId)
 
     suspend fun getFilteredChannelsForPlayer(
         playlistId: Long,
         selectedGroup: String?,
         searchQuery: String,
         favoritesOnly: Boolean
-    ): List<ChannelEntity> {
+    ): List<ChannelEntity> = kotlinx.coroutines.withContext(Dispatchers.Default) {
         if (favoritesOnly) {
             val favs = favoriteChannels.value
             val trimmed = searchQuery.trim()
+            if (trimmed.isEmpty()) return@withContext favs
             val filtered = favs.filter { ch ->
-                trimmed.isEmpty() ||
-                    ch.name.contains(trimmed, ignoreCase = true) ||
+                ch.name.contains(trimmed, ignoreCase = true) ||
                     ch.groupTitle.contains(trimmed, ignoreCase = true)
             }
-            return filtered.ifEmpty { favs }
+            return@withContext filtered.ifEmpty { favs }
         }
         if (playlistId <= 0L) {
-            return allChannels.value
+            return@withContext favoriteChannels.value
         }
         val all = repository.getChannels(playlistId)
         val trimmed = searchQuery.trim()
+        if (selectedGroup == null && trimmed.isEmpty()) {
+            return@withContext all
+        }
         val filtered = all.filter { ch ->
             val matchesGroup = when (selectedGroup) {
                 null -> true
@@ -214,10 +270,14 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 ch.groupTitle.contains(trimmed, ignoreCase = true)
             matchesGroup && matchesQuery
         }
-        return filtered.ifEmpty { all }
+        filtered.ifEmpty { all }
     }
 
-    suspend fun getLastWatchedChannel(): ChannelEntity? = repository.getLastWatchedChannel()
+    suspend fun getMultiViewSeedChannels(initialChannelId: Long, count: Int): List<ChannelEntity> =
+        repository.getMultiViewSeedChannels(initialChannelId, count)
+
+    suspend fun searchChannelsForPicker(query: String, limit: Int = 120): List<ChannelEntity> =
+        repository.searchChannels(query, limit)
 
     fun clearRecents() {
         viewModelScope.launch {

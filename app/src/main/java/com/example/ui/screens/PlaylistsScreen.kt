@@ -74,6 +74,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +82,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.data.PlaylistEntity
@@ -97,12 +99,22 @@ import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+private val HomeBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
+private val HeroBannerBrush = Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
+private val OutlineSubtleColor = Color(0xFF2B2F38)
+private val UnfocusedBorder = BorderStroke(1.dp, OutlineSubtleColor)
+private val FocusedBorder2 = BorderStroke(2.dp, Color.White)
+private val FocusedBorder3 = BorderStroke(3.dp, Color.White)
+private val ThumbBgColor = Color(0xFF0E1014)
+private val ThumbIconTint = Color(0xFF5F6368)
+private val ThumbBoxShape = RoundedCornerShape(10.dp)
+
 @Composable
 fun PlaylistsScreen(
     playlists: List<PlaylistEntity>,
     favoriteChannels: List<ChannelEntity>,
     recentChannels: List<ChannelEntity>,
-    allChannels: List<ChannelEntity>,
+    firstChannel: ChannelEntity?,
     showLogos: Boolean,
     isBusy: Boolean,
     feedbackMessage: String?,
@@ -142,7 +154,7 @@ fun PlaylistsScreen(
 
     val heroChannel = recentChannels.firstOrNull()
         ?: favoriteChannels.firstOrNull()
-        ?: allChannels.firstOrNull()
+        ?: firstChannel
     val heroKicker = when {
         recentChannels.isNotEmpty() -> "REPRENDRE LA LECTURE"
         favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORI"
@@ -158,9 +170,7 @@ fun PlaylistsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
-                )
+                .background(HomeBgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -495,9 +505,7 @@ private fun HeroBannerCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
-            )
+            .background(HeroBannerBrush)
     ) {
         val isCompact = maxWidth < 560.dp
         if (isCompact) {
@@ -635,10 +643,7 @@ private fun HomeChannelCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 3.dp else 1.dp,
-            color = if (isFocused) Color.White else OutlineSubtleColor
-        ),
+        border = if (isFocused) FocusedBorder3 else UnfocusedBorder,
         modifier = Modifier
             .width(196.dp)
             .onFocusChanged { isFocused = it.isFocused }
@@ -678,40 +683,44 @@ fun ChannelThumbBox(
     logoUrl: String?,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var hasLoaded by remember(logoUrl) { mutableStateOf(false) }
+
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF0E1014),
+        shape = ThumbBoxShape,
+        color = ThumbBgColor,
         modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            if (!logoUrl.isNullOrBlank()) {
-                SubcomposeAsyncImage(
-                    model = logoUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(8.dp),
-                    error = {
-                        Icon(
-                            imageVector = Icons.Rounded.Tv,
-                            contentDescription = null,
-                            tint = Color(0xFF5F6368)
-                        )
-                    }
-                )
-            } else {
+            if (!hasLoaded) {
                 Icon(
                     imageVector = Icons.Rounded.Tv,
                     contentDescription = null,
-                    tint = Color(0xFF5F6368)
+                    tint = ThumbIconTint
+                )
+            }
+            if (!logoUrl.isNullOrBlank()) {
+                val request = remember(logoUrl) {
+                    ImageRequest.Builder(context)
+                        .data(logoUrl)
+                        .size(160, 96)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { hasLoaded = true },
+                    onError = { hasLoaded = false },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
                 )
             }
         }
     }
 }
-
-private val OutlineSubtleColor = Color(0xFF2B2F38)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -726,10 +735,7 @@ private fun PlaylistRowCard(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) Color.White else OutlineSubtleColor
-        ),
+        border = if (isFocused) FocusedBorder2 else UnfocusedBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }

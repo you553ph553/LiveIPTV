@@ -25,8 +25,11 @@ interface IptvDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY position ASC")
     suspend fun getChannels(playlistId: Long): List<ChannelEntity>
 
-    @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC")
-    fun observeAllChannels(): Flow<List<ChannelEntity>>
+    @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
+    fun observeFirstChannel(): Flow<ChannelEntity?>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM channels)")
+    fun observeHasChannels(): Flow<Boolean>
 
     @Query("SELECT * FROM channels WHERE isFavorite = 1 ORDER BY name COLLATE NOCASE ASC")
     fun observeFavoriteChannels(): Flow<List<ChannelEntity>>
@@ -36,6 +39,19 @@ interface IptvDao {
 
     @Query("SELECT * FROM channels WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 1")
     suspend fun getLastWatchedChannel(): ChannelEntity?
+
+    @Query(
+        "SELECT * FROM channels ORDER BY CASE WHEN id = :preferredId THEN 0 ELSE 1 END, " +
+            "lastWatchedAt DESC, playlistId ASC, position ASC LIMIT :limit"
+    )
+    suspend fun getMultiViewSeedChannels(preferredId: Long, limit: Int): List<ChannelEntity>
+
+    @Query(
+        "SELECT * FROM channels " +
+            "WHERE (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY isFavorite DESC, name COLLATE NOCASE ASC LIMIT :limit"
+    )
+    suspend fun searchChannels(query: String, limit: Int): List<ChannelEntity>
 
     @Query("UPDATE channels SET lastWatchedAt = 0 WHERE lastWatchedAt > 0")
     suspend fun clearRecents()
@@ -54,6 +70,14 @@ interface IptvDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChannels(channels: List<ChannelEntity>)
+
+    @Transaction
+    suspend fun insertChannelsChunked(channels: List<ChannelEntity>) {
+        if (channels.isEmpty()) return
+        channels.chunked(800).forEach { batch ->
+            insertChannels(batch)
+        }
+    }
 
     @Query("DELETE FROM channels WHERE playlistId = :playlistId")
     suspend fun deleteChannelsForPlaylist(playlistId: Long)
@@ -86,9 +110,7 @@ interface IptvDao {
         }
 
         deleteChannelsForPlaylist(playlistId)
-        if (merged.isNotEmpty()) {
-            insertChannels(merged)
-        }
+        insertChannelsChunked(merged)
         updatePlaylistMeta(
             playlistId = playlistId,
             count = merged.size,

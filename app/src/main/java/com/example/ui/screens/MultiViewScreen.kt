@@ -75,6 +75,7 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.ChannelEntity
+import com.example.data.NetworkClient
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaSurface
@@ -82,15 +83,15 @@ import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 
 @Composable
 fun MultiViewScreen(
-    allChannels: List<ChannelEntity>,
+    initialSeedChannels: List<ChannelEntity>,
     initialChannelId: Long,
     windowCount: Int,
     settings: AppSettings,
+    onSearchChannels: suspend (String) -> List<ChannelEntity>,
     onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     onOpenFullscreen: (ChannelEntity) -> Unit,
     onBack: () -> Unit
@@ -99,17 +100,23 @@ fun MultiViewScreen(
     val maxW = if (count >= 3) 640 else 960
     val maxH = if (count >= 3) 360 else 540
 
-    val slotChannels = remember(allChannels, initialChannelId, count) {
-        val list = mutableStateListOf<ChannelEntity?>(null, null, null, null)
-        if (allChannels.isNotEmpty()) {
-            val firstIdx = allChannels.indexOfFirst { it.id == initialChannelId }.coerceAtLeast(0)
+    val slotChannels = remember(initialChannelId, count) {
+        mutableStateListOf<ChannelEntity?>(null, null, null, null)
+    }
+    var zapPool by remember { mutableStateOf(initialSeedChannels) }
+
+    LaunchedEffect(initialSeedChannels, initialChannelId, count) {
+        if (initialSeedChannels.isNotEmpty() && slotChannels.take(count).all { it == null }) {
             for (slot in 0 until count) {
-                if (slot < allChannels.size) {
-                    list[slot] = allChannels[(firstIdx + slot) % allChannels.size]
-                }
+                slotChannels[slot] = initialSeedChannels.getOrNull(slot % initialSeedChannels.size)
             }
         }
-        list
+        if (zapPool.size <= 4) {
+            val loaded = onSearchChannels("")
+            if (loaded.isNotEmpty()) {
+                zapPool = loaded
+            }
+        }
     }
 
     var activeAudioSlot by remember { mutableIntStateOf(0) }
@@ -117,12 +124,13 @@ fun MultiViewScreen(
     var optionsForSlot by remember { mutableStateOf<Int?>(null) }
 
     fun zapActiveSlot(delta: Int) {
-        if (allChannels.isEmpty()) return
+        val pool = zapPool
+        if (pool.isEmpty()) return
         val slot = activeAudioSlot.coerceIn(0, count - 1)
         val current = slotChannels[slot]
-        val curIdx = if (current != null) allChannels.indexOfFirst { it.id == current.id } else -1
-        val nextIdx = if (curIdx < 0) 0 else (((curIdx + delta) % allChannels.size) + allChannels.size) % allChannels.size
-        slotChannels[slot] = allChannels[nextIdx]
+        val curIdx = if (current != null) pool.indexOfFirst { it.id == current.id } else -1
+        val nextIdx = if (curIdx < 0) 0 else (((curIdx + delta) % pool.size) + pool.size) % pool.size
+        slotChannels[slot] = pool[nextIdx]
     }
 
     val latestKeyHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
@@ -372,11 +380,11 @@ fun MultiViewScreen(
 
     pickingForSlot?.let { slot ->
         var query by remember { mutableStateOf("") }
-        val filtered = remember(allChannels, query) {
-            val q = query.trim()
-            if (q.isEmpty()) allChannels else allChannels.filter {
-                it.name.contains(q, ignoreCase = true) || it.groupTitle.contains(q, ignoreCase = true)
-            }
+        var filtered by remember { mutableStateOf(zapPool) }
+
+        LaunchedEffect(query) {
+            if (query.isNotBlank()) delay(120L)
+            filtered = onSearchChannels(query)
         }
 
         AlertDialog(
@@ -479,19 +487,10 @@ private fun MultiViewTile(
     val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
 
-    val okHttpClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-    }
-
     val player = remember(maxVideoWidth, maxVideoHeight) {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1500, 5000, 700, 1200)
-            .setTargetBufferBytes(6 * 1024 * 1024)
+            .setBufferDurationsMs(1200, 3500, 600, 1200)
+            .setTargetBufferBytes(2 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(0, false)
             .build()
@@ -525,7 +524,7 @@ private fun MultiViewTile(
                     put("Referer", channel.referrer)
                 }
             }
-            val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+            val dataSourceFactory = OkHttpDataSource.Factory(NetworkClient.okHttp)
                 .setDefaultRequestProperties(headers)
             val source = DefaultMediaSourceFactory(dataSourceFactory)
                 .createMediaSource(MediaItem.fromUri(channel.streamUrl))

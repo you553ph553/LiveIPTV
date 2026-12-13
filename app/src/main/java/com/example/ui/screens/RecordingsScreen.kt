@@ -65,6 +65,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val RecordingsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
+private val RecordingCardShape = RoundedCornerShape(14.dp)
+private val FocusedRecBorder = BorderStroke(2.dp, Color.White)
+private val UnfocusedRecBorder = BorderStroke(1.dp, CinemaSurfaceVariant)
+
 @Composable
 fun RecordingsScreen(
     recordings: List<RecordingEntity>,
@@ -95,9 +100,7 @@ fun RecordingsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
-                )
+                .background(RecordingsBgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -197,16 +200,13 @@ private fun RecordingRowCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RecordingCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) Color.White else CinemaSurfaceVariant
-        ),
+        border = if (isFocused) FocusedRecBorder else UnfocusedRecBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RecordingCardShape)
             .clickable(onClick = onPlay)
             .testTag("recording_card_${recording.id}")
     ) {

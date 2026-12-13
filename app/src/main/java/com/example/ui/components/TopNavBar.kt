@@ -67,11 +67,12 @@ fun TopNavBar(
     onNavigateSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var clockText by remember { mutableStateOf(formatCurrentTime()) }
-    LaunchedEffect(Unit) {
+    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    var clockText by remember { mutableStateOf(timeFormatter.format(Date())) }
+    LaunchedEffect(timeFormatter) {
         while (true) {
-            clockText = formatCurrentTime()
-            delay(15_000L)
+            clockText = timeFormatter.format(Date())
+            delay(30_000L)
         }
     }
 
@@ -158,10 +159,6 @@ fun TopNavBar(
             modifier = Modifier.testTag("topbar_clock")
         )
     }
-}
-
-private fun formatCurrentTime(): String {
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 }
 
 @Composable
