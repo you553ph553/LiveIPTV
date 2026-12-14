@@ -28,6 +28,12 @@ interface IptvDao {
     @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
     fun observeFirstChannel(): Flow<ChannelEntity?>
 
+    @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
+    suspend fun getFirstChannel(): ChannelEntity?
+
+    @Query("SELECT COUNT(*) FROM channels WHERE streamUrl = :streamUrl")
+    suspend fun countChannelsByUrl(streamUrl: String): Int
+
     @Query("SELECT EXISTS(SELECT 1 FROM channels)")
     fun observeHasChannels(): Flow<Boolean>
 

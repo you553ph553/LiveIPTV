@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "live_iptv_settings")
@@ -25,9 +26,9 @@ enum class BufferPreset(
     val bufferForPlaybackAfterRebufferMs: Int,
     val targetBufferMb: Int
 ) {
-    LOW("Faible", 1500, 5000, 600, 1200, 4),
-    NORMAL("Normale", 2500, 10000, 1200, 2500, 12),
-    HIGH("Élevée", 6000, 20000, 2000, 4000, 24)
+    LOW("Faible", 1200, 4500, 500, 1000, 4),
+    NORMAL("Normale", 2000, 8000, 1000, 2000, 10),
+    HIGH("Élevée", 5000, 16000, 1800, 3500, 20)
 }
 
 data class AppSettings(
@@ -35,7 +36,7 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val autoPlayNextOnError: Boolean = false,
     val overlayTimeoutSeconds: Int = 7,
-    val customUserAgent: String = "LiveIPTV/3.0 (Android)",
+    val customUserAgent: String = "LiveIPTV/3.1 (Android)",
     val resumeLast: Boolean = true,
     val pipEnabled: Boolean = true,
     val bgAudioEnabled: Boolean = true,
@@ -60,6 +61,7 @@ class SettingsStore(private val context: Context) {
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val MULTI_VIEW_COUNT = intPreferencesKey("multi_view_count")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
+        val DEFAULT_PLAYLIST_SEEDED_V31 = booleanPreferencesKey("default_playlist_seeded_v31")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -77,7 +79,7 @@ class SettingsStore(private val context: Context) {
             autoPlayNextOnError = prefs[Keys.AUTO_PLAY_NEXT_ON_ERROR] ?: false,
             overlayTimeoutSeconds = (prefs[Keys.OVERLAY_TIMEOUT] ?: 7).coerceIn(2, 10),
             customUserAgent = prefs[Keys.USER_AGENT]?.takeIf { it.isNotBlank() }
-                ?: "LiveIPTV/3.0 (Android)",
+                ?: "LiveIPTV/3.1 (Android)",
             resumeLast = prefs[Keys.RESUME_LAST] ?: true,
             pipEnabled = prefs[Keys.PIP_ENABLED] ?: true,
             bgAudioEnabled = prefs[Keys.BG_AUDIO_ENABLED] ?: true,
@@ -86,6 +88,14 @@ class SettingsStore(private val context: Context) {
             multiViewCount = (prefs[Keys.MULTI_VIEW_COUNT] ?: 4).coerceIn(2, 4),
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0
         )
+    }
+
+    suspend fun isDefaultPlaylistSeeded(): Boolean {
+        return context.settingsDataStore.data.first()[Keys.DEFAULT_PLAYLIST_SEEDED_V31] == true
+    }
+
+    suspend fun markDefaultPlaylistSeeded() {
+        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLIST_SEEDED_V31] = true }
     }
 
     suspend fun setAspectMode(mode: AspectMode) {
@@ -105,7 +115,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setCustomUserAgent(userAgent: String) {
-        val cleaned = userAgent.trim().ifBlank { "LiveIPTV/3.0 (Android)" }
+        val cleaned = userAgent.trim().ifBlank { "LiveIPTV/3.1 (Android)" }
         context.settingsDataStore.edit { it[Keys.USER_AGENT] = cleaned }
     }
 

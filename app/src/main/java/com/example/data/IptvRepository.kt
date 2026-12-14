@@ -15,6 +15,18 @@ class IptvRepository(
     private val context: Context,
     private val dao: IptvDao
 ) {
+    companion object {
+        private const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/2m"
+        private const val DEFAULT_PLAYLIST_NAME = "Maroc"
+        private const val DEFAULT_CHANNEL_URL =
+            "https://d2qh3gh0k5vp3v.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-n6pess5lwbghr/2M_ES.m3u8"
+        private val DEFAULT_PLAYLIST_M3U = """
+            #EXTM3U
+            #EXTINF:-1 tvg-logo="http://venolie.com/navo/images/2m.webp" group-title="Maroc",2M
+            $DEFAULT_CHANNEL_URL
+        """.trimIndent()
+    }
+
     private val httpClient get() = NetworkClient.okHttp
 
     fun observePlaylists(): Flow<List<PlaylistEntity>> = dao.observePlaylists()
@@ -60,6 +72,31 @@ class IptvRepository(
 
     suspend fun getLastWatchedChannel(): ChannelEntity? = withContext(Dispatchers.IO) {
         dao.getLastWatchedChannel()
+    }
+
+    suspend fun getFirstChannel(): ChannelEntity? = withContext(Dispatchers.IO) {
+        dao.getFirstChannel()
+    }
+
+    suspend fun ensureDefaultPlaylistSeeded(settingsStore: SettingsStore) = withContext(Dispatchers.IO) {
+        if (settingsStore.isDefaultPlaylistSeeded()) return@withContext
+        if (dao.countChannelsByUrl(DEFAULT_CHANNEL_URL) == 0) {
+            val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
+            if (parsed.isNotEmpty()) {
+                val playlistId = dao.insertPlaylist(
+                    PlaylistEntity(
+                        name = DEFAULT_PLAYLIST_NAME,
+                        source = DEFAULT_PLAYLIST_SOURCE,
+                        isLocalFile = false,
+                        rawContentCache = DEFAULT_PLAYLIST_M3U,
+                        channelCount = parsed.size,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                dao.insertChannelsChunked(parsed.toEntities(playlistId))
+            }
+        }
+        settingsStore.markDefaultPlaylistSeeded()
     }
 
     suspend fun clearRecents() = withContext(Dispatchers.IO) {
@@ -151,17 +188,19 @@ class IptvRepository(
             val playlist = dao.getPlaylistById(playlistId)
                 ?: throw IllegalStateException("Liste introuvable.")
 
-            val parsed = if (playlist.isLocalFile) {
-                runCatching {
-                    context.contentResolver.openInputStream(Uri.parse(playlist.source))
-                        ?.bufferedReader()?.use { M3uParser.parse(it) }
-                        ?: throw IOException("Impossible de lire le fichier")
-                }.getOrElse { err ->
-                    val fallback = playlist.rawContentCache ?: throw err
-                    M3uParser.parse(fallback)
+            val parsed = when {
+                playlist.source == DEFAULT_PLAYLIST_SOURCE -> M3uParser.parse(DEFAULT_PLAYLIST_M3U)
+                playlist.isLocalFile -> {
+                    runCatching {
+                        context.contentResolver.openInputStream(Uri.parse(playlist.source))
+                            ?.bufferedReader()?.use { M3uParser.parse(it) }
+                            ?: throw IOException("Impossible de lire le fichier")
+                    }.getOrElse { err ->
+                        val fallback = playlist.rawContentCache ?: throw err
+                        M3uParser.parse(fallback)
+                    }
                 }
-            } else {
-                parseUrlStream(playlist.source)
+                else -> parseUrlStream(playlist.source)
             }
 
             if (parsed.isEmpty()) {

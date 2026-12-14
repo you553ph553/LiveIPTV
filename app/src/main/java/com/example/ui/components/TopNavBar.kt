@@ -2,15 +2,19 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FiberManualRecord
@@ -39,8 +43,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.CinemaSurfaceElevated
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
@@ -56,6 +62,9 @@ enum class TopTab {
     SETTINGS,
     NONE
 }
+
+private val NavPillShape = RoundedCornerShape(24.dp)
+private val FocusedPillBorder = BorderStroke(2.dp, Color.White)
 
 @Composable
 fun TopNavBar(
@@ -87,7 +96,7 @@ fun TopNavBar(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = Color.White,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_launcher_artwork),
@@ -99,7 +108,14 @@ fun TopNavBar(
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 color = TextPrimary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(LiveEmerald, CircleShape)
             )
         }
 
@@ -109,7 +125,7 @@ fun TopNavBar(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavPill(
@@ -151,13 +167,20 @@ fun TopNavBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Text(
-            text = clockText,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = TextPrimary,
-            modifier = Modifier.testTag("topbar_clock")
-        )
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = CinemaSurface
+        ) {
+            Text(
+                text = clockText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("topbar_clock")
+            )
+        }
     }
 }
 
@@ -173,21 +196,22 @@ private fun NavPill(
 
     val containerColor = when {
         isFocused -> TextPrimary
-        selected -> CinemaSurfaceVariant
-        else -> CinemaSurface
+        selected -> CinemaSurfaceElevated
+        else -> Color.Transparent
     }
     val contentColor = when {
-        isFocused -> Color(0xFF0E1014)
-        selected -> TextPrimary
+        isFocused -> Color(0xFF07090D)
+        selected -> BroadcastBlue
         else -> TextSecondary
     }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(26.dp),
+        shape = NavPillShape,
         color = containerColor,
-        border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
+        border = if (isFocused) FocusedPillBorder else null,
         modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
             .onFocusChanged { isFocused = it.isFocused }
             .testTag(testTag)
     ) {
@@ -205,6 +229,7 @@ private fun NavPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor
             )
         }

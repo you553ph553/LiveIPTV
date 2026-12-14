@@ -108,10 +108,15 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            repository.ensureDefaultPlaylistSeeded(settingsStore)
             val prefs = runCatching { settingsStore.settingsFlow.first() }.getOrDefault(AppSettings())
-            val last = if (prefs.resumeLast) repository.getLastWatchedChannel() else null
-            _startupTarget.value = if (last != null) {
-                StartupTarget.Player(last)
+            val targetChannel = if (prefs.resumeLast) {
+                repository.getLastWatchedChannel() ?: repository.getFirstChannel()
+            } else {
+                null
+            }
+            _startupTarget.value = if (targetChannel != null) {
+                StartupTarget.Player(targetChannel)
             } else {
                 StartupTarget.Home
             }

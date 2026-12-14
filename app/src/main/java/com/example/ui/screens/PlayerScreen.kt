@@ -119,10 +119,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-private val DotRed = Color(0xFFF28B82)
-private val DotGreen = Color(0xFF81C995)
-private val DotYellow = Color(0xFFFDD663)
-private val DotBlue = Color(0xFF8AB4F8)
+private val RemoteRed = Color(0xFFFF6B6B)
+private val RemoteGreen = Color(0xFF5CE07D)
+private val RemoteYellow = Color(0xFFFFD93D)
+private val RemoteBlue = Color(0xFF60A5FA)
+private val TopHudScrim = Brush.verticalGradient(colors = listOf(Color(0xC8000000), Color.Transparent))
+private val BottomHudScrim = Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xCC000000)))
+private val LabelTextShadow = Shadow(color = Color(0xEE000000), offset = Offset(0f, 2f), blurRadius = 6f)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -642,9 +645,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(colors = listOf(Color(0xCC000000), Color.Transparent))
-                    )
+                    .background(TopHudScrim)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
@@ -759,7 +760,7 @@ fun PlayerScreen(
             }
         }
 
-        // Bottom 4 transparent colored buttons in exact order:
+        // Bottom 4 frameless colored buttons in exact remote order:
         // Rouge = Enregistrer | Vert = Multi-fenêtres | Jaune = Favoris | Bleu = Liste
         AnimatedVisibility(
             visible = !isInPipMode && showOverlay && currentChannel != null,
@@ -770,12 +771,13 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(BottomHudScrim)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val ch = currentChannel!!
@@ -785,8 +787,7 @@ fun PlayerScreen(
                     TransparentColoredButton(
                         icon = Icons.Rounded.FiberManualRecord,
                         label = if (isRec) stringResource(R.string.overlay_stop_rec) else stringResource(R.string.overlay_rec),
-                        dotColor = DotRed,
-                        iconTint = if (isRec) RecordingRed else Color.White,
+                        remoteColor = RemoteRed,
                         testTag = "overlay_rec_button",
                         modifier = Modifier.focusRequester(firstOverlayFocusRequester),
                         onClick = {
@@ -799,8 +800,7 @@ fun PlayerScreen(
                     TransparentColoredButton(
                         icon = Icons.Rounded.GridView,
                         label = stringResource(R.string.overlay_multi),
-                        dotColor = DotGreen,
-                        iconTint = Color.White,
+                        remoteColor = RemoteGreen,
                         testTag = "overlay_multi_button",
                         onClick = {
                             childNavigationActive = true
@@ -813,8 +813,7 @@ fun PlayerScreen(
                     TransparentColoredButton(
                         icon = if (isCurrentFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         label = if (isCurrentFavorite) "Retirer" else stringResource(R.string.nav_favorites),
-                        dotColor = DotYellow,
-                        iconTint = if (isCurrentFavorite) FavoriteGold else Color.White,
+                        remoteColor = RemoteYellow,
                         testTag = "overlay_fav_button",
                         onClick = {
                             onToggleFavorite(ch)
@@ -826,8 +825,7 @@ fun PlayerScreen(
                     TransparentColoredButton(
                         icon = Icons.AutoMirrored.Rounded.List,
                         label = stringResource(R.string.overlay_list),
-                        dotColor = DotBlue,
-                        iconTint = Color.White,
+                        remoteColor = RemoteBlue,
                         testTag = "overlay_list_button",
                         onClick = {
                             showOverlay = false
@@ -990,62 +988,58 @@ fun PlayerScreen(
 private fun TransparentColoredButton(
     icon: ImageVector,
     label: String,
-    dotColor: Color,
-    iconTint: Color = Color.White,
+    remoteColor: Color,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
-    val bg = if (isFocused) Color(0x40FFFFFF) else Color.Transparent
-    val border = if (isFocused) {
-        BorderStroke(2.dp, Color.White)
-    } else {
-        BorderStroke(1.dp, Color(0x44FFFFFF))
-    }
-
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = bg,
-        border = border,
+        color = if (isFocused) Color(0x28FFFFFF) else Color.Transparent,
+        border = null,
         modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
             .testTag(testTag)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = iconTint,
+                tint = remoteColor,
                 modifier = Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(dotColor, CircleShape)
+                        .background(remoteColor, CircleShape)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        shadow = Shadow(
-                            color = Color.Black,
-                            offset = Offset(1f, 1f),
-                            blurRadius = 4f
-                        )
-                    ),
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge.copy(shadow = LabelTextShadow),
+                    color = remoteColor,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .width(24.dp)
+                    .height(2.5.dp)
+                    .background(
+                        if (isFocused) remoteColor else Color.Transparent,
+                        RoundedCornerShape(2.dp)
+                    )
+            )
         }
     }
 }

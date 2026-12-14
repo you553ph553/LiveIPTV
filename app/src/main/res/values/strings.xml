@@ -35,8 +35,8 @@
     <string name="overlay_multi">Multi-fenêtres</string>
     <string name="overlay_list">Liste</string>
     <string name="recordings_empty">Aucun enregistrement. Pendant la lecture, appuyez sur OK puis « Enregistrer ».</string>
-    <string name="settings_subtitle">Lecture, enregistrement et affichage de Live IPTV 3.0.</string>
-    <string name="settings_version_value">Live IPTV 3.0</string>
+    <string name="settings_subtitle">Lecture, enregistrement et affichage de Live IPTV 3.1.</string>
+    <string name="settings_version_value">Live IPTV 3.1</string>
     <string name="multi_view_title">Multi-écran</string>
     <string name="multi_view_hint">OK : choisir une chaîne • Appui long : options • CH+/CH- : zapper • Le son suit la fenêtre active</string>
 </resources>

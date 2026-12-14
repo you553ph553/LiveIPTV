@@ -486,7 +486,7 @@ private fun SettingsListColumn(
             SettingValueRow(
                 title = "Version",
                 description = versionLabel,
-                valueText = "3.0",
+                valueText = "3.1",
                 testTag = "setting_version",
                 onClick = {}
             )

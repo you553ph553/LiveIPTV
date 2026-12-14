@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -94,14 +95,16 @@ import com.example.ui.theme.BroadcastBlueDeep
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
+import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 private val HomeBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
 private val HeroBannerBrush = Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
-private val OutlineSubtleColor = Color(0xFF2B2F38)
+private val OutlineSubtleColor = Color(0xFF232938)
 private val UnfocusedBorder = BorderStroke(1.dp, OutlineSubtleColor)
 private val FocusedBorder2 = BorderStroke(2.dp, Color.White)
 private val FocusedBorder3 = BorderStroke(3.dp, Color.White)
@@ -518,16 +521,27 @@ private fun HeroBannerCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ChannelThumbBox(
                         logoUrl = if (showLogos) channel?.logoUrl else null,
-                        modifier = Modifier.size(72.dp, 46.dp)
+                        modifier = Modifier.size(78.dp, 48.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = kicker,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = BroadcastBlue
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (channel != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(LiveEmerald, CircleShape)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = kicker,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (channel != null) LiveEmerald else BroadcastBlue
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = channel?.name ?: "Ajoutez votre première liste m3u",
                             style = MaterialTheme.typography.titleLarge,
@@ -548,7 +562,7 @@ private fun HeroBannerCard(
                     onClick = onAction,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (btnFocused) Color.White else BroadcastBlue,
-                        contentColor = Color(0xFF0E1014)
+                        contentColor = Color(0xFF07090D)
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -577,16 +591,26 @@ private fun HeroBannerCard(
             ) {
                 ChannelThumbBox(
                     logoUrl = if (showLogos) channel?.logoUrl else null,
-                    modifier = Modifier.size(136.dp, 78.dp)
+                    modifier = Modifier.size(144.dp, 82.dp)
                 )
                 Spacer(modifier = Modifier.width(22.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = kicker,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = BroadcastBlue
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (channel != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(LiveEmerald, CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                        }
+                        Text(
+                            text = kicker,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (channel != null) LiveEmerald else BroadcastBlue
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = channel?.name ?: "Ajoutez votre première liste m3u",
@@ -781,15 +805,30 @@ private fun PlaylistRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(3.dp))
-                val kindLabel = if (playlist.isLocalFile) "Fichier M3U" else playlist.source
+                val kindLabel = if (playlist.isLocalFile) "Fichier M3U" else if (playlist.source.startsWith("liveiptv://")) "Liste intégrée" else playlist.source
+                val countUnit = if (playlist.channelCount <= 1) "chaîne" else "chaînes"
                 Text(
-                    text = "${playlist.channelCount} chaînes • $kindLabel",
+                    text = "${playlist.channelCount} $countUnit • $kindLabel",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = CinemaSurfaceElevated
+            ) {
+                Text(
+                    text = "${playlist.channelCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = BroadcastBlue,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
 
             IconButton(
                 onClick = onMoreClick,
