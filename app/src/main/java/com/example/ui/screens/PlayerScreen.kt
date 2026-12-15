@@ -11,19 +11,24 @@ import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,33 +37,38 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,13 +82,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -108,8 +121,10 @@ import com.example.player.PlayerHolder
 import com.example.service.KeepAliveService
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
+import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -149,7 +164,11 @@ fun PlayerScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val rootFocusRequester = remember { FocusRequester() }
-    val firstOverlayFocusRequester = remember { FocusRequester() }
+    val topBackFocusRequester = remember { FocusRequester() }
+    val recFocusRequester = remember { FocusRequester() }
+    val multiFocusRequester = remember { FocusRequester() }
+    val favFocusRequester = remember { FocusRequester() }
+    val listFocusRequester = remember { FocusRequester() }
 
     var activeChannelId by remember(initialChannelId) { mutableLongStateOf(initialChannelId) }
     var prevChannelId by remember(initialChannelId) { mutableLongStateOf(-1L) }
@@ -164,6 +183,7 @@ fun PlayerScreen(
     var lastZapTime by remember { mutableLongStateOf(0L) }
     var childNavigationActive by remember { mutableStateOf(false) }
     var overlayInteractionTick by remember { mutableIntStateOf(0) }
+    var ignoreNextOkKeyUp by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
     val currentIndex = remember(channels, activeChannelId) {
@@ -274,10 +294,19 @@ fun PlayerScreen(
     // Keep latest actions for Activity-level dispatchKeyEvent so CH+/CH- & 4 colored keys
     // ALWAYS execute immediately even without pressing OK first or when PlayerView is present.
     val latestHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
+        val keyCode = event.keyCode
+        val isOkKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+        if (event.action == KeyEvent.ACTION_UP && ignoreNextOkKeyUp && isOkKey) {
+            ignoreNextOkKeyUp = false
+            return@rememberUpdatedState true
+        }
+
         if (isInPipMode || showChannelPicker || event.action != KeyEvent.ACTION_DOWN) {
             return@rememberUpdatedState false
         }
-        val keyCode = event.keyCode
         val isFirst = event.repeatCount == 0
 
         when (keyCode) {
@@ -372,7 +401,10 @@ fun PlayerScreen(
                 KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (isFirst) showOverlay = true
+                    if (isFirst) {
+                        if (isOkKey) ignoreNextOkKeyUp = true
+                        showOverlay = true
+                    }
                     return@rememberUpdatedState true
                 }
             }
@@ -385,7 +417,10 @@ fun PlayerScreen(
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     overlayInteractionTick++
                 }
             }
@@ -535,7 +570,17 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide overlay after configured timeout
+    // Place focus on the first bottom button ONLY when the overlay opens (never on D-pad ticks!)
+    LaunchedEffect(showOverlay, showChannelPicker) {
+        if (showOverlay && !showChannelPicker) {
+            delay(40L)
+            runCatching { recFocusRequester.requestFocus() }
+        } else if (!showOverlay && !showChannelPicker) {
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    // Auto-hide overlay after configured timeout (reset timer on interaction without moving focus)
     LaunchedEffect(
         activeChannelId,
         showOverlay,
@@ -544,10 +589,8 @@ fun PlayerScreen(
         settings.overlayTimeoutSeconds
     ) {
         if (showOverlay && !showChannelPicker) {
-            runCatching { firstOverlayFocusRequester.requestFocus() }
             delay(settings.overlayTimeoutSeconds * 1000L)
             showOverlay = false
-            runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
@@ -566,12 +609,13 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocusRequester)
-            .focusable()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                showOverlay = !showOverlay
+            .focusable(enabled = !showOverlay && !showChannelPicker)
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    if (!showChannelPicker) {
+                        showOverlay = !showOverlay
+                    }
+                }
             }
     ) {
         AndroidView(
@@ -657,6 +701,8 @@ fun PlayerScreen(
                         onClick = { exitPlayer() },
                         modifier = Modifier
                             .size(48.dp)
+                            .focusRequester(topBackFocusRequester)
+                            .focusProperties { down = recFocusRequester }
                             .testTag("player_back_button")
                     ) {
                         Icon(
@@ -778,7 +824,8 @@ fun PlayerScreen(
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.focusGroup()
                 ) {
                     val ch = currentChannel!!
                     val isRec = recordingProgress != null
@@ -789,7 +836,14 @@ fun PlayerScreen(
                         label = if (isRec) stringResource(R.string.overlay_stop_rec) else stringResource(R.string.overlay_rec),
                         remoteColor = RemoteRed,
                         testTag = "overlay_rec_button",
-                        modifier = Modifier.focusRequester(firstOverlayFocusRequester),
+                        modifier = Modifier
+                            .focusRequester(recFocusRequester)
+                            .focusProperties {
+                                left = listFocusRequester
+                                right = multiFocusRequester
+                                up = topBackFocusRequester
+                                down = recFocusRequester
+                            },
                         onClick = {
                             onToggleRecording(ch)
                             overlayInteractionTick++
@@ -802,6 +856,14 @@ fun PlayerScreen(
                         label = stringResource(R.string.overlay_multi),
                         remoteColor = RemoteGreen,
                         testTag = "overlay_multi_button",
+                        modifier = Modifier
+                            .focusRequester(multiFocusRequester)
+                            .focusProperties {
+                                left = recFocusRequester
+                                right = favFocusRequester
+                                up = topBackFocusRequester
+                                down = multiFocusRequester
+                            },
                         onClick = {
                             childNavigationActive = true
                             showOverlay = false
@@ -815,6 +877,14 @@ fun PlayerScreen(
                         label = if (isCurrentFavorite) "Retirer" else stringResource(R.string.nav_favorites),
                         remoteColor = RemoteYellow,
                         testTag = "overlay_fav_button",
+                        modifier = Modifier
+                            .focusRequester(favFocusRequester)
+                            .focusProperties {
+                                left = multiFocusRequester
+                                right = listFocusRequester
+                                up = topBackFocusRequester
+                                down = favFocusRequester
+                            },
                         onClick = {
                             onToggleFavorite(ch)
                             overlayInteractionTick++
@@ -827,6 +897,14 @@ fun PlayerScreen(
                         label = stringResource(R.string.overlay_list),
                         remoteColor = RemoteBlue,
                         testTag = "overlay_list_button",
+                        modifier = Modifier
+                            .focusRequester(listFocusRequester)
+                            .focusProperties {
+                                left = favFocusRequester
+                                right = recFocusRequester
+                                up = topBackFocusRequester
+                                down = listFocusRequester
+                            },
                         onClick = {
                             showOverlay = false
                             showChannelPicker = true
@@ -904,83 +982,275 @@ fun PlayerScreen(
     }
 
     if (showChannelPicker) {
-        var pickerQuery by remember { mutableStateOf("") }
-        var filteredChannels by remember { mutableStateOf<List<IndexedValue<ChannelEntity>>>(emptyList()) }
+        LeanbackPlayerChannelGridOverlay(
+            channels = channels,
+            favoriteChannelIds = favoriteChannelIds,
+            currentChannelId = activeChannelId,
+            showLogos = settings.showLogos,
+            onSelectChannel = { realIdx ->
+                goToIndex(realIdx)
+                showChannelPicker = false
+            },
+            onDismiss = { showChannelPicker = false }
+        )
+    }
+}
 
-        LaunchedEffect(channels, pickerQuery) {
-            if (pickerQuery.isNotBlank()) delay(100L)
-            filteredChannels = withContext(Dispatchers.Default) {
-                val q = pickerQuery.trim()
-                if (q.isEmpty()) {
-                    channels.withIndex().take(250)
-                } else {
-                    channels.asSequence()
-                        .withIndex()
-                        .filter { (_, ch) ->
-                            ch.name.contains(q, ignoreCase = true) ||
-                                ch.groupTitle.contains(q, ignoreCase = true)
+@Composable
+private fun LeanbackPlayerChannelGridOverlay(
+    channels: List<ChannelEntity>,
+    favoriteChannelIds: Set<Long>,
+    currentChannelId: Long,
+    showLogos: Boolean,
+    onSelectChannel: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pickerQuery by remember { mutableStateOf("") }
+    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var filteredChannels by remember { mutableStateOf<List<IndexedValue<ChannelEntity>>>(emptyList()) }
+    val gridState = rememberLazyGridState()
+    val firstTileFocus = remember { FocusRequester() }
+
+    val availableGroups = remember(channels) {
+        channels.asSequence()
+            .map { it.groupTitle }
+            .distinct()
+            .sortedBy { it.lowercase() }
+            .take(30)
+            .toList()
+    }
+
+    LaunchedEffect(channels, pickerQuery, selectedGroup) {
+        if (pickerQuery.isNotBlank()) delay(100L)
+        filteredChannels = withContext(Dispatchers.Default) {
+            val q = pickerQuery.trim()
+            channels.asSequence()
+                .withIndex()
+                .filter { (_, ch) ->
+                    val groupOk = when (selectedGroup) {
+                        null -> true
+                        "__FAV__" -> favoriteChannelIds.contains(ch.id)
+                        else -> ch.groupTitle == selectedGroup
+                    }
+                    val queryOk = q.isEmpty() ||
+                        ch.name.contains(q, ignoreCase = true) ||
+                        ch.groupTitle.contains(q, ignoreCase = true)
+                    groupOk && queryOk
+                }
+                .take(240)
+                .toList()
+        }
+    }
+
+    LaunchedEffect(filteredChannels) {
+        val activePos = filteredChannels.indexOfFirst { it.value.id == currentChannelId }
+        if (activePos >= 0) {
+            gridState.scrollToItem(activePos)
+        }
+        delay(50L)
+        runCatching { firstTileFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xEB07090D))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp, vertical = 18.dp)
+            .testTag("player_leanback_grid_overlay")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Grille des chaînes (${filteredChannels.size})",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Flèches : parcourir  •  OK : zapper",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+                OutlinedTextField(
+                    value = pickerQuery,
+                    onValueChange = { pickerQuery = it },
+                    placeholder = { Text(stringResource(R.string.search_channel_hint)) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (pickerQuery.isNotEmpty()) {
+                            IconButton(onClick = { pickerQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Effacer")
+                            }
                         }
-                        .take(250)
-                        .toList()
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.width(260.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedGroup == null,
+                    onClick = { selectedGroup = null },
+                    label = { Text("Toutes (${channels.size})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CinemaSurfaceElevated,
+                        selectedLabelColor = BroadcastBlue
+                    )
+                )
+                FilterChip(
+                    selected = selectedGroup == "__FAV__",
+                    onClick = { selectedGroup = "__FAV__" },
+                    label = { Text("Favoris") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CinemaSurfaceElevated,
+                        selectedLabelColor = FavoriteGold
+                    )
+                )
+                availableGroups.forEach { grp ->
+                    FilterChip(
+                        selected = selectedGroup == grp,
+                        onClick = { selectedGroup = grp },
+                        label = { Text(grp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = CinemaSurfaceElevated,
+                            selectedLabelColor = BroadcastBlue
+                        )
+                    )
                 }
             }
-        }
 
-        AlertDialog(
-            onDismissRequest = { showChannelPicker = false },
-            title = { Text("Changer de chaîne") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = pickerQuery,
-                        onValueChange = { pickerQuery = it },
-                        placeholder = { Text(stringResource(R.string.search_channel_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = 176.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(filteredChannels, key = { _, item -> item.value.id }) { pos, item ->
+                    val realIdx = item.index
+                    val ch = item.value
+                    val isPlaying = ch.id == currentChannelId
+                    val isFav = favoriteChannelIds.contains(ch.id)
+                    var isFocused by remember { mutableStateOf(false) }
+                    val focusScale by animateFloatAsState(
+                        targetValue = if (isFocused) 1.05f else 1f,
+                        animationSpec = spring(stiffness = 500f),
+                        label = "pickerTileScale"
                     )
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+
+                    Surface(
+                        onClick = { onSelectChannel(realIdx) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = when {
+                            isFocused -> CinemaSurfaceElevated
+                            isPlaying -> Color(0xFF1A2A44)
+                            else -> CinemaSurface
+                        },
+                        border = when {
+                            isFocused -> BorderStroke(2.5.dp, Color.White)
+                            isPlaying -> BorderStroke(1.5.dp, BroadcastBlue)
+                            else -> BorderStroke(1.dp, Color(0xFF232938))
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(300.dp)
+                            .graphicsLayer {
+                                scaleX = focusScale
+                                scaleY = focusScale
+                            }
+                            .then(
+                                if (isPlaying || (pos == 0 && filteredChannels.none { it.value.id == currentChannelId })) {
+                                    Modifier.focusRequester(firstTileFocus)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .onFocusChanged { isFocused = it.isFocused }
+                            .testTag("picker_grid_item_${ch.id}")
                     ) {
-                        itemsIndexed(filteredChannels, key = { _, item -> item.value.id }) { _, item ->
-                            val realIdx = item.index
-                            val ch = item.value
-                            val selected = realIdx == currentIndex
-                            Surface(
-                                onClick = {
-                                    goToIndex(realIdx)
-                                    showChannelPicker = false
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) BroadcastBlue else CinemaSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                ChannelThumbBox(
+                                    logoUrl = if (showLogos) ch.logoUrl else null,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xB807090D),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
                                 ) {
                                     Text(
-                                        text = "${realIdx + 1}. ${ch.name}",
-                                        color = if (selected) Color(0xFF0E1014) else TextPrimary,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                        text = "${realIdx + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPlaying) LiveEmerald else TextPrimary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (isFav) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = FavoriteGold,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .size(16.dp)
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = ch.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isFocused) Color.White else TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isPlaying) "En cours • ${ch.groupTitle}" else ch.groupTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isPlaying) LiveEmerald else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showChannelPicker = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
             }
-        )
+        }
     }
 }
 
@@ -994,19 +1264,28 @@ private fun TransparentColoredButton(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.10f else 1f,
+        animationSpec = spring(stiffness = 520f),
+        label = "remoteBtnScale"
+    )
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) Color(0x28FFFFFF) else Color.Transparent,
+        color = if (isFocused) Color(0x36FFFFFF) else Color.Transparent,
         border = null,
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
             .testTag(testTag)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -1030,11 +1309,11 @@ private fun TransparentColoredButton(
                     maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Box(
                 modifier = Modifier
-                    .width(24.dp)
-                    .height(2.5.dp)
+                    .width(34.dp)
+                    .height(3.dp)
                     .background(
                         if (isFocused) remoteColor else Color.Transparent,
                         RoundedCornerShape(2.dp)

@@ -14,11 +14,13 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
     defaultConfig {
-        applicationId = "com.aistudio.liveiptv.kxmpzq"
+        applicationId = "com.mediatek.iptv.tvcenter"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "3.1"
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 5
+        versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "3.2"
+        val githubRepoProp = (project.findProperty("githubRepo") as? String)?.trim().orEmpty()
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepoProp\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

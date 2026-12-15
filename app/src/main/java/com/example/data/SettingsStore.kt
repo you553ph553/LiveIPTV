@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -36,14 +37,15 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val autoPlayNextOnError: Boolean = false,
     val overlayTimeoutSeconds: Int = 7,
-    val customUserAgent: String = "LiveIPTV/3.1 (Android)",
+    val customUserAgent: String = "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)",
     val resumeLast: Boolean = true,
     val pipEnabled: Boolean = true,
     val bgAudioEnabled: Boolean = true,
     val showLogos: Boolean = true,
     val bufferPreset: BufferPreset = BufferPreset.NORMAL,
     val multiViewCount: Int = 4,
-    val recLimitMinutes: Int = 0
+    val recLimitMinutes: Int = 0,
+    val githubRepo: String = BuildConfig.GITHUB_REPO
 )
 
 class SettingsStore(private val context: Context) {
@@ -61,6 +63,7 @@ class SettingsStore(private val context: Context) {
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val MULTI_VIEW_COUNT = intPreferencesKey("multi_view_count")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
         val DEFAULT_PLAYLIST_SEEDED_V31 = booleanPreferencesKey("default_playlist_seeded_v31")
     }
 
@@ -73,20 +76,23 @@ class SettingsStore(private val context: Context) {
             BufferPreset.entries.firstOrNull { it.name == name }
         } ?: BufferPreset.NORMAL
 
+        val defaultUa = "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)"
+        val savedRepo = prefs[Keys.GITHUB_REPO]?.trim().orEmpty()
+
         AppSettings(
             aspectMode = mode,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             autoPlayNextOnError = prefs[Keys.AUTO_PLAY_NEXT_ON_ERROR] ?: false,
             overlayTimeoutSeconds = (prefs[Keys.OVERLAY_TIMEOUT] ?: 7).coerceIn(2, 10),
-            customUserAgent = prefs[Keys.USER_AGENT]?.takeIf { it.isNotBlank() }
-                ?: "LiveIPTV/3.1 (Android)",
+            customUserAgent = prefs[Keys.USER_AGENT]?.takeIf { it.isNotBlank() } ?: defaultUa,
             resumeLast = prefs[Keys.RESUME_LAST] ?: true,
             pipEnabled = prefs[Keys.PIP_ENABLED] ?: true,
             bgAudioEnabled = prefs[Keys.BG_AUDIO_ENABLED] ?: true,
             showLogos = prefs[Keys.SHOW_LOGOS] ?: true,
             bufferPreset = buffer,
             multiViewCount = (prefs[Keys.MULTI_VIEW_COUNT] ?: 4).coerceIn(2, 4),
-            recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0
+            recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
+            githubRepo = savedRepo.ifBlank { BuildConfig.GITHUB_REPO }
         )
     }
 
@@ -115,7 +121,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setCustomUserAgent(userAgent: String) {
-        val cleaned = userAgent.trim().ifBlank { "LiveIPTV/3.1 (Android)" }
+        val cleaned = userAgent.trim().ifBlank { "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)" }
         context.settingsDataStore.edit { it[Keys.USER_AGENT] = cleaned }
     }
 
@@ -145,5 +151,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setRecLimitMinutes(minutes: Int) {
         context.settingsDataStore.edit { it[Keys.REC_LIMIT_MINUTES] = minutes.coerceAtLeast(0) }
+    }
+
+    suspend fun setGithubRepo(repo: String) {
+        val normalized = GitHubUpdateManager.normalizeRepoSlug(repo)
+        context.settingsDataStore.edit { it[Keys.GITHUB_REPO] = normalized }
     }
 }

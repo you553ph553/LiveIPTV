@@ -4,10 +4,13 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.BufferPreset
 import com.example.data.ChannelEntity
+import com.example.data.GitHubUpdateManager
+import com.example.data.InstallLaunchStatus
 import com.example.data.IptvDatabase
 import com.example.data.IptvRepository
 import com.example.data.PlaylistEntity
@@ -15,6 +18,7 @@ import com.example.data.RecordingEntity
 import com.example.data.RecordingProgress
 import com.example.data.SettingsStore
 import com.example.data.StreamRecorder
+import com.example.data.UpdateUiState
 import com.example.player.PlayerHolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -103,6 +107,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     private val _selectedGroup = MutableStateFlow<String?>(null)
 
@@ -119,6 +126,116 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 StartupTarget.Player(targetChannel)
             } else {
                 StartupTarget.Home
+            }
+            if (prefs.githubRepo.isNotBlank()) {
+                checkForUpdates(silent = true, repoOverride = prefs.githubRepo)
+            }
+        }
+    }
+
+    fun checkForUpdates(silent: Boolean = false, repoOverride: String? = null) {
+        val currentState = _updateState.value
+        if (currentState is UpdateUiState.Checking || currentState is UpdateUiState.Downloading) {
+            return
+        }
+        val repo = (repoOverride ?: settings.value.githubRepo).trim()
+        if (repo.isEmpty()) {
+            if (!silent) {
+                _updateState.value = UpdateUiState.Error(
+                    "Renseignez d'abord le dépôt GitHub (ex: utilisateur/LiveIPTV)."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            if (!silent) {
+                _updateState.value = UpdateUiState.Checking
+            }
+            val result = GitHubUpdateManager.fetchLatestRelease(repo)
+            result.onSuccess { release ->
+                val currentVer = BuildConfig.VERSION_NAME
+                if (GitHubUpdateManager.isRemoteVersionNewer(release.versionName, currentVer)) {
+                    _updateState.value = UpdateUiState.Available(release, currentVer)
+                    if (silent) {
+                        _feedbackMessage.value = "Nouvelle mise à jour ${release.tagName} disponible dans Réglages"
+                    }
+                } else if (!silent) {
+                    _updateState.value = UpdateUiState.UpToDate(currentVer, release.tagName)
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _updateState.value = UpdateUiState.Error(
+                        err.message ?: "Impossible de vérifier les mises à jour GitHub"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val available = _updateState.value as? UpdateUiState.Available
+            ?: (_updateState.value as? UpdateUiState.ReadyToInstall)?.let {
+                launchApkInstall(it.release, it.apkFile)
+                return
+            }
+            ?: return
+
+        val release = available.release
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState.Downloading(release, 0f, 0f, release.apkSizeBytes / (1024f * 1024f))
+            val result = GitHubUpdateManager.downloadReleaseApk(getApplication(), release) { progress, dlMb, totalMb ->
+                _updateState.value = UpdateUiState.Downloading(release, progress, dlMb, totalMb)
+            }
+            result.onSuccess { file ->
+                launchApkInstall(release, file)
+            }.onFailure { err ->
+                _updateState.value = UpdateUiState.Error(
+                    err.message ?: "Échec du téléchargement de la mise à jour"
+                )
+            }
+        }
+    }
+
+    fun retryInstallDownloadedApk() {
+        when (val st = _updateState.value) {
+            is UpdateUiState.NeedsInstallPermission -> launchApkInstall(st.release, st.apkFile)
+            is UpdateUiState.ReadyToInstall -> launchApkInstall(st.release, st.apkFile)
+            else -> Unit
+        }
+    }
+
+    fun openInstallPermissionSettings() {
+        GitHubUpdateManager.openInstallPermissionSettings(getApplication())
+    }
+
+    private fun launchApkInstall(release: com.example.data.GitHubReleaseInfo, apkFile: java.io.File) {
+        when (GitHubUpdateManager.launchApkInstaller(getApplication(), apkFile)) {
+            InstallLaunchStatus.LAUNCHED -> {
+                _updateState.value = UpdateUiState.ReadyToInstall(release, apkFile)
+            }
+            InstallLaunchStatus.NEEDS_PERMISSION -> {
+                _updateState.value = UpdateUiState.NeedsInstallPermission(release, apkFile)
+            }
+            InstallLaunchStatus.FAILED -> {
+                _updateState.value = UpdateUiState.Error("Impossible d'ouvrir l'installateur Android.")
+            }
+        }
+    }
+
+    fun resetUpdateState() {
+        if (_updateState.value !is UpdateUiState.Downloading) {
+            _updateState.value = UpdateUiState.Idle
+        }
+    }
+
+    fun setGithubRepo(repo: String) {
+        viewModelScope.launch {
+            settingsStore.setGithubRepo(repo)
+            val normalized = GitHubUpdateManager.normalizeRepoSlug(repo)
+            if (normalized.isNotEmpty()) {
+                checkForUpdates(silent = false, repoOverride = normalized)
+            } else {
+                _feedbackMessage.value = "Format invalide : utilisez utilisateur/depot"
             }
         }
     }

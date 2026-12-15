@@ -454,10 +454,12 @@ private fun LiveIptvNavHost(
 
         composable<SettingsRoute> {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 settings = settings,
+                updateState = updateState,
                 recordingsPath = viewModel.recordingsFolderPath(),
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
@@ -480,7 +482,13 @@ private fun LiveIptvNavHost(
                 onKeepScreenOnChange = viewModel::setKeepScreenOn,
                 onAutoPlayNextChange = viewModel::setAutoPlayNextOnError,
                 onOverlayTimeoutChange = viewModel::setOverlayTimeoutSeconds,
-                onUserAgentChange = viewModel::setCustomUserAgent
+                onUserAgentChange = viewModel::setCustomUserAgent,
+                onGithubRepoChange = viewModel::setGithubRepo,
+                onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
+                onOpenInstallPermission = viewModel::openInstallPermissionSettings,
+                onRetryInstallUpdate = viewModel::retryInstallDownloadedApk,
+                onDismissUpdateDialog = viewModel::resetUpdateState
             )
         }
     }

@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -52,10 +53,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.BufferPreset
+import com.example.data.UpdateUiState
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
 import com.example.ui.theme.BroadcastBlue
@@ -63,9 +66,11 @@ import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.util.Locale
 
 private val RECORD_LIMIT_OPTIONS = listOf(
     0 to "Illimitée",
@@ -84,6 +89,7 @@ private val UnfocusedSettingBorder = BorderStroke(1.dp, CinemaSurfaceVariant)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    updateState: UpdateUiState,
     recordingsPath: String,
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
@@ -103,10 +109,18 @@ fun SettingsScreen(
     onKeepScreenOnChange: (Boolean) -> Unit,
     onAutoPlayNextChange: (Boolean) -> Unit,
     onOverlayTimeoutChange: (Int) -> Unit,
-    onUserAgentChange: (String) -> Unit
+    onUserAgentChange: (String) -> Unit,
+    onGithubRepoChange: (String) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadAndInstallUpdate: () -> Unit,
+    onOpenInstallPermission: () -> Unit,
+    onRetryInstallUpdate: () -> Unit,
+    onDismissUpdateDialog: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var showUserAgentDialog by remember { mutableStateOf(false) }
+    var showGithubRepoDialog by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(feedbackMessage) {
@@ -178,6 +192,7 @@ fun SettingsScreen(
 
                             SettingsListColumn(
                                 settings = settings,
+                                updateState = updateState,
                                 recordingsPath = recordingsPath,
                                 onResumeLastChange = onResumeLastChange,
                                 onPipEnabledChange = onPipEnabledChange,
@@ -192,6 +207,21 @@ fun SettingsScreen(
                                 onAutoPlayNextChange = onAutoPlayNextChange,
                                 onOverlayTimeoutChange = onOverlayTimeoutChange,
                                 onOpenUserAgentDialog = { showUserAgentDialog = true },
+                                onOpenGithubRepoDialog = { showGithubRepoDialog = true },
+                                onClickCheckUpdates = {
+                                    if (settings.githubRepo.isBlank()) {
+                                        showGithubRepoDialog = true
+                                    } else {
+                                        showUpdateDialog = true
+                                        if (updateState !is UpdateUiState.Available &&
+                                            updateState !is UpdateUiState.Downloading &&
+                                            updateState !is UpdateUiState.ReadyToInstall &&
+                                            updateState !is UpdateUiState.NeedsInstallPermission
+                                        ) {
+                                            onCheckUpdates()
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -210,6 +240,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(14.dp))
                             SettingsListColumn(
                                 settings = settings,
+                                updateState = updateState,
                                 recordingsPath = recordingsPath,
                                 onResumeLastChange = onResumeLastChange,
                                 onPipEnabledChange = onPipEnabledChange,
@@ -224,6 +255,21 @@ fun SettingsScreen(
                                 onAutoPlayNextChange = onAutoPlayNextChange,
                                 onOverlayTimeoutChange = onOverlayTimeoutChange,
                                 onOpenUserAgentDialog = { showUserAgentDialog = true },
+                                onOpenGithubRepoDialog = { showGithubRepoDialog = true },
+                                onClickCheckUpdates = {
+                                    if (settings.githubRepo.isBlank()) {
+                                        showGithubRepoDialog = true
+                                    } else {
+                                        showUpdateDialog = true
+                                        if (updateState !is UpdateUiState.Available &&
+                                            updateState !is UpdateUiState.Downloading &&
+                                            updateState !is UpdateUiState.ReadyToInstall &&
+                                            updateState !is UpdateUiState.NeedsInstallPermission
+                                        ) {
+                                            onCheckUpdates()
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -265,6 +311,193 @@ fun SettingsScreen(
         )
     }
 
+    if (showGithubRepoDialog) {
+        var repoText by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
+        AlertDialog(
+            onDismissRequest = { showGithubRepoDialog = false },
+            title = { Text(stringResource(R.string.update_section_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Entrez votre dépôt GitHub (utilisateur/depot ou URL complète) pour vérifier les Releases.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = repoText,
+                        onValueChange = { repoText = it },
+                        label = { Text(stringResource(R.string.update_repo_hint)) },
+                        placeholder = { Text("youssef/LiveIPTV") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("github_repo_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGithubRepoDialog = false
+                        onGithubRepoChange(repoText)
+                        showUpdateDialog = true
+                    },
+                    modifier = Modifier.testTag("confirm_github_repo_button")
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGithubRepoDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (updateState !is UpdateUiState.Downloading) {
+                    showUpdateDialog = false
+                    onDismissUpdateDialog()
+                }
+            },
+            title = { Text(stringResource(R.string.update_section_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (updateState) {
+                        UpdateUiState.Idle,
+                        UpdateUiState.Checking -> {
+                            Text("Recherche de la dernière release sur ${settings.githubRepo}…")
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = BroadcastBlue
+                            )
+                        }
+                        is UpdateUiState.UpToDate -> {
+                            Text(
+                                text = "Votre application est à jour (v${updateState.currentVersion}).\nDernière release GitHub : ${updateState.latestVersion}",
+                                color = LiveEmerald
+                            )
+                        }
+                        is UpdateUiState.Available -> {
+                            Text(
+                                text = "Nouvelle version disponible : ${updateState.release.tagName} (actuelle v${updateState.currentVersion})",
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Fichier : ${updateState.release.apkName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                            if (updateState.release.notes.isNotBlank()) {
+                                Text(
+                                    text = updateState.release.notes.take(400),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        is UpdateUiState.Downloading -> {
+                            Text("Téléchargement de ${updateState.release.tagName}…")
+                            if (updateState.totalMb > 0f) {
+                                LinearProgressIndicator(
+                                    progress = { updateState.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = BroadcastBlue
+                                )
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "%.1f Mo / %.1f Mo (%d%%)",
+                                        updateState.downloadedMb,
+                                        updateState.totalMb,
+                                        (updateState.progress * 100).toInt()
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = BroadcastBlue
+                                )
+                            }
+                        }
+                        is UpdateUiState.ReadyToInstall -> {
+                            Text(
+                                text = "APK ${updateState.release.tagName} prêt à installer.",
+                                color = LiveEmerald
+                            )
+                        }
+                        is UpdateUiState.NeedsInstallPermission -> {
+                            Text(
+                                text = "Autorisez « Installer des applis inconnues » pour Live IPTV dans les paramètres Android, puis appuyez sur Installer.",
+                                color = TextPrimary
+                            )
+                        }
+                        is UpdateUiState.Error -> {
+                            Text(
+                                text = updateState.message,
+                                color = RecordingRed
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                when (updateState) {
+                    is UpdateUiState.Available -> {
+                        Button(
+                            onClick = onDownloadAndInstallUpdate,
+                            modifier = Modifier.testTag("install_update_button")
+                        ) {
+                            Text(stringResource(R.string.update_install_action))
+                        }
+                    }
+                    is UpdateUiState.ReadyToInstall -> {
+                        Button(
+                            onClick = onRetryInstallUpdate,
+                            modifier = Modifier.testTag("launch_apk_install_button")
+                        ) {
+                            Text("Installer l'APK")
+                        }
+                    }
+                    is UpdateUiState.NeedsInstallPermission -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = onOpenInstallPermission) {
+                                Text("Autoriser")
+                            }
+                            Button(onClick = onRetryInstallUpdate) {
+                                Text("Installer")
+                            }
+                        }
+                    }
+                    is UpdateUiState.Error,
+                    is UpdateUiState.UpToDate -> {
+                        Button(onClick = onCheckUpdates) {
+                            Text("Revérifier")
+                        }
+                    }
+                    else -> Unit
+                }
+            },
+            dismissButton = {
+                if (updateState !is UpdateUiState.Downloading) {
+                    TextButton(
+                        onClick = {
+                            showUpdateDialog = false
+                            onDismissUpdateDialog()
+                        }
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            }
+        )
+    }
+
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
@@ -296,6 +529,7 @@ fun SettingsScreen(
 @Composable
 private fun SettingsListColumn(
     settings: AppSettings,
+    updateState: UpdateUiState,
     recordingsPath: String,
     onResumeLastChange: (Boolean) -> Unit,
     onPipEnabledChange: (Boolean) -> Unit,
@@ -310,18 +544,56 @@ private fun SettingsListColumn(
     onAutoPlayNextChange: (Boolean) -> Unit,
     onOverlayTimeoutChange: (Int) -> Unit,
     onOpenUserAgentDialog: () -> Unit,
+    onOpenGithubRepoDialog: () -> Unit,
+    onClickCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val recLimitLabel = remember(settings.recLimitMinutes) {
         RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
     }
-    val versionLabel = stringResource(R.string.settings_version_value)
+    val versionLabel = "${stringResource(R.string.settings_version_value)} v${BuildConfig.VERSION_NAME}"
+    val updateValueText = when (updateState) {
+        is UpdateUiState.Available -> "Maj ${updateState.release.tagName}"
+        UpdateUiState.Checking -> "Vérification…"
+        is UpdateUiState.Downloading -> "${(updateState.progress * 100).toInt()}%"
+        is UpdateUiState.ReadyToInstall -> "Installer"
+        else -> "Vérifier"
+    }
+    val updateValueColor = when (updateState) {
+        is UpdateUiState.Available,
+        is UpdateUiState.ReadyToInstall -> LiveEmerald
+        else -> BroadcastBlue
+    }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 16.dp),
         modifier = modifier
     ) {
+        item(key = "github_update_check") {
+            SettingValueRow(
+                title = stringResource(R.string.update_section_title),
+                description = if (settings.githubRepo.isBlank()) {
+                    "Appuyez pour configurer votre dépôt GitHub et installer les nouvelles versions."
+                } else {
+                    "Dépôt : ${settings.githubRepo} • Version actuelle v${BuildConfig.VERSION_NAME}"
+                },
+                valueText = updateValueText,
+                valueColor = updateValueColor,
+                testTag = "setting_check_updates",
+                onClick = onClickCheckUpdates
+            )
+        }
+
+        item(key = "github_repo") {
+            SettingValueRow(
+                title = "Dépôt GitHub des Releases",
+                description = "Source utilisée pour vérifier et installer les mises à jour APK.",
+                valueText = settings.githubRepo.ifBlank { "Configurer" },
+                testTag = "setting_github_repo",
+                onClick = onOpenGithubRepoDialog
+            )
+        }
         item(key = "resume_last") {
             SettingSwitchRow(
                 title = "Reprendre la dernière chaîne",
@@ -485,8 +757,8 @@ private fun SettingsListColumn(
         item(key = "version") {
             SettingValueRow(
                 title = "Version",
-                description = versionLabel,
-                valueText = "3.1",
+                description = "$versionLabel (${BuildConfig.APPLICATION_ID})",
+                valueText = BuildConfig.VERSION_NAME,
                 testTag = "setting_version",
                 onClick = {}
             )
