@@ -165,6 +165,19 @@ private fun LiveIptvNavHost(
         }
     }
 
+    fun navigateToChannelsGrid() {
+        val activePlaylistId = viewModel.recentChannels.value.firstOrNull()?.playlistId
+            ?: viewModel.firstChannel.value?.playlistId
+            ?: viewModel.playlists.value.firstOrNull()?.id
+            ?: 0L
+        viewModel.resetChannelFilters()
+        if (activePlaylistId > 0L) {
+            navigateTopTab(ChannelsRoute(playlistId = activePlaylistId, showTopNav = true))
+        } else {
+            navigateTopTab(FavoritesRoute)
+        }
+    }
+
     fun requestMultiView(initialChannelId: Long = 0L) {
         scope.launch {
             val seed = viewModel.getMultiViewSeedChannels(initialChannelId, 1)
@@ -202,6 +215,7 @@ private fun LiveIptvNavHost(
                 isBusy = isBusy,
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
+                onNavigateChannels = { navigateToChannelsGrid() },
                 onNavigateFavorites = {
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)
@@ -250,7 +264,9 @@ private fun LiveIptvNavHost(
                         }
                     }
                 },
+                showTopNav = true,
                 onNavigateHome = { navigateTopTab(PlaylistsRoute) },
+                onNavigateChannels = { navigateToChannelsGrid() },
                 onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
@@ -268,7 +284,8 @@ private fun LiveIptvNavHost(
                     )
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
-                onStartRecording = viewModel::toggleRecording
+                onStartRecording = viewModel::toggleRecording,
+                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) }
             )
         }
 
@@ -288,6 +305,15 @@ private fun LiveIptvNavHost(
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
                 onBack = { navController.popBackStack() },
+                showTopNav = route.showTopNav,
+                onNavigateHome = { navigateTopTab(PlaylistsRoute) },
+                onNavigateFavorites = {
+                    viewModel.resetChannelFilters()
+                    navigateTopTab(FavoritesRoute)
+                },
+                onNavigateMultiView = { requestMultiView(0L) },
+                onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
+                onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onSearchChange = viewModel::setSearchQuery,
                 onSelectGroup = viewModel::setSelectedGroup,
                 onRefresh = { viewModel.refreshPlaylist(route.playlistId) },
@@ -303,7 +329,8 @@ private fun LiveIptvNavHost(
                     )
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
-                onStartRecording = viewModel::toggleRecording
+                onStartRecording = viewModel::toggleRecording,
+                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) }
             )
         }
 
@@ -422,6 +449,7 @@ private fun LiveIptvNavHost(
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
                 onNavigateHome = { navigateTopTab(PlaylistsRoute) },
+                onNavigateChannels = { navigateToChannelsGrid() },
                 onNavigateFavorites = {
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)
@@ -464,6 +492,7 @@ private fun LiveIptvNavHost(
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
                 onNavigateHome = { navigateTopTab(PlaylistsRoute) },
+                onNavigateChannels = { navigateToChannelsGrid() },
                 onNavigateFavorites = {
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)

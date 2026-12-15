@@ -1,11 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +47,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -81,8 +77,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +87,7 @@ import com.example.R
 import com.example.data.ChannelEntity
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
+import com.example.ui.components.LeanbackChannelCard
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
 import com.example.ui.theme.BroadcastBlue
@@ -107,13 +102,13 @@ import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 
 private val ChannelsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
 private val SpotlightBrush = Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
 private val ChannelCardShape = RoundedCornerShape(16.dp)
 private val FocusedChannelBorder = BorderStroke(2.5.dp, Color.White)
-private val UnfocusedChannelBorder = BorderStroke(1.dp, Color(0xFF232938))
-private val NumberBadgeBg = Color(0xCC07090D)
+private val UnfocusedChannelBorder = BorderStroke(1.dp, Color(0xFF232B3D))
 
 @Composable
 fun ChannelsScreen(
@@ -123,7 +118,10 @@ fun ChannelsScreen(
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
     onBack: () -> Unit,
+    showTopNav: Boolean = state.favoritesOnly,
     onNavigateHome: () -> Unit = onBack,
+    onNavigateChannels: () -> Unit = {},
+    onNavigateFavorites: () -> Unit = {},
     onNavigateMultiView: () -> Unit = {},
     onNavigateRecordings: () -> Unit = {},
     onNavigateSettings: () -> Unit = {},
@@ -132,15 +130,20 @@ fun ChannelsScreen(
     onRefresh: () -> Unit,
     onOpenChannel: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
-    onStartRecording: (ChannelEntity) -> Unit
+    onStartRecording: (ChannelEntity) -> Unit,
+    onOpenMultiViewChannel: ((ChannelEntity) -> Unit)? = null
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val keyboardController = LocalSoftwareKeyboardController.current
     var channelOptionsTarget by remember { mutableStateOf<ChannelEntity?>(null) }
+    var showSearchDialog by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(true) }
     var focusedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
+    var focusedIndex by remember { mutableStateOf(1) }
+    var hasAutoFocusedGrid by remember { mutableStateOf(false) }
+
     val gridFirstFocusRequester = remember { FocusRequester() }
     val sidebarFocusRequester = remember { FocusRequester() }
+    val topSearchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -153,6 +156,15 @@ fun ChannelsScreen(
         val currentFocused = focusedChannel
         if (currentFocused == null || state.channels.none { it.id == currentFocused.id }) {
             focusedChannel = state.channels.firstOrNull()
+            focusedIndex = 1
+        } else {
+            val idx = state.channels.indexOfFirst { it.id == currentFocused.id }
+            if (idx >= 0) focusedIndex = idx + 1
+        }
+        if (state.channels.isNotEmpty() && !hasAutoFocusedGrid) {
+            hasAutoFocusedGrid = true
+            delay(50L)
+            runCatching { gridFirstFocusRequester.requestFocus() }
         }
     }
 
@@ -171,13 +183,14 @@ fun ChannelsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1280.dp)
+                    .widthIn(max = 1320.dp)
             ) {
-                if (state.favoritesOnly) {
+                if (showTopNav) {
                     TopNavBar(
-                        activeTab = TopTab.FAVORITES,
+                        activeTab = if (state.favoritesOnly) TopTab.FAVORITES else TopTab.CHANNELS,
                         onNavigateHome = onNavigateHome,
-                        onNavigateFavorites = {},
+                        onNavigateChannels = onNavigateChannels,
+                        onNavigateFavorites = onNavigateFavorites,
                         onNavigateMultiView = onNavigateMultiView,
                         onNavigateRecordings = onNavigateRecordings,
                         onNavigateSettings = onNavigateSettings
@@ -187,13 +200,14 @@ fun ChannelsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = if (state.favoritesOnly) 4.dp else 14.dp)
+                        .padding(horizontal = 24.dp, vertical = if (showTopNav) 6.dp else 16.dp)
                 ) {
+                    // Leanback Header Bar (compact, remote-clean)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!state.favoritesOnly) {
+                        if (!showTopNav) {
                             IconButton(
                                 onClick = onBack,
                                 modifier = Modifier
@@ -214,7 +228,7 @@ fun ChannelsScreen(
                                 text = if (state.favoritesOnly) {
                                     stringResource(R.string.nav_favorites)
                                 } else {
-                                    state.playlist?.name ?: "Chaînes"
+                                    state.playlist?.name ?: "Grille des chaînes"
                                 },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = TextPrimary,
@@ -227,7 +241,11 @@ fun ChannelsScreen(
                                 "${state.channels.size} sur ${state.totalCount} chaînes"
                             }
                             Text(
-                                text = "$countText • OK : lire  •  Appui long : options",
+                                text = if (state.searchQuery.isNotBlank()) {
+                                    "$countText • Filtre : « ${state.searchQuery} »"
+                                } else {
+                                    "$countText • Navigation télécommande Leanback"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary,
                                 maxLines = 1,
@@ -235,10 +253,53 @@ fun ChannelsScreen(
                             )
                         }
 
+                        if (state.searchQuery.isNotBlank()) {
+                            Surface(
+                                onClick = { onSearchChange("") },
+                                shape = RoundedCornerShape(20.dp),
+                                color = CinemaSurfaceElevated,
+                                border = BorderStroke(1.dp, BroadcastBlue),
+                                modifier = Modifier.height(44.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Effacer la recherche",
+                                        tint = BroadcastBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = state.searchQuery,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+
+                        LeanbackHeaderPillButton(
+                            icon = Icons.Rounded.Search,
+                            label = "Rechercher",
+                            testTag = "channel_search_trigger",
+                            modifier = Modifier
+                                .focusRequester(topSearchFocusRequester)
+                                .focusProperties { down = gridFirstFocusRequester },
+                            onClick = { showSearchDialog = true }
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
                         IconButton(
                             onClick = { isGridView = !isGridView },
                             modifier = Modifier
                                 .size(48.dp)
+                                .focusProperties { down = gridFirstFocusRequester }
                                 .testTag("toggle_channels_layout_button")
                         ) {
                             Icon(
@@ -254,6 +315,7 @@ fun ChannelsScreen(
                                 enabled = !isBusy,
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .focusProperties { down = gridFirstFocusRequester }
                                     .testTag("refresh_channels_button")
                             ) {
                                 Icon(
@@ -278,28 +340,20 @@ fun ChannelsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val isCompactLayout = maxWidth < 560.dp
+                        val isCompactLayout = maxWidth < 640.dp
                         val useTwoPane = !state.favoritesOnly && maxWidth >= 680.dp
-                        val showSpotlight = maxWidth >= 680.dp && isGridView && state.channels.isNotEmpty()
+                        val showSpotlight = !isCompactLayout && isGridView && state.channels.isNotEmpty()
 
                         if (state.favoritesOnly) {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 if (showSpotlight) {
-                                    LeanbackSpotlightHeader(
+                                    LeanbackSpotlightBanner(
+                                        channelNumber = focusedIndex,
                                         channel = focusedChannel ?: state.channels.firstOrNull(),
-                                        showLogos = showLogos,
-                                        onPlay = { ch -> onOpenChannel(ch) },
-                                        onOptions = { ch -> channelOptionsTarget = ch }
+                                        showLogos = showLogos
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                 }
-                                SearchChannelField(
-                                    query = state.searchQuery,
-                                    onQueryChange = onSearchChange,
-                                    onSearchDone = { keyboardController?.hide() },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
                                 ChannelsBody(
                                     channels = state.channels,
                                     showLogos = showLogos,
@@ -308,18 +362,25 @@ fun ChannelsScreen(
                                     emptyMessage = "Aucune chaîne en favori.",
                                     firstFocusRequester = gridFirstFocusRequester,
                                     leftFocusRequester = null,
-                                    onChannelFocused = { focusedChannel = it },
+                                    upFocusRequester = topSearchFocusRequester,
+                                    onChannelFocused = { idx, ch ->
+                                        focusedIndex = idx
+                                        focusedChannel = ch
+                                    },
                                     onOpenChannel = onOpenChannel,
-                                    onLongClickChannel = { channelOptionsTarget = it }
+                                    onLongClickChannel = { channelOptionsTarget = it },
+                                    onQuickFavorite = onToggleFavorite,
+                                    onQuickRecord = onStartRecording
                                 )
                             }
                         } else if (useTwoPane) {
                             Row(modifier = Modifier.fillMaxSize()) {
+                                // Left Leanback Category Rail
                                 LazyColumn(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     contentPadding = PaddingValues(bottom = 24.dp),
                                     modifier = Modifier
-                                        .width(232.dp)
+                                        .width(228.dp)
                                         .fillMaxHeight()
                                         .padding(end = 18.dp)
                                         .focusGroup()
@@ -349,27 +410,20 @@ fun ChannelsScreen(
                                     }
                                 }
 
+                                // Right Leanback Spotlight + Grid
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                 ) {
                                     if (showSpotlight) {
-                                        LeanbackSpotlightHeader(
+                                        LeanbackSpotlightBanner(
+                                            channelNumber = focusedIndex,
                                             channel = focusedChannel ?: state.channels.firstOrNull(),
-                                            showLogos = showLogos,
-                                            onPlay = { ch -> onOpenChannel(ch) },
-                                            onOptions = { ch -> channelOptionsTarget = ch }
+                                            showLogos = showLogos
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                     }
-                                    SearchChannelField(
-                                        query = state.searchQuery,
-                                        onQueryChange = onSearchChange,
-                                        onSearchDone = { keyboardController?.hide() },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
                                     ChannelsBody(
                                         channels = state.channels,
                                         showLogos = showLogos,
@@ -378,21 +432,21 @@ fun ChannelsScreen(
                                         emptyMessage = "Aucune chaîne ne correspond à votre recherche.",
                                         firstFocusRequester = gridFirstFocusRequester,
                                         leftFocusRequester = sidebarFocusRequester,
-                                        onChannelFocused = { focusedChannel = it },
+                                        upFocusRequester = topSearchFocusRequester,
+                                        onChannelFocused = { idx, ch ->
+                                            focusedIndex = idx
+                                            focusedChannel = ch
+                                        },
                                         onOpenChannel = onOpenChannel,
-                                        onLongClickChannel = { channelOptionsTarget = it }
+                                        onLongClickChannel = { channelOptionsTarget = it },
+                                        onQuickFavorite = onToggleFavorite,
+                                        onQuickRecord = onStartRecording
                                     )
                                 }
                             }
                         } else {
+                            // Compact Phone / Narrow Window Layout
                             Column(modifier = Modifier.fillMaxSize()) {
-                                SearchChannelField(
-                                    query = state.searchQuery,
-                                    onQueryChange = onSearchChange,
-                                    onSearchDone = { keyboardController?.hide() },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -430,9 +484,15 @@ fun ChannelsScreen(
                                     emptyMessage = "Aucune chaîne ne correspond à votre recherche.",
                                     firstFocusRequester = gridFirstFocusRequester,
                                     leftFocusRequester = null,
-                                    onChannelFocused = { focusedChannel = it },
+                                    upFocusRequester = topSearchFocusRequester,
+                                    onChannelFocused = { idx, ch ->
+                                        focusedIndex = idx
+                                        focusedChannel = ch
+                                    },
                                     onOpenChannel = onOpenChannel,
-                                    onLongClickChannel = { channelOptionsTarget = it }
+                                    onLongClickChannel = { channelOptionsTarget = it },
+                                    onQuickFavorite = onToggleFavorite,
+                                    onQuickRecord = onStartRecording
                                 )
                             }
                         }
@@ -440,6 +500,67 @@ fun ChannelsScreen(
                 }
             }
         }
+    }
+
+    if (showSearchDialog) {
+        var draftQuery by remember(state.searchQuery) { mutableStateOf(state.searchQuery) }
+        val searchFieldFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            delay(50L)
+            runCatching { searchFieldFocus.requestFocus() }
+        }
+        AlertDialog(
+            onDismissRequest = { showSearchDialog = false },
+            title = { Text("Rechercher une chaîne") },
+            text = {
+                OutlinedTextField(
+                    value = draftQuery,
+                    onValueChange = {
+                        draftQuery = it
+                        onSearchChange(it)
+                    },
+                    placeholder = { Text(stringResource(R.string.search_channel_hint)) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (draftQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    draftQuery = ""
+                                    onSearchChange("")
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Effacer")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { showSearchDialog = false }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFieldFocus)
+                        .testTag("channel_search_input")
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showSearchDialog = false }) {
+                    Text("Afficher (${state.channels.size})")
+                }
+            },
+            dismissButton = {
+                if (draftQuery.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            onSearchChange("")
+                            showSearchDialog = false
+                        }
+                    ) {
+                        Text("Réinitialiser")
+                    }
+                }
+            }
+        )
     }
 
     channelOptionsTarget?.let { target ->
@@ -473,7 +594,32 @@ fun ChannelsScreen(
                                 tint = BroadcastBlue
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = "Lire", color = TextPrimary)
+                            Text(text = "Lire en plein écran", color = TextPrimary)
+                        }
+                    }
+
+                    if (onOpenMultiViewChannel != null) {
+                        Surface(
+                            onClick = {
+                                channelOptionsTarget = null
+                                onOpenMultiViewChannel(target)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = CinemaSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GridView,
+                                    contentDescription = null,
+                                    tint = LiveEmerald
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(text = "Ouvrir en multi-fenêtres", color = TextPrimary)
+                            }
                         }
                     }
 
@@ -540,11 +686,55 @@ fun ChannelsScreen(
 }
 
 @Composable
-private fun LeanbackSpotlightHeader(
+private fun LeanbackHeaderPillButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = if (isFocused) TextPrimary else CinemaSurfaceElevated,
+        border = if (isFocused) BorderStroke(2.dp, Color.White) else UnfocusedChannelBorder,
+        modifier = modifier
+            .height(48.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isFocused) Color(0xFF07090D) else BroadcastBlue,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isFocused) Color(0xFF07090D) else TextPrimary
+            )
+        }
+    }
+}
+
+/**
+ * Purely informational Leanback Spotlight Banner at the top of the grid:
+ * updates live with D-pad focus without stealing focus away from the grid.
+ */
+@Composable
+private fun LeanbackSpotlightBanner(
+    channelNumber: Int,
     channel: ChannelEntity?,
-    showLogos: Boolean,
-    onPlay: (ChannelEntity) -> Unit,
-    onOptions: (ChannelEntity) -> Unit
+    showLogos: Boolean
 ) {
     if (channel == null) return
     Surface(
@@ -553,18 +743,19 @@ private fun LeanbackSpotlightHeader(
         border = UnfocusedChannelBorder,
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp)
+            .height(86.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .background(SpotlightBrush)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ChannelThumbBox(
                 logoUrl = if (showLogos) channel.logoUrl else null,
-                modifier = Modifier.size(104.dp, 64.dp)
+                containerColor = Color(0xFF0A0E16),
+                modifier = Modifier.size(104.dp, 62.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -576,96 +767,42 @@ private fun LeanbackSpotlightHeader(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = channel.groupTitle.uppercase(),
+                        text = "CHAÎNE %02d  •  %s".format(channelNumber, channel.groupTitle.uppercase()),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = LiveEmerald,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (channel.isFavorite) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Favori",
+                            tint = FavoriteGold,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = channel.name,
                     style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Flèches : parcourir la grille  •  Gauche : catégories  •  OK : lire",
+                    text = "OK : Lire  •  Appui long / Menu : Options  •  Jaune : Favori  •  Gauche : Catégories",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFB8C0CC),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Surface(
-                onClick = { onPlay(channel) },
-                shape = RoundedCornerShape(12.dp),
-                color = BroadcastBlue,
-                modifier = Modifier.height(44.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color(0xFF07090D),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Regarder",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF07090D)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            IconButton(
-                onClick = { onOptions(channel) },
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Options pour ${channel.name}",
-                    tint = Color.White
-                )
-            }
         }
     }
-}
-
-@Composable
-private fun SearchChannelField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSearchDone: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = { Text(stringResource(R.string.search_channel_hint)) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Effacer")
-                }
-            }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearchDone() }),
-        modifier = modifier.testTag("channel_search_input")
-    )
 }
 
 @Composable
@@ -684,13 +821,17 @@ private fun GroupSidebarItem(
         else -> CinemaSurface
     }
     val textColor = if (isFocused) Color(0xFF07090D) else TextPrimary
-    val countColor = if (isFocused) Color(0xFF3C4043) else TextSecondary
+    val countColor = if (isFocused) Color(0xFF3C4043) else BroadcastBlue
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = bg,
-        border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
+        border = when {
+            isFocused -> BorderStroke(2.dp, Color.White)
+            selected -> BorderStroke(1.dp, BroadcastBlue)
+            else -> null
+        },
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -701,6 +842,15 @@ private fun GroupSidebarItem(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selected && !isFocused) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(18.dp)
+                        .background(BroadcastBlue, RoundedCornerShape(2.dp))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
             Text(
                 text = name,
                 style = MaterialTheme.typography.bodyLarge,
@@ -714,6 +864,7 @@ private fun GroupSidebarItem(
             Text(
                 text = count.toString(),
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = countColor
             )
         }
@@ -729,9 +880,12 @@ private fun ChannelsBody(
     emptyMessage: String,
     firstFocusRequester: FocusRequester,
     leftFocusRequester: FocusRequester?,
-    onChannelFocused: (ChannelEntity) -> Unit,
+    upFocusRequester: FocusRequester?,
+    onChannelFocused: (Int, ChannelEntity) -> Unit,
     onOpenChannel: (ChannelEntity) -> Unit,
-    onLongClickChannel: (ChannelEntity) -> Unit
+    onLongClickChannel: (ChannelEntity) -> Unit,
+    onQuickFavorite: (ChannelEntity) -> Unit,
+    onQuickRecord: (ChannelEntity) -> Unit
 ) {
     if (channels.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -755,41 +909,49 @@ private fun ChannelsBody(
 
     if (isGridView) {
         val gridState = rememberLazyGridState()
-        val columns = if (isCompact) {
-            GridCells.Fixed(2)
-        } else {
-            GridCells.Adaptive(minSize = 182.dp)
-        }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val columnCount = if (isCompact) {
+                2
+            } else {
+                (maxWidth / 192.dp).toInt().coerceIn(2, 5)
+            }
 
-        LazyVerticalGrid(
-            state = gridState,
-            columns = columns,
-            contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .focusGroup()
-                .testTag("leanback_channels_grid")
-        ) {
-            itemsIndexed(channels, key = { _, ch -> ch.id }) { index, channel ->
-                LeanbackChannelGridCard(
-                    index = index + 1,
-                    channel = channel,
-                    showLogos = showLogos,
-                    modifier = Modifier
-                        .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
-                        .then(
-                            if (leftFocusRequester != null && index == 0) {
-                                Modifier.focusProperties { left = leftFocusRequester }
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    onFocused = { onChannelFocused(channel) },
-                    onClick = { onOpenChannel(channel) },
-                    onLongClick = { onLongClickChannel(channel) }
-                )
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columnCount),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusGroup()
+                    .testTag("leanback_channels_grid")
+            ) {
+                itemsIndexed(channels, key = { _, ch -> ch.id }) { index, channel ->
+                    val isFirstRow = index < columnCount
+                    val isFirstCol = index % columnCount == 0
+
+                    LeanbackChannelCard(
+                        channelNumber = index + 1,
+                        channel = channel,
+                        showLogos = showLogos,
+                        modifier = Modifier
+                            .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                            .focusProperties {
+                                if (isFirstCol && leftFocusRequester != null) {
+                                    left = leftFocusRequester
+                                }
+                                if (isFirstRow && upFocusRequester != null) {
+                                    up = upFocusRequester
+                                }
+                            },
+                        onFocused = { onChannelFocused(index + 1, channel) },
+                        onClick = { onOpenChannel(channel) },
+                        onLongClick = { onLongClickChannel(channel) },
+                        onQuickFavorite = { onQuickFavorite(channel) },
+                        onQuickRecord = { onQuickRecord(channel) }
+                    )
+                }
             }
         }
     } else {
@@ -805,8 +967,13 @@ private fun ChannelsBody(
                     index = index + 1,
                     channel = channel,
                     showLogos = showLogos,
-                    modifier = if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier,
-                    onFocused = { onChannelFocused(channel) },
+                    modifier = Modifier
+                        .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                        .focusProperties {
+                            if (leftFocusRequester != null) left = leftFocusRequester
+                            if (index == 0 && upFocusRequester != null) up = upFocusRequester
+                        },
+                    onFocused = { onChannelFocused(index + 1, channel) },
                     onClick = { onOpenChannel(channel) },
                     onLongClick = { onLongClickChannel(channel) }
                 )
@@ -815,152 +982,6 @@ private fun ChannelsBody(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun LeanbackChannelGridCard(
-    index: Int,
-    channel: ChannelEntity,
-    showLogos: Boolean,
-    modifier: Modifier = Modifier,
-    onFocused: () -> Unit,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1f,
-        animationSpec = spring(stiffness = 500f),
-        label = "leanbackCardScale"
-    )
-
-    Surface(
-        shape = ChannelCardShape,
-        color = if (isFocused) CinemaSurfaceElevated else CinemaSurface,
-        border = if (isFocused) FocusedChannelBorder else UnfocusedChannelBorder,
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .onFocusChanged { focusState ->
-                isFocused = focusState.isFocused
-                if (focusState.isFocused) onFocused()
-            }
-            .clip(ChannelCardShape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .testTag("channel_card_${channel.id}")
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-            ) {
-                ChannelThumbBox(
-                    logoUrl = if (showLogos) channel.logoUrl else null,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = NumberBadgeBg,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = "$index",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isFocused) BroadcastBlue else TextPrimary,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
-
-                if (channel.isFavorite) {
-                    Surface(
-                        shape = CircleShape,
-                        color = NumberBadgeBg,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = "Favori",
-                            tint = FavoriteGold,
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .size(14.dp)
-                        )
-                    }
-                }
-
-                if (isFocused) {
-                    Surface(
-                        shape = CircleShape,
-                        color = BroadcastBlue,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .size(28.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = Color(0xFF07090D),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = channel.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isFocused) Color.White else TextPrimary,
-                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = channel.groupTitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isFocused) Color(0xFFD0D7E5) else TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onLongClick,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Options pour ${channel.name}",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChannelRowCard(
     index: Int,
@@ -974,6 +995,7 @@ private fun ChannelRowCard(
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
+        onClick = onClick,
         shape = ChannelCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
         border = if (isFocused) FocusedChannelBorder else UnfocusedChannelBorder,
@@ -983,11 +1005,6 @@ private fun ChannelRowCard(
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
             }
-            .clip(ChannelCardShape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
             .testTag("channel_card_${channel.id}")
     ) {
         Row(

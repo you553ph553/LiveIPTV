@@ -10,7 +10,8 @@ data object FavoritesRoute
 
 @Serializable
 data class ChannelsRoute(
-    val playlistId: Long
+    val playlistId: Long,
+    val showTopNav: Boolean = false
 )
 
 @Serializable

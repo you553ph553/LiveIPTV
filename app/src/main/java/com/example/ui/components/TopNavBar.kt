@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,6 +57,7 @@ import java.util.Locale
 
 enum class TopTab {
     HOME,
+    CHANNELS,
     FAVORITES,
     MULTI_VIEW,
     RECORDINGS,
@@ -70,6 +72,7 @@ private val FocusedPillBorder = BorderStroke(2.dp, Color.White)
 fun TopNavBar(
     activeTab: TopTab,
     onNavigateHome: () -> Unit,
+    onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
@@ -134,6 +137,13 @@ fun TopNavBar(
                 selected = activeTab == TopTab.HOME,
                 testTag = "nav_home",
                 onClick = onNavigateHome
+            )
+            NavPill(
+                label = "Chaînes",
+                icon = Icons.Rounded.Tv,
+                selected = activeTab == TopTab.CHANNELS,
+                testTag = "nav_channels",
+                onClick = onNavigateChannels
             )
             NavPill(
                 label = stringResource(R.string.nav_favorites),

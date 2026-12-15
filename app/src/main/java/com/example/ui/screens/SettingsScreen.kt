@@ -94,6 +94,7 @@ fun SettingsScreen(
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
     onNavigateHome: () -> Unit,
+    onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
@@ -150,6 +151,7 @@ fun SettingsScreen(
                 TopNavBar(
                     activeTab = TopTab.SETTINGS,
                     onNavigateHome = onNavigateHome,
+                    onNavigateChannels = onNavigateChannels,
                     onNavigateFavorites = onNavigateFavorites,
                     onNavigateMultiView = onNavigateMultiView,
                     onNavigateRecordings = onNavigateRecordings,

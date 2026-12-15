@@ -122,6 +122,7 @@ fun PlaylistsScreen(
     isBusy: Boolean,
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
+    onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
     onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
@@ -185,6 +186,7 @@ fun PlaylistsScreen(
                 TopNavBar(
                     activeTab = TopTab.HOME,
                     onNavigateHome = {},
+                    onNavigateChannels = onNavigateChannels,
                     onNavigateFavorites = onNavigateFavorites,
                     onNavigateMultiView = onNavigateMultiView,
                     onNavigateRecordings = onNavigateRecordings,
@@ -212,6 +214,7 @@ fun PlaylistsScreen(
                             kicker = heroKicker,
                             channel = heroChannel,
                             showLogos = showLogos,
+                            onOpenGrid = onNavigateChannels,
                             onAction = {
                                 if (heroChannel != null) {
                                     onPlayChannel(heroChannel)
@@ -500,6 +503,7 @@ private fun HeroBannerCard(
     kicker: String,
     channel: ChannelEntity?,
     showLogos: Boolean,
+    onOpenGrid: () -> Unit,
     onAction: () -> Unit
 ) {
     var btnFocused by remember { mutableStateOf(false) }
@@ -558,28 +562,50 @@ private fun HeroBannerCard(
                         )
                     }
                 }
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (btnFocused) Color.White else BroadcastBlue,
-                        contentColor = Color(0xFF07090D)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .onFocusChanged { btnFocused = it.isFocused }
-                        .testTag("hero_action_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = if (channel != null) Icons.Rounded.PlayArrow else Icons.Rounded.AddLink,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
-                        fontWeight = FontWeight.Bold
-                    )
+                    Button(
+                        onClick = onAction,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (btnFocused) Color.White else BroadcastBlue,
+                            contentColor = Color(0xFF07090D)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .onFocusChanged { btnFocused = it.isFocused }
+                            .testTag("hero_action_button")
+                    ) {
+                        Icon(
+                            imageVector = if (channel != null) Icons.Rounded.PlayArrow else Icons.Rounded.AddLink,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (channel != null) {
+                        FilledTonalButton(
+                            onClick = onOpenGrid,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = CinemaSurfaceElevated,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("hero_grid_button")
+                        ) {
+                            Icon(Icons.Rounded.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Grille", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         } else {
@@ -629,6 +655,24 @@ private fun HeroBannerCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(16.dp))
+                if (channel != null) {
+                    FilledTonalButton(
+                        onClick = onOpenGrid,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = CinemaSurfaceElevated,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(50.dp)
+                            .testTag("hero_grid_button")
+                    ) {
+                        Icon(Icons.Rounded.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Grille TV", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
                 Button(
                     onClick = onAction,
                     colors = ButtonDefaults.buttonColors(
@@ -705,14 +749,15 @@ private fun HomeChannelCard(
 @Composable
 fun ChannelThumbBox(
     logoUrl: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color = ThumbBgColor
 ) {
     val context = LocalContext.current
     var hasLoaded by remember(logoUrl) { mutableStateOf(false) }
 
     Surface(
         shape = ThumbBoxShape,
-        color = ThumbBgColor,
+        color = containerColor,
         modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
