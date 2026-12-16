@@ -8,16 +8,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
@@ -38,8 +41,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,6 +79,7 @@ import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.LiveIptvTheme
 import com.example.ui.theme.TextPrimary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -125,13 +132,15 @@ private fun LiveIptvNavHost(
     viewModel: IptvViewModel = viewModel()
 ) {
     val startupTarget by viewModel.startupTarget.collectAsStateWithLifecycle()
+    var minSplashElapsed by remember { mutableStateOf(false) }
 
-    if (startupTarget is StartupTarget.Loading) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(CinemaBackground)
-        )
+    LaunchedEffect(Unit) {
+        delay(300L)
+        minSplashElapsed = true
+    }
+
+    if (!minSplashElapsed || startupTarget is StartupTarget.Loading) {
+        SplashBannerScreen()
         return
     }
 
@@ -577,6 +586,28 @@ private fun LiveIptvNavHost(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun SplashBannerScreen() {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .testTag("splash_screen")
+    ) {
+        Image(
+            painter = painterResource(R.drawable.banner),
+            contentDescription = stringResource(R.string.app_name),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .testTag("splash_banner_image")
         )
     }
 }
