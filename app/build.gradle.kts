@@ -19,7 +19,10 @@ android {
         targetSdk = 36
         versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 5
         versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "3.2"
-        val githubRepoProp = (project.findProperty("githubRepo") as? String)?.trim().orEmpty()
+        val githubRepoProp = (project.findProperty("githubRepo") as? String)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "you553ph553/liveIPTV"
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepoProp\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

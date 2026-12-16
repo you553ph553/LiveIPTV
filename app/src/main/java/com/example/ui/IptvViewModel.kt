@@ -138,15 +138,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         if (currentState is UpdateUiState.Checking || currentState is UpdateUiState.Downloading) {
             return
         }
-        val repo = (repoOverride ?: settings.value.githubRepo).trim()
-        if (repo.isEmpty()) {
-            if (!silent) {
-                _updateState.value = UpdateUiState.Error(
-                    "Renseignez d'abord le dépôt GitHub (ex: utilisateur/LiveIPTV)."
-                )
-            }
-            return
-        }
+        val repo = (repoOverride ?: settings.value.githubRepo)
+            .trim()
+            .ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
         viewModelScope.launch {
             if (!silent) {
                 _updateState.value = UpdateUiState.Checking

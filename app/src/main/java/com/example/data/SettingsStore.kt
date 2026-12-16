@@ -45,7 +45,7 @@ data class AppSettings(
     val bufferPreset: BufferPreset = BufferPreset.NORMAL,
     val multiViewCount: Int = 4,
     val recLimitMinutes: Int = 0,
-    val githubRepo: String = BuildConfig.GITHUB_REPO
+    val githubRepo: String = BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
 )
 
 class SettingsStore(private val context: Context) {
@@ -92,7 +92,9 @@ class SettingsStore(private val context: Context) {
             bufferPreset = buffer,
             multiViewCount = (prefs[Keys.MULTI_VIEW_COUNT] ?: 4).coerceIn(2, 4),
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
-            githubRepo = savedRepo.ifBlank { BuildConfig.GITHUB_REPO }
+            githubRepo = savedRepo.ifBlank {
+                BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+            }
         )
     }
 

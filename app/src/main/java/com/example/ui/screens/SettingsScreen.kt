@@ -39,10 +39,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,14 +52,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.BufferPreset
+import com.example.data.GitHubUpdateManager
 import com.example.data.UpdateUiState
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
@@ -118,11 +125,27 @@ fun SettingsScreen(
     onRetryInstallUpdate: () -> Unit,
     onDismissUpdateDialog: () -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showGithubRepoDialog by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    val latestUpdateState by rememberUpdatedState(updateState)
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                latestUpdateState is UpdateUiState.NeedsInstallPermission &&
+                GitHubUpdateManager.canInstallPackages(context)
+            ) {
+                onRetryInstallUpdate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -329,7 +352,7 @@ fun SettingsScreen(
                         value = repoText,
                         onValueChange = { repoText = it },
                         label = { Text(stringResource(R.string.update_repo_hint)) },
-                        placeholder = { Text("youssef/LiveIPTV") },
+                        placeholder = { Text(GitHubUpdateManager.DEFAULT_GITHUB_REPO) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
