@@ -16,15 +16,18 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
         val imageHttpClient = NetworkClient.okHttp.newBuilder()
             .addInterceptor { chain ->
                 val req = chain.request()
+                val host = req.url.host.lowercase()
                 val builder = req.newBuilder()
                 if (req.header("User-Agent") == null) {
-                    builder.header(
-                        "User-Agent",
+                    val ua = if (host.contains("wikimedia.org") || host.contains("wikipedia.org")) {
+                        "LiveIPTV/${BuildConfig.VERSION_NAME} (https://github.com/you553ph553/liveIPTV; Android)"
+                    } else {
                         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-                    )
+                    }
+                    builder.header("User-Agent", ua)
                 }
                 if (req.header("Accept") == null) {
-                    builder.header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8")
+                    builder.header("Accept", "image/webp,image/png,image/jpeg,image/*,*/*;q=0.8")
                 }
                 chain.proceed(builder.build())
             }

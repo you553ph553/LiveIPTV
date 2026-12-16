@@ -89,7 +89,10 @@ jobs:
               tag = f"v{app_ver}"
 
           run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
-          app_code = max(base_code, 5) + run_num
+          ver_tuple = parse_nums(app_ver)
+          ver_major = ver_tuple[0] if len(ver_tuple) > 0 else 3
+          ver_minor = ver_tuple[1] if len(ver_tuple) > 1 else 0
+          app_code = max(base_code + run_num, ver_major * 1000 + ver_minor * 100 + run_num)
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out_f:
               out_f.write(f"app_version={app_ver}\n")
@@ -98,9 +101,11 @@ jobs:
           print(f"Computed version: tag={tag}, versionName={app_ver}, versionCode={app_code}")
           PY
 
-      - name: Create debug keystore
+      - name: Restore consistent debug keystore
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 

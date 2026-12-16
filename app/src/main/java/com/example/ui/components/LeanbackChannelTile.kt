@@ -168,6 +168,7 @@ fun LeanbackChannelCard(
                 ChannelThumbBox(
                     logoUrl = if (showLogos) channel.logoUrl else null,
                     channelName = if (showLogos) channel.name else null,
+                    channelGroup = if (showLogos) channel.groupTitle else null,
                     containerColor = Color.Transparent,
                     modifier = Modifier.fillMaxSize()
                 )

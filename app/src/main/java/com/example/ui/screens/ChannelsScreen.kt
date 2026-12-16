@@ -755,6 +755,7 @@ private fun LeanbackSpotlightBanner(
             ChannelThumbBox(
                 logoUrl = if (showLogos) channel.logoUrl else null,
                 channelName = if (showLogos) channel.name else null,
+                channelGroup = if (showLogos) channel.groupTitle else null,
                 containerColor = Color(0xFF0A0E16),
                 modifier = Modifier.size(104.dp, 62.dp)
             )
@@ -1017,6 +1018,7 @@ private fun ChannelRowCard(
             ChannelThumbBox(
                 logoUrl = if (showLogos) channel.logoUrl else null,
                 channelName = if (showLogos) channel.name else null,
+                channelGroup = if (showLogos) channel.groupTitle else null,
                 modifier = Modifier.size(76.dp, 46.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))

@@ -528,6 +528,7 @@ private fun HeroBannerCard(
                     ChannelThumbBox(
                         logoUrl = if (showLogos) channel?.logoUrl else null,
                         channelName = if (showLogos) channel?.name else null,
+                        channelGroup = if (showLogos) channel?.groupTitle else null,
                         modifier = Modifier.size(78.dp, 48.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
@@ -621,6 +622,7 @@ private fun HeroBannerCard(
                 ChannelThumbBox(
                     logoUrl = if (showLogos) channel?.logoUrl else null,
                     channelName = if (showLogos) channel?.name else null,
+                    channelGroup = if (showLogos) channel?.groupTitle else null,
                     modifier = Modifier.size(144.dp, 82.dp)
                 )
                 Spacer(modifier = Modifier.width(22.dp))
@@ -727,6 +729,7 @@ private fun HomeChannelCard(
             ChannelThumbBox(
                 logoUrl = if (showLogos) channel.logoUrl else null,
                 channelName = if (showLogos) channel.name else null,
+                channelGroup = if (showLogos) channel.groupTitle else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(98.dp)
@@ -756,6 +759,7 @@ fun ChannelThumbBox(
     logoUrl: String?,
     modifier: Modifier = Modifier,
     channelName: String? = null,
+    channelGroup: String? = null,
     containerColor: Color = ThumbBgColor
 ) {
     val context = LocalContext.current
@@ -776,10 +780,14 @@ fun ChannelThumbBox(
 
     val activeUrl = candidates.getOrNull(candidateIdx)
 
-    LaunchedEffect(normalizedDirect, channelName, activeUrl, searchedGoogle) {
+    LaunchedEffect(normalizedDirect, channelName, channelGroup, activeUrl, searchedGoogle) {
         if (activeUrl == null && !searchedGoogle && !channelName.isNullOrBlank()) {
             searchedGoogle = true
-            val resolved = ChannelLogoResolver.resolveLogoCandidates(context, channelName)
+            val resolved = ChannelLogoResolver.resolveLogoCandidates(
+                context = context,
+                channelName = channelName,
+                channelGroup = channelGroup
+            )
             if (resolved.isNotEmpty()) {
                 candidates = resolved
                 candidateIdx = 0
