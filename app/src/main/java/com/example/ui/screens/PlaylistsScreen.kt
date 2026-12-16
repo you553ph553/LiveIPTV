@@ -64,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -87,6 +88,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelEntity
+import com.example.data.ChannelLogoResolver
 import com.example.data.PlaylistEntity
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
@@ -525,6 +527,7 @@ private fun HeroBannerCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ChannelThumbBox(
                         logoUrl = if (showLogos) channel?.logoUrl else null,
+                        channelName = if (showLogos) channel?.name else null,
                         modifier = Modifier.size(78.dp, 48.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
@@ -617,6 +620,7 @@ private fun HeroBannerCard(
             ) {
                 ChannelThumbBox(
                     logoUrl = if (showLogos) channel?.logoUrl else null,
+                    channelName = if (showLogos) channel?.name else null,
                     modifier = Modifier.size(144.dp, 82.dp)
                 )
                 Spacer(modifier = Modifier.width(22.dp))
@@ -722,6 +726,7 @@ private fun HomeChannelCard(
         Column(modifier = Modifier.padding(10.dp)) {
             ChannelThumbBox(
                 logoUrl = if (showLogos) channel.logoUrl else null,
+                channelName = if (showLogos) channel.name else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(98.dp)
@@ -750,10 +755,37 @@ private fun HomeChannelCard(
 fun ChannelThumbBox(
     logoUrl: String?,
     modifier: Modifier = Modifier,
+    channelName: String? = null,
     containerColor: Color = ThumbBgColor
 ) {
     val context = LocalContext.current
-    var hasLoaded by remember(logoUrl) { mutableStateOf(false) }
+    val normalizedDirect = remember(logoUrl) { ChannelLogoResolver.normalizeLogoUrl(logoUrl) }
+
+    var candidates by remember(normalizedDirect, channelName) {
+        val initial = buildList {
+            if (normalizedDirect != null) add(normalizedDirect)
+            if (normalizedDirect == null && !channelName.isNullOrBlank()) {
+                ChannelLogoResolver.getCachedLogo(context, channelName)?.let { add(it) }
+            }
+        }
+        mutableStateOf(initial)
+    }
+    var candidateIdx by remember(normalizedDirect, channelName) { mutableIntStateOf(0) }
+    var searchedGoogle by remember(normalizedDirect, channelName) { mutableStateOf(false) }
+    var hasLoaded by remember(normalizedDirect, channelName) { mutableStateOf(false) }
+
+    val activeUrl = candidates.getOrNull(candidateIdx)
+
+    LaunchedEffect(normalizedDirect, channelName, activeUrl, searchedGoogle) {
+        if (activeUrl == null && !searchedGoogle && !channelName.isNullOrBlank()) {
+            searchedGoogle = true
+            val resolved = ChannelLogoResolver.resolveLogoCandidates(context, channelName)
+            if (resolved.isNotEmpty()) {
+                candidates = resolved
+                candidateIdx = 0
+            }
+        }
+    }
 
     Surface(
         shape = ThumbBoxShape,
@@ -768,11 +800,11 @@ fun ChannelThumbBox(
                     tint = ThumbIconTint
                 )
             }
-            if (!logoUrl.isNullOrBlank()) {
-                val request = remember(logoUrl) {
+            if (!activeUrl.isNullOrBlank()) {
+                val request = remember(activeUrl) {
                     ImageRequest.Builder(context)
-                        .data(logoUrl)
-                        .size(160, 96)
+                        .data(activeUrl)
+                        .size(192, 112)
                         .crossfade(false)
                         .build()
                 }
@@ -780,8 +812,22 @@ fun ChannelThumbBox(
                     model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    onSuccess = { hasLoaded = true },
-                    onError = { hasLoaded = false },
+                    onSuccess = {
+                        hasLoaded = true
+                        if (!channelName.isNullOrBlank() && activeUrl != normalizedDirect) {
+                            ChannelLogoResolver.rememberWorkingLogo(context, channelName, activeUrl)
+                        }
+                    },
+                    onError = {
+                        hasLoaded = false
+                        ChannelLogoResolver.markFailed(context, channelName, activeUrl)
+                        if (candidateIdx + 1 < candidates.size) {
+                            candidateIdx += 1
+                        } else {
+                            candidates = emptyList()
+                            candidateIdx = 0
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(8.dp)

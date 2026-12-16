@@ -19,6 +19,9 @@ interface IptvDao {
     @Query("SELECT * FROM playlists WHERE id = :playlistId")
     suspend fun getPlaylistById(playlistId: Long): PlaylistEntity?
 
+    @Query("SELECT * FROM playlists WHERE source = :source LIMIT 1")
+    suspend fun getPlaylistBySource(source: String): PlaylistEntity?
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY position ASC")
     fun observeChannels(playlistId: Long): Flow<List<ChannelEntity>>
 
@@ -93,6 +96,9 @@ interface IptvDao {
 
     @Query("UPDATE playlists SET name = :newName WHERE id = :playlistId")
     suspend fun renamePlaylist(playlistId: Long, newName: String)
+
+    @Query("UPDATE playlists SET source = :newSource WHERE id = :playlistId")
+    suspend fun updatePlaylistSource(playlistId: Long, newSource: String)
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylistById(playlistId: Long)

@@ -11,10 +11,27 @@ import com.example.data.NetworkClient
 
 class LiveIptvApplication : Application(), ImageLoaderFactory {
 
-    /** Compact bounded image cache + shared OkHttp client for low-RAM devices. */
+    /** Compact bounded image cache + shared OkHttp pool with browser headers for logo CDNs. */
     override fun newImageLoader(): ImageLoader {
+        val imageHttpClient = NetworkClient.okHttp.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val builder = req.newBuilder()
+                if (req.header("User-Agent") == null) {
+                    builder.header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                if (req.header("Accept") == null) {
+                    builder.header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8")
+                }
+                chain.proceed(builder.build())
+            }
+            .build()
+
         return ImageLoader.Builder(this)
-            .okHttpClient { NetworkClient.okHttp }
+            .okHttpClient { imageHttpClient }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizeBytes(6 * 1024 * 1024)

@@ -46,7 +46,10 @@ object M3uParser {
 
                     val extractedGroup = extractAttribute(metaPart, "group-title")
                     if (extractedGroup != null) pendingGroup = extractedGroup
-                    pendingLogo = extractAttribute(metaPart, "tvg-logo")
+                    pendingLogo = ChannelLogoResolver.normalizeLogoUrl(
+                        extractAttribute(metaPart, "tvg-logo")
+                            ?: extractAttribute(metaPart, "logo")
+                    )
                     val tvgName = extractAttribute(metaPart, "tvg-name")
                     pendingName = rawTitle.takeIf { it.isNotBlank() } ?: tvgName
                 }
@@ -95,15 +98,18 @@ object M3uParser {
         while (searchFrom < metaPart.length) {
             val idx = metaPart.indexOf(key, startIndex = searchFrom, ignoreCase = true)
             if (idx < 0) return null
-            val beforeOk = idx == 0 || metaPart[idx - 1].isWhitespace() || metaPart[idx - 1] == '"'
+            val beforeOk = idx == 0 || metaPart[idx - 1].isWhitespace() || metaPart[idx - 1] == '"' || metaPart[idx - 1] == '\''
             val eqIdx = idx + keyLen
-            if (beforeOk && eqIdx + 1 < metaPart.length && metaPart[eqIdx] == '=' && metaPart[eqIdx + 1] == '"') {
-                val valStart = eqIdx + 2
-                val valEnd = metaPart.indexOf('"', startIndex = valStart)
-                if (valEnd >= valStart) {
-                    return metaPart.substring(valStart, valEnd).trim().takeIf { it.isNotEmpty() }
+            if (beforeOk && eqIdx + 1 < metaPart.length && metaPart[eqIdx] == '=') {
+                val quoteChar = metaPart[eqIdx + 1]
+                if (quoteChar == '"' || quoteChar == '\'') {
+                    val valStart = eqIdx + 2
+                    val valEnd = metaPart.indexOf(quoteChar, startIndex = valStart)
+                    if (valEnd >= valStart) {
+                        return metaPart.substring(valStart, valEnd).trim().takeIf { it.isNotEmpty() }
+                    }
+                    return null
                 }
-                return null
             }
             searchFrom = idx + keyLen
         }

@@ -45,4 +45,23 @@ class M3uParserTest {
             M3uParser.inferPlaylistNameFromUrl("https://iptv.example.org/lists/french_channels.m3u8?token=abc")
         )
     }
+
+    @Test
+    fun parse_singleQuotedLogoAndDefaultArabicPlaylist() {
+        val singleQuoted = """
+            #EXTM3U
+            #EXTINF:-1 tvg-logo='//cdn.example.com/2m.webp' group-title='Maroc',2M
+            https://stream.example.com/2m.m3u8
+        """.trimIndent()
+        val parsedSingle = M3uParser.parse(singleQuoted)
+        assertEquals(1, parsedSingle.size)
+        assertEquals("https://cdn.example.com/2m.webp", parsedSingle[0].logoUrl)
+
+        val defaultChannels = M3uParser.parse(com.example.data.IptvRepository.DEFAULT_PLAYLIST_M3U)
+        assertEquals(16, defaultChannels.size)
+        assertEquals("2M", defaultChannels.first().name)
+        assertEquals("Maroc", defaultChannels.first().groupTitle)
+        assertEquals("Makkah TV", defaultChannels.last().name)
+        assertEquals("Religion", defaultChannels.last().groupTitle)
+    }
 }

@@ -64,7 +64,7 @@ class SettingsStore(private val context: Context) {
         val MULTI_VIEW_COUNT = intPreferencesKey("multi_view_count")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
-        val DEFAULT_PLAYLIST_SEEDED_V31 = booleanPreferencesKey("default_playlist_seeded_v31")
+        val DEFAULT_PLAYLIST_SEEDED_V33 = booleanPreferencesKey("default_playlist_seeded_v33")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -97,11 +97,11 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun isDefaultPlaylistSeeded(): Boolean {
-        return context.settingsDataStore.data.first()[Keys.DEFAULT_PLAYLIST_SEEDED_V31] == true
+        return context.settingsDataStore.data.first()[Keys.DEFAULT_PLAYLIST_SEEDED_V33] == true
     }
 
     suspend fun markDefaultPlaylistSeeded() {
-        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLIST_SEEDED_V31] = true }
+        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLIST_SEEDED_V33] = true }
     }
 
     suspend fun setAspectMode(mode: AspectMode) {

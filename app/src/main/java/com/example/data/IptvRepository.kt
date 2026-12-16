@@ -16,14 +16,59 @@ class IptvRepository(
     private val dao: IptvDao
 ) {
     companion object {
-        private const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/2m"
-        private const val DEFAULT_PLAYLIST_NAME = "Maroc"
-        private const val DEFAULT_CHANNEL_URL =
-            "https://d2qh3gh0k5vp3v.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-n6pess5lwbghr/2M_ES.m3u8"
-        private val DEFAULT_PLAYLIST_M3U = """
+        private const val LEGACY_DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/2m"
+        const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/chaines_arabes"
+        const val DEFAULT_PLAYLIST_NAME = "Chaînes Arabes"
+        val DEFAULT_PLAYLIST_M3U = """
             #EXTM3U
-            #EXTINF:-1 tvg-logo="http://venolie.com/navo/images/2m.webp" group-title="Maroc",2M
-            $DEFAULT_CHANNEL_URL
+
+            #EXTINF:-1 tvg-id="2M.ma" tvg-name="2M" group-title="Maroc",2M
+            https://d2qh3gh0k5vp3v.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-n6pess5lwbghr/2M_ES.m3u8
+
+            #EXTINF:-1 tvg-id="Medi1TV.ma" tvg-name="Medi 1 TV Arabic" group-title="Maroc",Medi 1 TV Arabic
+            https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-maghreb_jnbspmg/corp/83_medi1tv-maghreb_jnbspmg_1080p/chunks_dvr.m3u8
+
+            #EXTINF:-1 tvg-id="MBC1.sa" tvg-name="MBC 1" group-title="MBC",MBC 1
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-1/15cf99af5de54063fdabfefe66adc075/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBC3.sa" tvg-name="MBC 3" group-title="MBC",MBC 3
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-3-usa/5d58265a862a476dc7f97694addb5ded/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBC4.sa" tvg-name="MBC 4" group-title="MBC",MBC 4
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-4/24f134f1cd63db9346439e96b86ca6ed/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBC5.sa" tvg-name="MBC 5" group-title="MBC",MBC 5
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-5/ee6b000cee0629411b666ab26cb13e9b/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBCIraq.sa" tvg-name="MBC Iraq" group-title="MBC",MBC Iraq
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-iraq/e38c44b1b43474e1c39cb5b90203691e/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBCDrama.sa" tvg-name="MBC Drama" group-title="MBC",MBC Drama
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-drama/2c28a458e2f3253e678b07ac7d13fe71/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBCDramaPlus.sa" tvg-name="MBC Drama+" group-title="MBC",MBC Drama+
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-plus-drama/e37251ec2aac8f6c98f75cd0fa37cd28/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBCMasr.eg" tvg-name="MBC Masr" group-title="MBC",MBC Masr
+            https://shd-gcp-live.lg.mncdn.com/live/bitmovin-mbc-masr/956eac069c78a35d47245db6cdbb1575/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBCMasr2.eg" tvg-name="MBC Masr 2" group-title="MBC",MBC Masr 2
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-masr-2/754931856515075b0aabf0e583495c68/index.m3u8
+
+            #EXTINF:-1 tvg-id="MBCMasrDrama.eg" tvg-name="MBC Masr Drama" group-title="MBC",MBC Masr Drama
+            https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-drama-usa/ea2f5db904aff224b7066e59c7f585a2/index.m3u8
+
+            #EXTINF:-1 tvg-id="AlJazeera.qa" tvg-name="Al Jazeera Arabic" group-title="Info",Al Jazeera Arabic
+            https://live-hls-web-aja.getaj.net/AJA/04.m3u8
+
+            #EXTINF:-1 tvg-id="AlJazeeraMubasher.qa" tvg-name="Al Jazeera Mubashir" group-title="Info",Al Jazeera Mubashir
+            https://live-hls-web-ajm.getaj.net/AJM/04.m3u8
+
+            #EXTINF:-1 tvg-id="Iqraa.sa" tvg-name="Iqraa" group-title="Religion",Iqraa
+            https://playlist.fasttvcdn.com/pl/dlkqw1ftuvuuzkcb4pxdcg/Iqraafasttv3/playlist/1.m3u8
+
+            #EXTINF:-1 tvg-id="Makkah.sa" tvg-name="Makkah TV" group-title="Religion",Makkah TV
+            https://media2.streambrothers.com:1936/8122/8122/playlist.m3u8
         """.trimIndent()
     }
 
@@ -80,20 +125,40 @@ class IptvRepository(
 
     suspend fun ensureDefaultPlaylistSeeded(settingsStore: SettingsStore) = withContext(Dispatchers.IO) {
         if (settingsStore.isDefaultPlaylistSeeded()) return@withContext
-        if (dao.countChannelsByUrl(DEFAULT_CHANNEL_URL) == 0) {
-            val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
-            if (parsed.isNotEmpty()) {
-                val playlistId = dao.insertPlaylist(
-                    PlaylistEntity(
-                        name = DEFAULT_PLAYLIST_NAME,
-                        source = DEFAULT_PLAYLIST_SOURCE,
-                        isLocalFile = false,
-                        rawContentCache = DEFAULT_PLAYLIST_M3U,
-                        channelCount = parsed.size,
-                        updatedAt = System.currentTimeMillis()
+        val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
+        if (parsed.isNotEmpty()) {
+            val existingNew = dao.getPlaylistBySource(DEFAULT_PLAYLIST_SOURCE)
+            val existingLegacy = dao.getPlaylistBySource(LEGACY_DEFAULT_PLAYLIST_SOURCE)
+            when {
+                existingNew != null -> {
+                    dao.replaceChannelsForPlaylist(
+                        playlistId = existingNew.id,
+                        channels = parsed.toEntities(existingNew.id),
+                        rawCache = DEFAULT_PLAYLIST_M3U
                     )
-                )
-                dao.insertChannelsChunked(parsed.toEntities(playlistId))
+                }
+                existingLegacy != null -> {
+                    dao.renamePlaylist(existingLegacy.id, DEFAULT_PLAYLIST_NAME)
+                    dao.updatePlaylistSource(existingLegacy.id, DEFAULT_PLAYLIST_SOURCE)
+                    dao.replaceChannelsForPlaylist(
+                        playlistId = existingLegacy.id,
+                        channels = parsed.toEntities(existingLegacy.id),
+                        rawCache = DEFAULT_PLAYLIST_M3U
+                    )
+                }
+                else -> {
+                    val playlistId = dao.insertPlaylist(
+                        PlaylistEntity(
+                            name = DEFAULT_PLAYLIST_NAME,
+                            source = DEFAULT_PLAYLIST_SOURCE,
+                            isLocalFile = false,
+                            rawContentCache = DEFAULT_PLAYLIST_M3U,
+                            channelCount = parsed.size,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                    dao.insertChannelsChunked(parsed.toEntities(playlistId))
+                }
             }
         }
         settingsStore.markDefaultPlaylistSeeded()
@@ -189,7 +254,8 @@ class IptvRepository(
                 ?: throw IllegalStateException("Liste introuvable.")
 
             val parsed = when {
-                playlist.source == DEFAULT_PLAYLIST_SOURCE -> M3uParser.parse(DEFAULT_PLAYLIST_M3U)
+                playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE ->
+                    M3uParser.parse(DEFAULT_PLAYLIST_M3U)
                 playlist.isLocalFile -> {
                     runCatching {
                         context.contentResolver.openInputStream(Uri.parse(playlist.source))
