@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -166,10 +167,13 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun downloadAndInstallUpdate() {
+    fun downloadAndInstallUpdate(hostContext: Context? = null) {
+        val launcherCtx = hostContext ?: getApplication()
         val available = _updateState.value as? UpdateUiState.Available
             ?: (_updateState.value as? UpdateUiState.ReadyToInstall)?.let {
-                launchApkInstall(it.release, it.apkFile)
+                viewModelScope.launch {
+                    launchApkInstall(launcherCtx, it.release, it.apkFile)
+                }
                 return
             }
             ?: return
@@ -181,7 +185,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 _updateState.value = UpdateUiState.Downloading(release, progress, dlMb, totalMb)
             }
             result.onSuccess { file ->
-                launchApkInstall(release, file)
+                launchApkInstall(launcherCtx, release, file)
             }.onFailure { err ->
                 _updateState.value = UpdateUiState.Error(
                     err.message ?: "Échec du téléchargement de la mise à jour"
@@ -190,20 +194,37 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun retryInstallDownloadedApk() {
+    fun retryInstallDownloadedApk(hostContext: Context? = null) {
+        val launcherCtx = hostContext ?: getApplication()
         when (val st = _updateState.value) {
-            is UpdateUiState.NeedsInstallPermission -> launchApkInstall(st.release, st.apkFile)
-            is UpdateUiState.ReadyToInstall -> launchApkInstall(st.release, st.apkFile)
+            is UpdateUiState.NeedsInstallPermission -> viewModelScope.launch {
+                launchApkInstall(launcherCtx, st.release, st.apkFile)
+            }
+            is UpdateUiState.ReadyToInstall -> viewModelScope.launch {
+                launchApkInstall(launcherCtx, st.release, st.apkFile)
+            }
             else -> Unit
         }
     }
 
-    fun openInstallPermissionSettings() {
-        GitHubUpdateManager.openInstallPermissionSettings(getApplication())
+    fun openInstallPermissionSettings(hostContext: Context? = null) {
+        GitHubUpdateManager.openInstallPermissionSettings(hostContext ?: getApplication())
     }
 
-    private fun launchApkInstall(release: com.example.data.GitHubReleaseInfo, apkFile: java.io.File) {
-        when (GitHubUpdateManager.launchApkInstaller(getApplication(), apkFile)) {
+    private suspend fun launchApkInstall(
+        hostContext: Context,
+        release: com.example.data.GitHubReleaseInfo,
+        apkFile: java.io.File
+    ) {
+        val result = GitHubUpdateManager.launchApkInstaller(
+            context = hostContext,
+            apkFile = apkFile
+        ) { postError ->
+            if (!postError.isNullOrBlank()) {
+                _updateState.value = UpdateUiState.Error(postError)
+            }
+        }
+        when (result.status) {
             InstallLaunchStatus.LAUNCHED -> {
                 _updateState.value = UpdateUiState.ReadyToInstall(release, apkFile)
             }
@@ -211,7 +232,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 _updateState.value = UpdateUiState.NeedsInstallPermission(release, apkFile)
             }
             InstallLaunchStatus.FAILED -> {
-                _updateState.value = UpdateUiState.Error("Impossible d'ouvrir l'installateur Android.")
+                _updateState.value = UpdateUiState.Error(
+                    result.errorMessage ?: "Impossible d'ouvrir l'installateur Android."
+                )
             }
         }
     }

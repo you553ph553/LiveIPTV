@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -120,9 +121,9 @@ fun SettingsScreen(
     onUserAgentChange: (String) -> Unit,
     onGithubRepoChange: (String) -> Unit,
     onCheckUpdates: () -> Unit,
-    onDownloadAndInstallUpdate: () -> Unit,
-    onOpenInstallPermission: () -> Unit,
-    onRetryInstallUpdate: () -> Unit,
+    onDownloadAndInstallUpdate: (Context) -> Unit,
+    onOpenInstallPermission: (Context) -> Unit,
+    onRetryInstallUpdate: (Context) -> Unit,
     onDismissUpdateDialog: () -> Unit
 ) {
     val context = LocalContext.current
@@ -140,7 +141,7 @@ fun SettingsScreen(
                 latestUpdateState is UpdateUiState.NeedsInstallPermission &&
                 GitHubUpdateManager.canInstallPackages(context)
             ) {
-                onRetryInstallUpdate()
+                onRetryInstallUpdate(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -475,7 +476,7 @@ fun SettingsScreen(
                 when (updateState) {
                     is UpdateUiState.Available -> {
                         Button(
-                            onClick = onDownloadAndInstallUpdate,
+                            onClick = { onDownloadAndInstallUpdate(context) },
                             modifier = Modifier.testTag("install_update_button")
                         ) {
                             Text(stringResource(R.string.update_install_action))
@@ -483,7 +484,7 @@ fun SettingsScreen(
                     }
                     is UpdateUiState.ReadyToInstall -> {
                         Button(
-                            onClick = onRetryInstallUpdate,
+                            onClick = { onRetryInstallUpdate(context) },
                             modifier = Modifier.testTag("launch_apk_install_button")
                         ) {
                             Text("Installer l'APK")
@@ -491,10 +492,10 @@ fun SettingsScreen(
                     }
                     is UpdateUiState.NeedsInstallPermission -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = onOpenInstallPermission) {
+                            TextButton(onClick = { onOpenInstallPermission(context) }) {
                                 Text("Autoriser")
                             }
-                            Button(onClick = onRetryInstallUpdate) {
+                            Button(onClick = { onRetryInstallUpdate(context) }) {
                                 Text("Installer")
                             }
                         }

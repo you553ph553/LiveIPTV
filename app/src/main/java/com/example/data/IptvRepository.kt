@@ -341,6 +341,7 @@ class IptvRepository(
                 groupTitle = ch.groupTitle,
                 streamUrl = ch.streamUrl,
                 logoUrl = ch.logoUrl,
+                tvgId = ch.tvgId,
                 userAgent = ch.userAgent,
                 referrer = ch.referrer
             )

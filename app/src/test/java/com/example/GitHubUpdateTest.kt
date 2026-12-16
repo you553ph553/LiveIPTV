@@ -11,18 +11,19 @@ class GitHubUpdateTest {
 
     @Test
     fun normalizeRepoSlug_extractsOwnerAndRepo() {
-        assertEquals("you553ph553/liveIPTV", GitHubUpdateManager.normalizeRepoSlug("you553ph553/liveIPTV"))
+        assertEquals("you553ph553/LiveIPTV", GitHubUpdateManager.normalizeRepoSlug("you553ph553/liveIPTV"))
+        assertEquals("you553ph553/LiveIPTV", GitHubUpdateManager.normalizeRepoSlug("you553ph553/LiveIPTV"))
         assertEquals(
-            "you553ph553/liveIPTV",
-            GitHubUpdateManager.normalizeRepoSlug("https://github.com/you553ph553/liveIPTV")
+            "you553ph553/LiveIPTV",
+            GitHubUpdateManager.normalizeRepoSlug("https://github.com/you553ph553/LiveIPTV/releases/tag/v3.3")
         )
         assertEquals(
-            "you553ph553/liveIPTV",
-            GitHubUpdateManager.normalizeRepoSlug("http://github.com/you553ph553/liveIPTV/releases/download/v3.3/LiveIPTV-v3.3.apk")
+            "you553ph553/LiveIPTV",
+            GitHubUpdateManager.normalizeRepoSlug("https://github.com/you553ph553/LiveIPTV/releases/download/v3.3/LiveIPTV-v3.3.apk")
         )
         assertEquals(
-            "you553ph553/liveIPTV",
-            GitHubUpdateManager.normalizeRepoSlug("https://github.com/you553ph553/liveIPTV.git/")
+            "you553ph553/LiveIPTV",
+            GitHubUpdateManager.normalizeRepoSlug("https://github.com/you553ph553/LiveIPTV.git/")
         )
         assertEquals("", GitHubUpdateManager.normalizeRepoSlug("invalid"))
     }
@@ -45,14 +46,14 @@ class GitHubUpdateTest {
                 "tag_name": "v3.5",
                 "name": "Draft",
                 "draft": true,
-                "assets": [{"name": "LiveIPTV-v3.5.apk", "browser_download_url": "https://github.com/you553ph553/liveIPTV/releases/download/v3.5/LiveIPTV-v3.5.apk", "size": 123456}]
+                "assets": [{"name": "LiveIPTV-v3.5.apk", "browser_download_url": "https://github.com/you553ph553/LiveIPTV/releases/download/v3.5/LiveIPTV-v3.5.apk", "size": 123456}]
               },
               {
                 "tag_name": "v3.4",
                 "name": "Live IPTV v3.4",
                 "draft": false,
                 "body": "Notes",
-                "assets": [{"name": "LiveIPTV-v3.4.apk", "browser_download_url": "http://github.com/you553ph553/liveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk", "size": 999999}]
+                "assets": [{"name": "LiveIPTV-v3.4.apk", "browser_download_url": "http://github.com/you553ph553/LiveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk", "size": 999999}]
               }
             ]
         """.trimIndent()
@@ -60,28 +61,61 @@ class GitHubUpdateTest {
         val list = GitHubUpdateManager.parseReleasesApiJson(sampleJson)
         assertEquals(1, list.size)
         assertEquals("v3.4", list[0].tagName)
-        assertEquals("https://github.com/you553ph553/liveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk", list[0].apkUrl)
+        assertEquals("https://github.com/you553ph553/LiveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk", list[0].apkUrl)
     }
 
     @Test
     fun parseExpandedAssetsHtml_andReleasesPageHtml_extractApkDownloadUrl() {
         val expandedHtml = """
             <ul>
-              <li><a href="/you553ph553/liveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk">LiveIPTV-v3.4.apk</a></li>
+              <li><a href="/you553ph553/LiveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk">LiveIPTV-v3.4.apk</a></li>
             </ul>
         """.trimIndent()
-        val info = GitHubUpdateManager.parseExpandedAssetsHtml(expandedHtml, "you553ph553/liveIPTV", "v3.4")
+        val info = GitHubUpdateManager.parseExpandedAssetsHtml(expandedHtml, "you553ph553/LiveIPTV", "v3.4")
         assertNotNull(info)
         assertEquals("v3.4", info!!.tagName)
-        assertEquals("https://github.com/you553ph553/liveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk", info.apkUrl)
+        assertEquals("https://github.com/you553ph553/LiveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk", info.apkUrl)
 
         val releasesHtml = """
-            <a href="/you553ph553/liveIPTV/releases/download/v3.2/LiveIPTV-v3.2.apk">v3.2</a>
-            <a href="/you553ph553/liveIPTV/releases/download/v3.5/LiveIPTV-v3.5.apk">v3.5</a>
+            <a href="/you553ph553/LiveIPTV/releases/download/v3.2/LiveIPTV-v3.2.apk">v3.2</a>
+            <a href="/you553ph553/LiveIPTV/releases/download/v3.5/LiveIPTV-v3.5.apk">v3.5</a>
         """.trimIndent()
-        val newest = GitHubUpdateManager.parseReleasesPageHtml(releasesHtml, "you553ph553/liveIPTV")
+        val newest = GitHubUpdateManager.parseReleasesPageHtml(releasesHtml, "you553ph553/LiveIPTV")
         assertNotNull(newest)
         assertEquals("v3.5", newest!!.tagName)
-        assertEquals("https://github.com/you553ph553/liveIPTV/releases/download/v3.5/LiveIPTV-v3.5.apk", newest.apkUrl)
+        assertEquals("https://github.com/you553ph553/LiveIPTV/releases/download/v3.5/LiveIPTV-v3.5.apk", newest.apkUrl)
+    }
+
+    @Test
+    fun extractTagsFromReleasesHtml_findsLazyLoadedFragmentsAndTagLinks() {
+        val html = """
+            <a href="/you553ph553/LiveIPTV/releases/latest">Latest</a>
+            <include-fragment src="/you553ph553/LiveIPTV/releases/expanded_assets/v3.6"></include-fragment>
+            <a href="https://github.com/you553ph553/LiveIPTV/releases/tag/v3.5">v3.5</a>
+        """.trimIndent()
+        val tags = GitHubUpdateManager.extractTagsFromReleasesHtml(html, "you553ph553/LiveIPTV")
+        assertEquals(listOf("v3.6", "v3.5"), tags)
+    }
+
+    @Test
+    fun isValidApkZipFile_verifiesMagicBytesAndSize() {
+        val tempDir = java.nio.file.Files.createTempDirectory("apktest").toFile()
+        try {
+            val validApk = java.io.File(tempDir, "valid.apk")
+            java.io.FileOutputStream(validApk).use { out ->
+                out.write(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                out.write(ByteArray(120_000))
+            }
+            assertTrue(GitHubUpdateManager.isValidApkZipFile(validApk))
+
+            val htmlFile = java.io.File(tempDir, "error.apk")
+            java.io.FileOutputStream(htmlFile).use { out ->
+                out.write("<html><body>404</body></html>".toByteArray())
+                out.write(ByteArray(120_000))
+            }
+            assertFalse(GitHubUpdateManager.isValidApkZipFile(htmlFile))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

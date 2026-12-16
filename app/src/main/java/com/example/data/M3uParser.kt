@@ -8,6 +8,7 @@ data class ParsedChannel(
     val groupTitle: String,
     val streamUrl: String,
     val logoUrl: String? = null,
+    val tvgId: String? = null,
     val userAgent: String? = null,
     val referrer: String? = null
 )
@@ -28,6 +29,7 @@ object M3uParser {
         var pendingName: String? = null
         var pendingGroup: String? = null
         var pendingLogo: String? = null
+        var pendingTvgId: String? = null
         var pendingUserAgent: String? = null
         var pendingReferrer: String? = null
 
@@ -50,6 +52,7 @@ object M3uParser {
                         extractAttribute(metaPart, "tvg-logo")
                             ?: extractAttribute(metaPart, "logo")
                     )
+                    pendingTvgId = extractAttribute(metaPart, "tvg-id")
                     val tvgName = extractAttribute(metaPart, "tvg-name")
                     pendingName = rawTitle.takeIf { it.isNotBlank() } ?: tvgName
                 }
@@ -77,6 +80,7 @@ object M3uParser {
                             groupTitle = pendingGroup ?: "Sans groupe",
                             streamUrl = line,
                             logoUrl = pendingLogo,
+                            tvgId = pendingTvgId,
                             userAgent = pendingUserAgent,
                             referrer = pendingReferrer
                         )
@@ -84,6 +88,7 @@ object M3uParser {
                     pendingName = null
                     pendingGroup = null
                     pendingLogo = null
+                    pendingTvgId = null
                     pendingUserAgent = null
                     pendingReferrer = null
                 }

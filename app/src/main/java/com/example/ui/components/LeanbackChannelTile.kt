@@ -169,6 +169,7 @@ fun LeanbackChannelCard(
                     logoUrl = if (showLogos) channel.logoUrl else null,
                     channelName = if (showLogos) channel.name else null,
                     channelGroup = if (showLogos) channel.groupTitle else null,
+                    tvgId = if (showLogos) channel.tvgId else null,
                     containerColor = Color.Transparent,
                     modifier = Modifier.fillMaxSize()
                 )

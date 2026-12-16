@@ -19,19 +19,25 @@ class ChannelLogoResolverTest {
             "https://t0.gstatic.com/images?q=tbn:ANd9GcTest",
             ChannelLogoResolver.normalizeLogoUrl("http://t0.gstatic.com/images?q=tbn:ANd9GcTest")
         )
+        assertEquals(
+            "https://upload.wikimedia.org/wikipedia/commons/2m.svg",
+            ChannelLogoResolver.normalizeLogoUrl("http://upload.wikimedia.org/wikipedia/commons/2m.svg")
+        )
         assertNull(ChannelLogoResolver.normalizeLogoUrl(""))
         assertNull(ChannelLogoResolver.normalizeLogoUrl("null"))
         assertNull(ChannelLogoResolver.normalizeLogoUrl("ftp://example.com/logo.png"))
     }
 
     @Test
-    fun normalizeChannelKey_stripsTagsAndQualities() {
+    fun normalizeChannelKey_andCompactSlug_distinguishPlusChannels() {
         assertEquals("mbc 1", ChannelLogoResolver.normalizeChannelKey("MBC 1 [HD]"))
         assertEquals("al jazeera arabic", ChannelLogoResolver.normalizeChannelKey("Al Jazeera Arabic (FHD)"))
+        assertEquals("mbcdramaplus", ChannelLogoResolver.compactSlug("MBC Drama+"))
+        assertEquals("mbcdrama", ChannelLogoResolver.compactSlug("MBC Drama"))
     }
 
     @Test
-    fun parseGoogleImagesHtml_extractsStaticTbnAndModernLogos() {
+    fun parseGoogleImagesHtml_extractsStaticTbnDirectAndSvgLogos() {
         val sampleHtml = """
             <html>
             <img src="http://t1.gstatic.com/images?q=tbn:ANd9GcStatic123&amp;s" />
@@ -50,7 +56,7 @@ class ChannelLogoResolverTest {
         assertTrue(urls.contains("https://t1.gstatic.com/images?q=tbn:ANd9GcStatic123&s"))
         assertTrue(urls.contains("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTest123&usqp=CAU"))
         assertTrue(urls.contains("https://cdn.tv.example/logos/2m_maroc.png?w=400&h=400"))
-        assertFalse(urls.any { it.contains(".svg") })
+        assertTrue(urls.contains("https://upload.wikimedia.org/wikipedia/commons/2M_logo.svg"))
         assertFalse(urls.any { it.contains("googlelogo") })
     }
 
@@ -75,25 +81,47 @@ class ChannelLogoResolverTest {
     }
 
     @Test
-    fun parseWikimediaCommonsJson_andIptvOrgJson_extractRasterLogos() {
+    fun parseWikipediaAndWikimediaAndIptvOrgJson_prioritizesRasterAndKeepsSvg() {
+        val wikiJson = """
+            {"query":{"pages":{"10":{"thumbnail":{"source":"https://upload.wikimedia.org/wikipedia/en/thumb/2/2m.png/320px-2m.png"}}}}}
+        """.trimIndent()
+        assertEquals(
+            listOf("https://upload.wikimedia.org/wikipedia/en/thumb/2/2m.png/320px-2m.png"),
+            ChannelLogoResolver.parseWikipediaPageImagesJson(wikiJson)
+        )
+
         val commonsJson = """
             {"query":{"pages":{"1":{"imageinfo":[{"thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/2M.svg/320px-2M.svg.png","url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/2M.svg"}]}}}}
         """.trimIndent()
         val commonsUrls = ChannelLogoResolver.parseWikimediaCommonsJson(commonsJson)
         assertEquals(
-            listOf("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/2M.svg/320px-2M.svg.png"),
+            listOf(
+                "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/2M.svg/320px-2M.svg.png",
+                "https://upload.wikimedia.org/wikipedia/commons/a/ab/2M.svg"
+            ),
             commonsUrls
         )
 
         val iptvOrgJson = """
             [
-              {"channel":"2M.ma","format":"SVG","url":"https://example.com/2m.svg"},
-              {"channel":"2M.ma","format":"PNG","url":"https://i.imgur.com/2m.png"},
-              {"channel":"MBC1.sa","format":"PNG","url":"https://i.imgur.com/mbc1.png"}
+              {"channel":"2M.ma","in_use":true,"format":"SVG","url":"https://example.com/2m.svg"},
+              {"channel":"2M.ma","in_use":true,"format":"PNG","url":"https://i.imgur.com/2m.png"},
+              {"channel":"Medi1TV.ma","in_use":true,"format":"SVG","url":"https://upload.wikimedia.org/medi1.svg"},
+              {"channel":"MBCDramaPlus.sa","in_use":true,"format":"PNG","url":"https://i.imgur.com/mbcdramaplus.png"}
             ]
         """.trimIndent()
-        val index = ChannelLogoResolver.parseIptvOrgLogosJson(iptvOrgJson)
-        assertEquals("https://i.imgur.com/2m.png", index["2m"])
-        assertEquals("https://i.imgur.com/mbc1.png", index["mbc1"])
+        val index = ChannelLogoResolver.parseIptvOrgLogosIndex(iptvOrgJson)
+        assertEquals(
+            listOf("https://i.imgur.com/2m.png", "https://example.com/2m.svg"),
+            index.byExactId["2m.ma"]
+        )
+        assertEquals(listOf("https://upload.wikimedia.org/medi1.svg"), index.byExactId["medi1tv.ma"])
+        assertEquals(listOf("https://i.imgur.com/mbcdramaplus.png"), index.bySlug["mbcdramaplus"])
+
+        val channelsJson = """
+            [{"id":"AlJazeeraMubasher.qa","name":"Al Jazeera Mubasher","alt_names":["Al Jazeera Mubashir"]}]
+        """.trimIndent()
+        val channelMap = ChannelLogoResolver.parseIptvOrgChannelsJson(channelsJson)
+        assertEquals("AlJazeeraMubasher.qa", channelMap["aljazeeramubashir"])
     }
 }

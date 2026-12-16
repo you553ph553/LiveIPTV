@@ -5,13 +5,14 @@ import android.content.ComponentCallbacks2
 import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.NetworkClient
 
 class LiveIptvApplication : Application(), ImageLoaderFactory {
 
-    /** Compact bounded image cache + shared OkHttp pool with browser headers for logo CDNs. */
+    /** Compact bounded image cache + shared OkHttp pool with browser headers and SVG support for logo CDNs. */
     override fun newImageLoader(): ImageLoader {
         val imageHttpClient = NetworkClient.okHttp.newBuilder()
             .addInterceptor { chain ->
@@ -20,14 +21,14 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
                 val builder = req.newBuilder()
                 if (req.header("User-Agent") == null) {
                     val ua = if (host.contains("wikimedia.org") || host.contains("wikipedia.org")) {
-                        "LiveIPTV/${BuildConfig.VERSION_NAME} (https://github.com/you553ph553/liveIPTV; Android)"
+                        "LiveIPTV/${BuildConfig.VERSION_NAME} (https://github.com/you553ph553/LiveIPTV; Android)"
                     } else {
                         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                     }
                     builder.header("User-Agent", ua)
                 }
                 if (req.header("Accept") == null) {
-                    builder.header("Accept", "image/webp,image/png,image/jpeg,image/*,*/*;q=0.8")
+                    builder.header("Accept", "image/webp,image/png,image/jpeg,image/svg+xml,image/*,*/*;q=0.8")
                 }
                 chain.proceed(builder.build())
             }
@@ -35,9 +36,12 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
 
         return ImageLoader.Builder(this)
             .okHttpClient { imageHttpClient }
+            .components {
+                add(SvgDecoder.Factory())
+            }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizeBytes(6 * 1024 * 1024)
+                    .maxSizeBytes(8 * 1024 * 1024)
                     .build()
             }
             .diskCache {

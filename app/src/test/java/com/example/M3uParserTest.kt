@@ -26,6 +26,7 @@ class M3uParserTest {
         assertEquals("TF1 HD", channels[0].name)
         assertEquals("Généraliste", channels[0].groupTitle)
         assertEquals("https://example.com/tf1.png", channels[0].logoUrl)
+        assertEquals("tf1.fr", channels[0].tvgId)
         assertEquals("CustomAgent/2.0", channels[0].userAgent)
         assertEquals("https://example.com/", channels[0].referrer)
         assertEquals("https://stream.example.com/tf1/index.m3u8", channels[0].streamUrl)
@@ -60,8 +61,10 @@ class M3uParserTest {
         val defaultChannels = M3uParser.parse(com.example.data.IptvRepository.DEFAULT_PLAYLIST_M3U)
         assertEquals(16, defaultChannels.size)
         assertEquals("2M", defaultChannels.first().name)
+        assertEquals("2M.ma", defaultChannels.first().tvgId)
         assertEquals("Maroc", defaultChannels.first().groupTitle)
         assertEquals("Makkah TV", defaultChannels.last().name)
+        assertEquals("Makkah.sa", defaultChannels.last().tvgId)
         assertEquals("Religion", defaultChannels.last().groupTitle)
     }
 }

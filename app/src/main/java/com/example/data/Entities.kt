@@ -36,6 +36,7 @@ data class ChannelEntity(
     val groupTitle: String,
     val streamUrl: String,
     val logoUrl: String? = null,
+    val tvgId: String? = null,
     val userAgent: String? = null,
     val referrer: String? = null,
     val isFavorite: Boolean = false,

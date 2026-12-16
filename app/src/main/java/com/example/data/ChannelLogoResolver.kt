@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -26,21 +27,23 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Resolves TV channel logos automatically when an M3U entry has no tvg-logo
  * or when its original logo URL fails to load.
- * Sources (in order):
- * 1. Google Images static (gbv=1) & standard (udm=2)
- * 2. DuckDuckGo Images JSON (i.js) & Bing Images
- * 3. Wikimedia Commons File API (320px raster PNG thumbnails)
- * 4. iptv-org official logos index (logos.json)
+ *
+ * Sources (ordered by reliability & speed on Android / Android TV):
+ * 1. iptv-org official logos.json & channels.json (matched by tvg-id, slug, and aliases; PNG/WebP/SVG)
+ * 2. Wikipedia PageImages API (en & fr)
+ * 3. Wikimedia Commons File API (raster thumbnails + SVG)
+ * 4. Google Images, Bing Images & DuckDuckGo Images fallbacks
  */
 object ChannelLogoResolver {
 
-    private const val PREFS_NAME = "channel_logo_cache_v2"
+    private const val PREFS_NAME = "channel_logo_cache_v3"
     private const val PREF_KEY_PREFIX = "logo_"
     private const val MAX_CANDIDATES = 10
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lookupSemaphore = Semaphore(permits = 3)
+    private val lookupSemaphore = Semaphore(permits = 4)
     private val iptvOrgMutex = Mutex()
+    private val iptvOrgChannelsMutex = Mutex()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     private val memoryCache: MutableMap<String, String> = Collections.synchronizedMap(
@@ -53,16 +56,30 @@ object ChannelLogoResolver {
     private val failedUrls: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private val inFlight = ConcurrentHashMap<String, Deferred<List<String>>>()
 
+    internal data class IptvOrgLogoIndex(
+        val byExactId: Map<String, List<String>>,
+        val bySlug: Map<String, List<String>>
+    )
+
+    private data class ScoredLogoUrl(
+        val url: String,
+        val inUse: Boolean,
+        val isSvg: Boolean
+    )
+
     @Volatile
-    private var iptvOrgLogosBySlug: Map<String, String>? = null
+    private var iptvOrgIndex: IptvOrgLogoIndex? = null
+
+    @Volatile
+    private var iptvOrgChannelNameToId: Map<String, String>? = null
 
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     private val WIKIMEDIA_USER_AGENT =
-        "LiveIPTV/${BuildConfig.VERSION_NAME} (https://github.com/you553ph553/liveIPTV; Android)"
+        "LiveIPTV/${BuildConfig.VERSION_NAME} (https://github.com/you553ph553/LiveIPTV; Android)"
 
     private val DIRECT_IMAGE_REGEX = Regex(
-        """https?://[^"'\\\s<>()]+?\.(?:png|webp|jpg|jpeg)(?:\?[^"'\\\s<>()]*)?""",
+        """https?://[^"'\\\s<>()]+?\.(?:png|webp|jpg|jpeg|svg)(?:\?[^"'\\\s<>()]*)?""",
         RegexOption.IGNORE_CASE
     )
     private val GOOGLE_TBN_REGEX = Regex(
@@ -82,6 +99,15 @@ object ChannelLogoResolver {
         RegexOption.IGNORE_CASE
     )
 
+    private val SLUG_ALIASES = mapOf(
+        "aljazeeraarabic" to "aljazeera",
+        "aljazeeramubashir" to "aljazeeramubasher",
+        "medi1tvarabic" to "medi1tv",
+        "makkahtv" to "makkah",
+        "mbcmisr" to "mbcmasr",
+        "mbcegypt" to "mbcmasr"
+    )
+
     fun normalizeLogoUrl(rawUrl: String?): String? {
         val cleaned = rawUrl?.trim()?.trim('"', '\'') ?: return null
         if (cleaned.isEmpty()) return null
@@ -99,7 +125,8 @@ object ChannelLogoResolver {
                 cleaned.startsWith("http://t2.gstatic.com", ignoreCase = true) ||
                 cleaned.startsWith("http://t3.gstatic.com", ignoreCase = true) ||
                 cleaned.startsWith("http://tse", ignoreCase = true) ||
-                cleaned.startsWith("http://upload.wikimedia.org", ignoreCase = true) ->
+                cleaned.startsWith("http://upload.wikimedia.org", ignoreCase = true) ||
+                cleaned.startsWith("http://raw.githubusercontent.com", ignoreCase = true) ->
                 "https://" + cleaned.removePrefix("http://")
             else -> cleaned
         }
@@ -113,18 +140,30 @@ object ChannelLogoResolver {
     internal fun normalizeChannelKey(channelName: String): String {
         return channelName
             .lowercase()
+            .replace("+", " plus ")
+            .replace("&", " and ")
             .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
             .replace(Regex("""\b(hd|fhd|uhd|4k|sd|hevc|vip|live|ar|fr)\b"""), " ")
             .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
             .trim()
     }
 
-    private fun compactSlug(raw: String): String {
+    internal fun compactSlug(raw: String): String {
         return normalizeChannelKey(raw).filter { it.isLetterOrDigit() }
     }
 
-    fun getCachedLogo(context: Context, channelName: String?): String? {
-        val key = channelName?.let(::normalizeChannelKey)?.takeIf { it.isNotEmpty() } ?: return null
+    private fun cacheKey(channelName: String?, tvgId: String?): String? {
+        val idPart = tvgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val namePart = channelName?.let(::normalizeChannelKey)?.takeIf { it.isNotEmpty() }
+        return when {
+            idPart != null && namePart != null -> "${idPart}__${namePart}"
+            idPart != null -> idPart
+            else -> namePart
+        }
+    }
+
+    fun getCachedLogo(context: Context, channelName: String?, tvgId: String? = null): String? {
+        val key = cacheKey(channelName, tvgId) ?: return null
         memoryCache[key]?.let { cached ->
             if (!failedUrls.contains(cached)) return cached
         }
@@ -137,8 +176,13 @@ object ChannelLogoResolver {
         return null
     }
 
-    fun rememberWorkingLogo(context: Context, channelName: String?, url: String?) {
-        val key = channelName?.let(::normalizeChannelKey)?.takeIf { it.isNotEmpty() } ?: return
+    fun rememberWorkingLogo(
+        context: Context,
+        channelName: String?,
+        url: String?,
+        tvgId: String? = null
+    ) {
+        val key = cacheKey(channelName, tvgId) ?: return
         val normalized = normalizeLogoUrl(url) ?: return
         failedUrls.remove(normalized)
         memoryCache[key] = normalized
@@ -149,10 +193,15 @@ object ChannelLogoResolver {
             .apply()
     }
 
-    fun markFailed(context: Context, channelName: String?, url: String?) {
+    fun markFailed(
+        context: Context,
+        channelName: String?,
+        url: String?,
+        tvgId: String? = null
+    ) {
         val normalized = normalizeLogoUrl(url) ?: return
         failedUrls.add(normalized)
-        val key = channelName?.let(::normalizeChannelKey)?.takeIf { it.isNotEmpty() } ?: return
+        val key = cacheKey(channelName, tvgId) ?: return
         if (memoryCache[key] == normalized) {
             memoryCache.remove(key)
         }
@@ -166,17 +215,19 @@ object ChannelLogoResolver {
         context: Context,
         channelName: String,
         channelGroup: String? = null,
+        tvgId: String? = null,
         failedUrl: String? = null
     ): List<String> {
         if (failedUrl != null) {
-            markFailed(context, channelName, failedUrl)
+            markFailed(context, channelName, failedUrl, tvgId)
         }
 
-        val cached = getCachedLogo(context, channelName)
+        val cached = getCachedLogo(context, channelName, tvgId)
         if (cached != null) return listOf(cached)
 
-        val key = normalizeChannelKey(channelName).ifEmpty { channelName.trim().lowercase() }
-        if (key.isEmpty()) return emptyList()
+        val key = cacheKey(channelName, tvgId)
+            ?: channelName.trim().lowercase().takeIf { it.isNotEmpty() }
+            ?: return emptyList()
 
         val existing = inFlight[key]
         if (existing != null) {
@@ -193,7 +244,7 @@ object ChannelLogoResolver {
             try {
                 val results = lookupSemaphore.withPermit {
                     withContext(Dispatchers.IO) {
-                        fetchCandidatesNetwork(channelName, channelGroup)
+                        fetchCandidatesNetwork(channelName, channelGroup, tvgId)
                     }
                 }
                 deferred.complete(results)
@@ -209,7 +260,8 @@ object ChannelLogoResolver {
 
     private suspend fun fetchCandidatesNetwork(
         channelName: String,
-        channelGroup: String?
+        channelGroup: String?,
+        tvgId: String?
     ): List<String> {
         val cleanName = normalizeChannelKey(channelName).ifBlank { channelName.trim() }
         val cleanGroup = channelGroup?.trim()?.takeIf {
@@ -223,56 +275,18 @@ object ChannelLogoResolver {
         } else {
             cleanName
         }
-        val encodedQuery = URLEncoder.encode("$queryBase tv channel logo", "UTF-8")
 
         val collected = LinkedHashSet<String>()
 
-        // 1. Google Images Basic/Non-JS HTML (gbv=1 returns static <img src="https://encrypted-tbn...">)
-        val googleStaticUrl =
-            "https://www.google.com/search?q=$encodedQuery&tbm=isch&gbv=1&hl=fr&safe=active"
-        fetchText(
-            url = googleStaticUrl,
-            userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            extraHeaders = mapOf(
-                "Cookie" to "CONSENT=YES+cb.20210328-17-p0.fr+FX+475; SOCS=CAI",
-                "Referer" to "https://www.google.com/"
-            )
-        )?.let { html ->
-            collected.addAll(parseGoogleImagesHtml(html))
+        // 1. iptv-org official logos.json + channels.json (fast CDN, zero CAPTCHA, supports SVG & PNG)
+        lookupIptvOrgLogos(channelName, tvgId).forEach { collected += it }
+
+        // 2. Wikipedia PageImages API (official channel logos from Wikipedia articles)
+        if (collected.size < 3) {
+            fetchWikipediaLogos(queryBase, cleanName).forEach { collected += it }
         }
 
-        // 2. Google Images standard HTML if static mode yielded nothing
-        if (collected.isEmpty()) {
-            val googleModernUrl =
-                "https://www.google.com/search?q=$encodedQuery&tbm=isch&udm=2&hl=fr&safe=active"
-            fetchText(
-                url = googleModernUrl,
-                extraHeaders = mapOf(
-                    "Cookie" to "CONSENT=YES+cb.20210328-17-p0.fr+FX+475; SOCS=CAI",
-                    "Referer" to "https://www.google.com/"
-                )
-            )?.let { html ->
-                collected.addAll(parseGoogleImagesHtml(html))
-            }
-        }
-
-        // 3. DuckDuckGo Images JSON (clean JSON API via vqd token)
-        if (collected.size < 2) {
-            fetchDuckDuckGoImages(encodedQuery).forEach { collected += it }
-        }
-
-        // 4. Bing Images fallback
-        if (collected.isEmpty()) {
-            val bingUrl = "https://www.bing.com/images/search?q=$encodedQuery&form=HDRSC2&first=1"
-            fetchText(
-                url = bingUrl,
-                extraHeaders = mapOf("Referer" to "https://www.bing.com/")
-            )?.let { html ->
-                collected.addAll(parseBingImagesHtml(html))
-            }
-        }
-
-        // 5. Wikimedia Commons File API (converts even SVG logos to 320px raster PNGs)
+        // 3. Wikimedia Commons File API (320px raster PNG thumbnails + SVG)
         if (collected.size < 3) {
             val commonsQuery = URLEncoder.encode("$queryBase logo", "UTF-8")
             val commonsUrl =
@@ -288,14 +302,98 @@ object ChannelLogoResolver {
             }
         }
 
-        // 6. iptv-org official logos.json fallback (reliable CDN backup when search engines block/limit)
-        if (collected.size < 3) {
-            lookupIptvOrgLogo(channelName)?.let { collected += it }
+        // 4. Search engines fallback (Google Images, Bing Images, DuckDuckGo)
+        if (collected.size < 2) {
+            val encodedQuery = URLEncoder.encode("$queryBase tv channel logo", "UTF-8")
+
+            fetchText(
+                url = "https://www.google.com/search?q=$encodedQuery&tbm=isch&gbv=1&hl=fr&safe=active",
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                extraHeaders = mapOf(
+                    "Cookie" to "CONSENT=YES+cb.20210328-17-p0.fr+FX+475; SOCS=CAI",
+                    "Referer" to "https://www.google.com/"
+                )
+            )?.let { html ->
+                collected.addAll(parseGoogleImagesHtml(html))
+            }
+
+            if (collected.size < 2) {
+                fetchText(
+                    url = "https://www.google.com/search?q=$encodedQuery&tbm=isch&udm=2&hl=fr&safe=active",
+                    extraHeaders = mapOf(
+                        "Cookie" to "CONSENT=YES+cb.20210328-17-p0.fr+FX+475; SOCS=CAI",
+                        "Referer" to "https://www.google.com/"
+                    )
+                )?.let { html ->
+                    collected.addAll(parseGoogleImagesHtml(html))
+                }
+            }
+
+            if (collected.size < 2) {
+                fetchText(
+                    url = "https://www.bing.com/images/search?q=$encodedQuery&form=HDRSC2&first=1",
+                    extraHeaders = mapOf("Referer" to "https://www.bing.com/")
+                )?.let { html ->
+                    collected.addAll(parseBingImagesHtml(html))
+                }
+            }
+
+            if (collected.size < 2) {
+                fetchDuckDuckGoImages(encodedQuery).forEach { collected += it }
+            }
         }
 
         return collected
             .filterNot { failedUrls.contains(it) }
             .take(MAX_CANDIDATES)
+    }
+
+    private fun fetchWikipediaLogos(queryBase: String, cleanName: String): List<String> {
+        val queries = linkedSetOf(
+            "$cleanName TV channel",
+            queryBase
+        )
+        val hosts = listOf("en.wikipedia.org", "fr.wikipedia.org")
+        val results = LinkedHashSet<String>()
+
+        for (q in queries) {
+            if (results.size >= 3) break
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            for (host in hosts) {
+                val url = "https://$host/w/api.php?action=query&generator=search" +
+                    "&gsrsearch=$encoded&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=320&format=json"
+                fetchText(
+                    url = url,
+                    accept = "application/json",
+                    userAgent = WIKIMEDIA_USER_AGENT
+                )?.let { json ->
+                    parseWikipediaPageImagesJson(json).forEach { results += it }
+                }
+                if (results.size >= 3) break
+            }
+        }
+        return results.toList()
+    }
+
+    internal fun parseWikipediaPageImagesJson(json: String): List<String> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            val root = jsonParser.parseToJsonElement(json).jsonObject
+            val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject ?: return@runCatching emptyList()
+            val urls = LinkedHashSet<String>()
+            for ((_, pageElem) in pages) {
+                val thumb = pageElem.jsonObject["thumbnail"]
+                    ?.jsonObject
+                    ?.get("source")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.let(::normalizeLogoUrl)
+                if (thumb != null && isUsableLogoUrl(thumb)) {
+                    urls += thumb
+                }
+            }
+            urls.take(4).toList()
+        }.getOrDefault(emptyList())
     }
 
     private fun fetchDuckDuckGoImages(encodedQuery: String): List<String> {
@@ -333,60 +431,156 @@ object ChannelLogoResolver {
         }.getOrDefault(emptyList())
     }
 
-    private suspend fun lookupIptvOrgLogo(channelName: String): String? {
-        val index = getOrLoadIptvOrgIndex() ?: return null
-        val slug = compactSlug(channelName)
-        if (slug.isEmpty()) return null
+    private suspend fun lookupIptvOrgLogos(channelName: String, tvgId: String?): List<String> {
+        val index = getOrLoadIptvOrgIndex() ?: return emptyList()
 
-        index[slug]?.let { return it }
-        // Try matching without trailing "arabic" / "tv" (e.g. "medi1tvarabic" -> "medi1tv")
+        val directId = tvgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (directId != null) {
+            index.byExactId[directId]?.takeIf { it.isNotEmpty() }?.let { return it }
+            val idSlug = compactSlug(directId.substringBefore('.'))
+            if (idSlug.isNotEmpty()) {
+                index.bySlug[idSlug]?.takeIf { it.isNotEmpty() }?.let { return it }
+            }
+        }
+
+        val slug = compactSlug(channelName)
+        if (slug.isEmpty()) return emptyList()
+
+        index.bySlug[slug]?.takeIf { it.isNotEmpty() }?.let { return it }
+        SLUG_ALIASES[slug]?.let { alias ->
+            index.bySlug[alias]?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+
         val stripped = slug
             .removeSuffix("arabic")
             .removeSuffix("tv")
             .trim()
         if (stripped.isNotEmpty()) {
-            index[stripped]?.let { return it }
-            index["${stripped}tv"]?.let { return it }
+            index.bySlug[stripped]?.takeIf { it.isNotEmpty() }?.let { return it }
+            index.bySlug["${stripped}tv"]?.takeIf { it.isNotEmpty() }?.let { return it }
         }
-        return index.entries.firstOrNull { (k, _) ->
+
+        // Secondary exact name/alt_name lookup via iptv-org channels.json
+        val resolvedChannelId = getOrLoadIptvOrgChannelNameMap()?.get(slug)
+        if (resolvedChannelId != null) {
+            index.byExactId[resolvedChannelId.lowercase()]?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+
+        return index.bySlug.entries.firstOrNull { (k, _) ->
             k.length >= 4 && (slug.startsWith(k) || k.startsWith(slug))
-        }?.value
+        }?.value.orEmpty()
     }
 
-    private suspend fun getOrLoadIptvOrgIndex(): Map<String, String>? {
-        iptvOrgLogosBySlug?.let { return it }
+    private suspend fun getOrLoadIptvOrgIndex(): IptvOrgLogoIndex? {
+        iptvOrgIndex?.let { return it }
         return iptvOrgMutex.withLock {
-            iptvOrgLogosBySlug?.let { return@withLock it }
+            iptvOrgIndex?.let { return@withLock it }
             val json = fetchText(
                 url = "https://iptv-org.github.io/api/logos.json",
                 accept = "application/json",
                 userAgent = WIKIMEDIA_USER_AGENT
             ) ?: return@withLock null
-            val parsed = parseIptvOrgLogosJson(json)
-            iptvOrgLogosBySlug = parsed
+            val parsed = parseIptvOrgLogosIndex(json)
+            if (parsed.byExactId.isNotEmpty() || parsed.bySlug.isNotEmpty()) {
+                iptvOrgIndex = parsed
+            }
             parsed
         }
     }
 
-    internal fun parseIptvOrgLogosJson(json: String): Map<String, String> {
+    private suspend fun getOrLoadIptvOrgChannelNameMap(): Map<String, String>? {
+        iptvOrgChannelNameToId?.let { return it }
+        return iptvOrgChannelsMutex.withLock {
+            iptvOrgChannelNameToId?.let { return@withLock it }
+            val json = fetchText(
+                url = "https://iptv-org.github.io/api/channels.json",
+                accept = "application/json",
+                userAgent = WIKIMEDIA_USER_AGENT
+            ) ?: return@withLock null
+            val parsed = parseIptvOrgChannelsJson(json)
+            if (parsed.isNotEmpty()) {
+                iptvOrgChannelNameToId = parsed
+            }
+            parsed
+        }
+    }
+
+    internal fun parseIptvOrgChannelsJson(json: String): Map<String, String> {
         if (json.isBlank()) return emptyMap()
         return runCatching {
             val arr = jsonParser.parseToJsonElement(json).jsonArray
             val map = HashMap<String, String>(arr.size.coerceAtLeast(16))
             for (elem in arr) {
                 val obj = elem.jsonObject
-                val format = obj["format"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                if (format.equals("SVG", ignoreCase = true)) continue
-                val channelId = obj["channel"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val url = obj["url"]?.jsonPrimitive?.contentOrNull?.let(::normalizeLogoUrl) ?: continue
-                if (!isUsableLogoUrl(url)) continue
-                val baseId = channelId.substringBefore('.').lowercase().filter { it.isLetterOrDigit() }
-                if (baseId.isNotEmpty() && !map.containsKey(baseId)) {
-                    map[baseId] = url
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull
+                if (!name.isNullOrBlank()) {
+                    val slug = compactSlug(name)
+                    if (slug.isNotEmpty() && !map.containsKey(slug)) {
+                        map[slug] = id
+                    }
+                }
+                obj["alt_names"]?.jsonArray?.forEach { altElem ->
+                    val altName = altElem.jsonPrimitive.contentOrNull
+                    if (!altName.isNullOrBlank()) {
+                        val altSlug = compactSlug(altName)
+                        if (altSlug.isNotEmpty() && !map.containsKey(altSlug)) {
+                            map[altSlug] = id
+                        }
+                    }
                 }
             }
             map
         }.getOrDefault(emptyMap())
+    }
+
+    internal fun parseIptvOrgLogosIndex(json: String): IptvOrgLogoIndex {
+        if (json.isBlank()) return IptvOrgLogoIndex(emptyMap(), emptyMap())
+        return runCatching {
+            val arr = jsonParser.parseToJsonElement(json).jsonArray
+            val rawById = HashMap<String, MutableList<ScoredLogoUrl>>(arr.size.coerceAtLeast(16))
+            val rawBySlug = HashMap<String, MutableList<ScoredLogoUrl>>(arr.size.coerceAtLeast(16))
+
+            for (elem in arr) {
+                val obj = elem.jsonObject
+                val channelId = obj["channel"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (channelId.isEmpty()) continue
+                val url = obj["url"]?.jsonPrimitive?.contentOrNull?.let(::normalizeLogoUrl) ?: continue
+                if (!isUsableLogoUrl(url)) continue
+
+                val format = obj["format"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val inUse = obj["in_use"]?.jsonPrimitive?.booleanOrNull ?: true
+                val isSvg = format.equals("SVG", ignoreCase = true) ||
+                    url.lowercase().substringBefore('?').endsWith(".svg")
+                val entry = ScoredLogoUrl(url = url, inUse = inUse, isSvg = isSvg)
+
+                val exactKey = channelId.lowercase()
+                rawById.getOrPut(exactKey) { ArrayList(2) }.add(entry)
+
+                val baseSlug = channelId.substringBefore('.').lowercase().filter { it.isLetterOrDigit() }
+                if (baseSlug.isNotEmpty()) {
+                    rawBySlug.getOrPut(baseSlug) { ArrayList(2) }.add(entry)
+                }
+            }
+
+            fun sortAndDistinct(items: List<ScoredLogoUrl>): List<String> {
+                return items
+                    .sortedWith(compareByDescending<ScoredLogoUrl> { it.inUse }.thenBy { it.isSvg })
+                    .map { it.url }
+                    .distinct()
+                    .take(4)
+            }
+
+            val byExactId = rawById.mapValues { (_, list) -> sortAndDistinct(list) }
+            val bySlug = rawBySlug.mapValues { (_, list) -> sortAndDistinct(list) }
+            IptvOrgLogoIndex(byExactId = byExactId, bySlug = bySlug)
+        }.getOrDefault(IptvOrgLogoIndex(emptyMap(), emptyMap()))
+    }
+
+    internal fun parseIptvOrgLogosJson(json: String): Map<String, String> {
+        return parseIptvOrgLogosIndex(json).bySlug.mapNotNull { (k, urls) ->
+            urls.firstOrNull()?.let { k to it }
+        }.toMap()
     }
 
     private fun fetchText(
@@ -433,11 +627,12 @@ object ChannelLogoResolver {
             }
         }
 
-        // Google's encrypted-tbn / t0..t3 thumbnails are hotlink-proof and fast; try them first,
-        // with direct PNG/WebP logos immediately after as fallback.
         val ordered = LinkedHashSet<String>()
         tbnUrls.take(4).forEach { ordered += it }
-        directUrls.filter { it.contains(".png", ignoreCase = true) || it.contains(".webp", ignoreCase = true) }
+        directUrls.filter {
+            it.contains(".png", ignoreCase = true) ||
+                it.contains(".webp", ignoreCase = true)
+        }
             .take(3)
             .forEach { ordered += it }
         directUrls.forEach { ordered += it }
@@ -507,7 +702,6 @@ object ChannelLogoResolver {
 
     private fun isUsableLogoUrl(url: String): Boolean {
         val lower = url.lowercase()
-        if (lower.endsWith(".svg") || lower.contains(".svg?")) return false
         if (lower.endsWith(".ico") || lower.contains(".ico?")) return false
         val blockedHosts = listOf(
             "google.com/images",

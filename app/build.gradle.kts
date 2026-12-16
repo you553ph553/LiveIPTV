@@ -17,12 +17,12 @@ android {
         applicationId = "com.mediatek.iptv.tvcenter"
         minSdk = 24
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 5
-        versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "3.2"
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 3300
+        versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "3.3"
         val githubRepoProp = (project.findProperty("githubRepo") as? String)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-            ?: "you553ph553/liveIPTV"
+            ?: "you553ph553/LiveIPTV"
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepoProp\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -112,6 +112,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
+  implementation(libs.coil.svg)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.exoplayer.dash)

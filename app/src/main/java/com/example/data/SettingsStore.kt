@@ -64,7 +64,7 @@ class SettingsStore(private val context: Context) {
         val MULTI_VIEW_COUNT = intPreferencesKey("multi_view_count")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
-        val DEFAULT_PLAYLIST_SEEDED_V33 = booleanPreferencesKey("default_playlist_seeded_v33")
+        val DEFAULT_PLAYLIST_SEEDED_V33 = booleanPreferencesKey("default_playlist_seeded_v34")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -78,6 +78,9 @@ class SettingsStore(private val context: Context) {
 
         val defaultUa = "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)"
         val savedRepo = prefs[Keys.GITHUB_REPO]?.trim().orEmpty()
+        val resolvedRepo = savedRepo.ifBlank {
+            BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+        }.let { GitHubUpdateManager.normalizeRepoSlug(it).ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO } }
 
         AppSettings(
             aspectMode = mode,
@@ -92,9 +95,7 @@ class SettingsStore(private val context: Context) {
             bufferPreset = buffer,
             multiViewCount = (prefs[Keys.MULTI_VIEW_COUNT] ?: 4).coerceIn(2, 4),
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
-            githubRepo = savedRepo.ifBlank {
-                BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
-            }
+            githubRepo = resolvedRepo
         )
     }
 

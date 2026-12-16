@@ -1,14 +1,24 @@
 package com.example.data
 
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import com.example.BuildConfig
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -20,10 +30,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -57,15 +69,36 @@ enum class InstallLaunchStatus {
     FAILED
 }
 
+data class InstallLaunchResult(
+    val status: InstallLaunchStatus,
+    val errorMessage: String? = null
+)
+
 object GitHubUpdateManager {
 
-    const val DEFAULT_GITHUB_REPO = "you553ph553/liveIPTV"
+    const val DEFAULT_GITHUB_REPO = "you553ph553/LiveIPTV"
 
     private val NON_DIGIT_SPLIT = Regex("[^0-9]+")
     private val jsonParser = Json { ignoreUnknownKeys = true }
+    private val installSeq = AtomicInteger(100)
+
+    @Volatile
+    private var activeInstallReceiver: BroadcastReceiver? = null
+
+    @Volatile
+    private var activeReceiverAppContext: Context? = null
 
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+
+    fun findActivity(context: Context): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
 
     fun normalizeRepoSlug(raw: String): String {
         val trimmed = raw.trim()
@@ -76,7 +109,13 @@ object GitHubUpdateManager {
         val afterApi = trimmed.substringAfter("api.github.com/repos/", trimmed)
         val afterGithub = afterApi.substringAfter("github.com/", afterApi)
         val parts = afterGithub.split('/').filter { it.isNotBlank() }
-        return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
+        if (parts.size < 2) return ""
+        val slug = "${parts[0]}/${parts[1]}"
+        return if (slug.equals(DEFAULT_GITHUB_REPO, ignoreCase = true)) {
+            DEFAULT_GITHUB_REPO
+        } else {
+            slug
+        }
     }
 
     fun isRemoteVersionNewer(remoteTagOrVersion: String, currentVersion: String): Boolean {
@@ -107,16 +146,14 @@ object GitHubUpdateManager {
             runCatching {
                 val repoSlug = normalizeRepoSlug(repoInput)
                 require(repoSlug.isNotEmpty()) {
-                    "Configurez d'abord votre dépôt GitHub (ex: you553ph553/liveIPTV)."
+                    "Configurez d'abord votre dépôt GitHub (ex: you553ph553/LiveIPTV)."
                 }
 
-                // 1. Try GitHub Releases REST API (newest release with an APK asset)
                 val apiRelease = runCatching { fetchLatestReleaseFromApi(repoSlug) }.getOrNull()
                 if (apiRelease != null) {
                     return@runCatching apiRelease
                 }
 
-                // 2. Fallback to GitHub Web Releases HTML (zero API rate limit, uses /releases/latest & /releases/download/...)
                 fetchLatestReleaseFromWeb(repoSlug)
                     ?: throw IOException("Aucune release avec fichier APK trouvée sur $repoSlug.")
             }
@@ -124,7 +161,7 @@ object GitHubUpdateManager {
 
     private fun fetchLatestReleaseFromApi(repoSlug: String): GitHubReleaseInfo? {
         val listJson = fetchText(
-            url = "https://api.github.com/repos/$repoSlug/releases?per_page=10",
+            url = "https://api.github.com/repos/$repoSlug/releases?per_page=15",
             accept = "application/vnd.github+json"
         )
         if (!listJson.isNullOrBlank()) {
@@ -165,12 +202,12 @@ object GitHubUpdateManager {
         val notes = releaseObj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
 
         val assets = releaseObj["assets"]?.jsonArray ?: return null
-        for (assetElem in assets) {
-            val asset = assetElem.jsonObject
+        val apkAssets = assets.mapNotNull { elem ->
+            val asset = elem.jsonObject
             val name = asset["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
             if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
-                return GitHubReleaseInfo(
+                GitHubReleaseInfo(
                     tagName = tagName,
                     versionName = cleanVersion,
                     releaseName = releaseName,
@@ -179,13 +216,17 @@ object GitHubUpdateManager {
                     apkName = name,
                     apkSizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
                 )
+            } else {
+                null
             }
         }
-        return null
+        return apkAssets.firstOrNull {
+            it.apkName.contains("LiveIPTV", ignoreCase = true) ||
+                it.apkName.contains("universal", ignoreCase = true)
+        } ?: apkAssets.firstOrNull()
     }
 
     private fun fetchLatestReleaseFromWeb(repoSlug: String): GitHubReleaseInfo? {
-        // First hit /releases/latest and follow redirect to /releases/tag/<tag>
         val latestUrl = "https://github.com/$repoSlug/releases/latest"
         val latestResp = fetchFinalUrlAndBody(latestUrl)
         if (latestResp != null) {
@@ -198,42 +239,96 @@ object GitHubUpdateManager {
                 .let { if (it.isNotEmpty()) runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) else "" }
 
             val candidateTag = tagFromRedirect.ifBlank {
-                extractTagFromHtml(html, repoSlug)
+                extractTagsFromReleasesHtml(html, repoSlug).firstOrNull().orEmpty()
             }
 
             if (candidateTag.isNotBlank()) {
-                // GitHub loads release assets inside /releases/expanded_assets/<tag>
-                val expandedHtml = fetchText(
-                    url = "https://github.com/$repoSlug/releases/expanded_assets/$candidateTag",
-                    accept = "text/html,application/xhtml+xml,*/*;q=0.8",
-                    userAgent = WEB_USER_AGENT
-                )
-                val parsedFromExpanded = expandedHtml?.let {
-                    parseExpandedAssetsHtml(it, repoSlug, candidateTag)
-                }
-                if (parsedFromExpanded != null) return parsedFromExpanded
-
-                val parsedFromPage = parseReleasesPageHtml(html, repoSlug)
-                if (parsedFromPage != null) return parsedFromPage
+                fetchExpandedAssetsForTag(repoSlug, candidateTag)?.let { return it }
+                parseReleasesPageHtml(html, repoSlug)?.let { return it }
+                probeDirectConventionApk(repoSlug, candidateTag)?.let { return it }
             }
         }
 
-        // Fallback: scan /releases directly for any /releases/download/<tag>/<file>.apk
         val releasesHtml = fetchText(
             url = "https://github.com/$repoSlug/releases",
             accept = "text/html,application/xhtml+xml,*/*;q=0.8",
             userAgent = WEB_USER_AGENT
         ) ?: return null
 
-        return parseReleasesPageHtml(releasesHtml, repoSlug)
+        parseReleasesPageHtml(releasesHtml, repoSlug)?.let { return it }
+
+        // Modern GitHub /releases lazy-loads assets via <include-fragment src=".../releases/expanded_assets/<tag>">
+        val candidateTags = extractTagsFromReleasesHtml(releasesHtml, repoSlug)
+            .sortedWith { a, b ->
+                compareVersionParts(parseVersionParts(b), parseVersionParts(a))
+            }
+            .take(5)
+
+        for (tag in candidateTags) {
+            fetchExpandedAssetsForTag(repoSlug, tag)?.let { return it }
+            probeDirectConventionApk(repoSlug, tag)?.let { return it }
+        }
+        return null
     }
 
-    private fun extractTagFromHtml(html: String, repoSlug: String): String {
-        val tagRegex = Regex(
-            Regex.escape("/$repoSlug/releases/tag/") + """([^"'?#/\\]+)""",
+    private fun probeDirectConventionApk(repoSlug: String, tag: String): GitHubReleaseInfo? {
+        val encodedTag = runCatching { java.net.URLEncoder.encode(tag, "UTF-8") }.getOrDefault(tag)
+        val apkName = "LiveIPTV-$tag.apk"
+        val apkUrl = "https://github.com/$repoSlug/releases/download/$encodedTag/$apkName"
+        val headReq = Request.Builder()
+            .url(apkUrl)
+            .head()
+            .header("User-Agent", WEB_USER_AGENT)
+            .build()
+        return runCatching {
+            NetworkClient.okHttp.newCall(headReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("text/html")) return@use null
+                val sizeBytes = resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                GitHubReleaseInfo(
+                    tagName = tag,
+                    versionName = tag.trim().removePrefix("v").removePrefix("V"),
+                    releaseName = "Live IPTV $tag",
+                    notes = "",
+                    apkUrl = apkUrl,
+                    apkName = apkName,
+                    apkSizeBytes = sizeBytes
+                )
+            }
+        }.getOrNull()
+    }
+
+    private fun fetchExpandedAssetsForTag(repoSlug: String, tag: String): GitHubReleaseInfo? {
+        val expandedHtml = fetchText(
+            url = "https://github.com/$repoSlug/releases/expanded_assets/$tag",
+            accept = "text/html, text/fragment+html, */*;q=0.8",
+            userAgent = WEB_USER_AGENT,
+            extraHeaders = mapOf(
+                "X-Requested-With" to "XMLHttpRequest",
+                "Referer" to "https://github.com/$repoSlug/releases/tag/$tag"
+            )
+        ) ?: return null
+        return parseExpandedAssetsHtml(expandedHtml, repoSlug, tag)
+    }
+
+    internal fun extractTagsFromReleasesHtml(html: String, repoSlug: String): List<String> {
+        val escaped = Regex.escape("/$repoSlug/releases/")
+        val regex = Regex(
+            escaped + """(?:expanded_assets|tag)/([^"'?#/\\]+)""" ,
             RegexOption.IGNORE_CASE
         )
-        return tagRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
+        return regex.findAll(html)
+            .mapNotNull { m ->
+                val raw = m.groupValues.getOrNull(1)?.trim().orEmpty()
+                if (raw.isEmpty() || raw.equals("latest", ignoreCase = true)) {
+                    null
+                } else {
+                    runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+                }
+            }
+            .distinct()
+            .toList()
     }
 
     internal fun parseExpandedAssetsHtml(
@@ -242,13 +337,15 @@ object GitHubUpdateManager {
         fallbackTag: String
     ): GitHubReleaseInfo? {
         val downloadRegex = Regex(
-            Regex.escape("/$repoSlug/releases/download/") + """([^/"'\\]+)/([^"'?\\]+\.apk)""",
+            """(/""" + Regex.escape(repoSlug) + """/releases/download/([^/"'\\]+)/([^"'?\\]+\.apk))""",
             RegexOption.IGNORE_CASE
         )
         val match = downloadRegex.find(html) ?: return null
-        val tag = match.groupValues[1].ifBlank { fallbackTag }
-        val apkName = match.groupValues[2]
-        val apkUrl = "https://github.com/$repoSlug/releases/download/$tag/$apkName"
+        val matchedPath = match.groupValues[1]
+        val rawTag = match.groupValues[2].ifBlank { fallbackTag }
+        val tag = runCatching { URLDecoder.decode(rawTag, "UTF-8") }.getOrDefault(rawTag)
+        val apkName = match.groupValues[3]
+        val apkUrl = "https://github.com$matchedPath"
         return GitHubReleaseInfo(
             tagName = tag,
             versionName = tag.trim().removePrefix("v").removePrefix("V"),
@@ -262,18 +359,20 @@ object GitHubUpdateManager {
 
     internal fun parseReleasesPageHtml(html: String, repoSlug: String): GitHubReleaseInfo? {
         val downloadRegex = Regex(
-            Regex.escape("/$repoSlug/releases/download/") + """([^/"'\\]+)/([^"'?\\]+\.apk)""",
+            """(/""" + Regex.escape(repoSlug) + """/releases/download/([^/"'\\]+)/([^"'?\\]+\.apk))""",
             RegexOption.IGNORE_CASE
         )
         val found = downloadRegex.findAll(html).map { match ->
-            val tag = match.groupValues[1]
-            val apkName = match.groupValues[2]
+            val matchedPath = match.groupValues[1]
+            val rawTag = match.groupValues[2]
+            val tag = runCatching { URLDecoder.decode(rawTag, "UTF-8") }.getOrDefault(rawTag)
+            val apkName = match.groupValues[3]
             GitHubReleaseInfo(
                 tagName = tag,
                 versionName = tag.trim().removePrefix("v").removePrefix("V"),
                 releaseName = "Live IPTV $tag",
                 notes = "",
-                apkUrl = "https://github.com/$repoSlug/releases/download/$tag/$apkName",
+                apkUrl = "https://github.com$matchedPath",
                 apkName = apkName,
                 apkSizeBytes = 0L
             )
@@ -298,15 +397,16 @@ object GitHubUpdateManager {
     private fun fetchText(
         url: String,
         accept: String,
-        userAgent: String = "LiveIPTV/${BuildConfig.VERSION_NAME}"
+        userAgent: String = "LiveIPTV/${BuildConfig.VERSION_NAME}",
+        extraHeaders: Map<String, String> = emptyMap()
     ): String? {
-        val request = Request.Builder()
+        val builder = Request.Builder()
             .url(url)
             .header("Accept", accept)
             .header("User-Agent", userAgent)
-            .build()
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         return runCatching {
-            NetworkClient.okHttp.newCall(request).execute().use { resp ->
+            NetworkClient.okHttp.newCall(builder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 resp.body?.string()
             }
@@ -327,6 +427,20 @@ object GitHubUpdateManager {
                 finalUrl to body
             }
         }.getOrNull()
+    }
+
+    internal fun isValidApkZipFile(file: File): Boolean {
+        if (!file.exists() || file.length() < 100_000L) return false
+        return runCatching {
+            FileInputStream(file).use { input ->
+                val header = ByteArray(4)
+                if (input.read(header) < 4) return@use false
+                header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+            }
+        }.getOrDefault(false)
     }
 
     suspend fun downloadReleaseApk(
@@ -352,12 +466,16 @@ object GitHubUpdateManager {
             val request = Request.Builder()
                 .url(ensureHttpsGithubUrl(release.apkUrl))
                 .header("User-Agent", WEB_USER_AGENT)
-                .header("Accept", "application/octet-stream,*/*")
+                .header("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
                 .build()
 
             downloadClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     throw IOException("Téléchargement échoué (HTTP ${resp.code})")
+                }
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("text/html")) {
+                    throw IOException("Le lien de téléchargement ne pointe pas vers un APK valide.")
                 }
                 val body = resp.body ?: throw IOException("Réponse vide")
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
@@ -389,9 +507,9 @@ object GitHubUpdateManager {
                     }
                 }
             }
-            if (!targetFile.exists() || targetFile.length() < 10_000L) {
+            if (!isValidApkZipFile(targetFile)) {
                 runCatching { targetFile.delete() }
-                throw IOException("Fichier APK téléchargé invalide ou incomplet.")
+                throw IOException("Le fichier téléchargé n'est pas un APK valide ou est incomplet.")
             }
             targetFile
         }
@@ -406,32 +524,238 @@ object GitHubUpdateManager {
     }
 
     fun openInstallPermissionSettings(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(intent) }
+        val activity = findActivity(context)
+        val launcherCtx = activity ?: context.applicationContext
+        val packageUri = Uri.parse("package:${context.packageName}")
+
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri))
+                add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+            }
+            add(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+        }
+
+        for (intent in candidates) {
+            if (activity == null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { launcherCtx.startActivity(intent) }.isSuccess) {
+                return
+            }
         }
     }
 
-    fun launchApkInstaller(context: Context, apkFile: File): InstallLaunchStatus {
-        if (!apkFile.exists() || apkFile.length() < 10_000L) return InstallLaunchStatus.FAILED
-        if (!canInstallPackages(context)) {
-            return InstallLaunchStatus.NEEDS_PERMISSION
+    suspend fun launchApkInstaller(
+        context: Context,
+        apkFile: File,
+        onPostConfirmOutcome: (errorMessage: String?) -> Unit = {}
+    ): InstallLaunchResult {
+        if (!isValidApkZipFile(apkFile)) {
+            return InstallLaunchResult(
+                status = InstallLaunchStatus.FAILED,
+                errorMessage = "Fichier APK invalide ou corrompu."
+            )
         }
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${BuildConfig.APPLICATION_ID}.fileprovider",
-            apkFile
+        if (!canInstallPackages(context)) {
+            return InstallLaunchResult(status = InstallLaunchStatus.NEEDS_PERMISSION)
+        }
+
+        val sessionResult = tryPackageInstallerSession(context, apkFile, onPostConfirmOutcome)
+        if (sessionResult.status == InstallLaunchStatus.LAUNCHED) {
+            return sessionResult
+        }
+
+        val intentResult = launchIntentApkInstaller(context, apkFile)
+        if (intentResult.status == InstallLaunchStatus.LAUNCHED) {
+            return intentResult
+        }
+
+        return InstallLaunchResult(
+            status = InstallLaunchStatus.FAILED,
+            errorMessage = sessionResult.errorMessage ?: intentResult.errorMessage
+                ?: "Impossible d'ouvrir l'installateur Android."
         )
+    }
+
+    private suspend fun tryPackageInstallerSession(
+        context: Context,
+        apkFile: File,
+        onPostConfirmOutcome: (errorMessage: String?) -> Unit
+    ): InstallLaunchResult {
+        val activity = findActivity(context)
+        val appContext = context.applicationContext
+        val installer = appContext.packageManager.packageInstaller
+        val seq = installSeq.incrementAndGet()
+        val statusAction = "${BuildConfig.APPLICATION_ID}.UPDATE_INSTALL_STATUS.$seq"
+        val initialEvent = CompletableDeferred<Pair<Int, String?>>()
+
+        unregisterActiveInstallReceiver()
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val status = intent.getIntExtra(
+                    PackageInstaller.EXTRA_STATUS,
+                    PackageInstaller.STATUS_FAILURE
+                )
+                val statusMsg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+
+                when (status) {
+                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        val confirmIntent = IntentCompat.getParcelableExtra(
+                            intent,
+                            Intent.EXTRA_INTENT,
+                            Intent::class.java
+                        )
+                        if (confirmIntent != null) {
+                            val launched = if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                                runCatching { activity.startActivity(confirmIntent) }.isSuccess
+                            } else {
+                                confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { appContext.startActivity(confirmIntent) }.isSuccess
+                            }
+                            if (launched) {
+                                initialEvent.complete(status to null)
+                            } else {
+                                initialEvent.complete(PackageInstaller.STATUS_FAILURE to "Ouverture de l'écran d'installation refusée.")
+                                unregisterActiveInstallReceiver()
+                            }
+                        } else {
+                            initialEvent.complete(PackageInstaller.STATUS_FAILURE to "Intent de confirmation manquant.")
+                            unregisterActiveInstallReceiver()
+                        }
+                    }
+                    PackageInstaller.STATUS_SUCCESS -> {
+                        if (!initialEvent.isCompleted) {
+                            initialEvent.complete(status to null)
+                        } else {
+                            onPostConfirmOutcome(null)
+                        }
+                        unregisterActiveInstallReceiver()
+                    }
+                    else -> {
+                        val readable = formatPackageInstallerError(status, statusMsg)
+                        if (!initialEvent.isCompleted) {
+                            initialEvent.complete(status to readable)
+                        } else {
+                            onPostConfirmOutcome(readable)
+                        }
+                        unregisterActiveInstallReceiver()
+                    }
+                }
+            }
+        }
+
+        val registered = runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                IntentFilter(statusAction),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            activeInstallReceiver = receiver
+            activeReceiverAppContext = appContext
+        }
+        if (registered.isFailure) {
+            return InstallLaunchResult(InstallLaunchStatus.FAILED, registered.exceptionOrNull()?.message)
+        }
+
+        val sessionId = withContext(Dispatchers.IO) {
+            runCatching {
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+                val id = installer.createSession(params)
+                installer.openSession(id).use { session ->
+                    session.openWrite("liveiptv_update.apk", 0, apkFile.length()).use { out ->
+                        FileInputStream(apkFile).use { input ->
+                            val buf = ByteArray(32 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                out.write(buf, 0, read)
+                            }
+                        }
+                        session.fsync(out)
+                    }
+                    val callbackIntent = Intent(statusAction).setPackage(appContext.packageName)
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                    val pendingIntent = PendingIntent.getBroadcast(appContext, seq, callbackIntent, flags)
+                    session.commit(pendingIntent.intentSender)
+                }
+                id
+            }
+        }
+
+        if (sessionId.isFailure) {
+            unregisterActiveInstallReceiver()
+            return InstallLaunchResult(InstallLaunchStatus.FAILED, sessionId.exceptionOrNull()?.message)
+        }
+
+        val awaited = withTimeoutOrNull(6_000L) { initialEvent.await() }
+        if (awaited == null) {
+            unregisterActiveInstallReceiver()
+            return InstallLaunchResult(InstallLaunchStatus.FAILED, "Délai dépassé lors de l'ouverture de l'installateur.")
+        }
+
+        return when (awaited.first) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION,
+            PackageInstaller.STATUS_SUCCESS -> InstallLaunchResult(InstallLaunchStatus.LAUNCHED)
+            else -> InstallLaunchResult(InstallLaunchStatus.FAILED, awaited.second)
+        }
+    }
+
+    private fun unregisterActiveInstallReceiver() {
+        val ctx = activeReceiverAppContext
+        val rec = activeInstallReceiver
+        activeInstallReceiver = null
+        activeReceiverAppContext = null
+        if (ctx != null && rec != null) {
+            runCatching { ctx.unregisterReceiver(rec) }
+        }
+    }
+
+    private fun formatPackageInstallerError(status: Int, rawMessage: String?): String {
+        return when (status) {
+            PackageInstaller.STATUS_FAILURE_CONFLICT ->
+                "Conflit de signature avec une ancienne version : désinstallez l'ancienne version une seule fois puis réinstallez."
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                "APK incompatible avec cet appareil."
+            PackageInstaller.STATUS_FAILURE_INVALID ->
+                "Package APK invalide ou corrompu."
+            PackageInstaller.STATUS_FAILURE_STORAGE ->
+                "Espace de stockage insuffisant pour installer la mise à jour."
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                "Installation annulée."
+            else ->
+                rawMessage?.takeIf { it.isNotBlank() } ?: "Installation impossible (code $status)."
+        }
+    }
+
+    private fun launchIntentApkInstaller(context: Context, apkFile: File): InstallLaunchResult {
+        val activity = findActivity(context)
+        val launcherCtx = activity ?: context.applicationContext
+        val uri = runCatching {
+            FileProvider.getUriForFile(
+                launcherCtx,
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                apkFile
+            )
+        }.getOrElse { err ->
+            return InstallLaunchResult(InstallLaunchStatus.FAILED, err.message)
+        }
+
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (runCatching { context.startActivity(viewIntent) }.isSuccess) {
-            return InstallLaunchStatus.LAUNCHED
+        val viewResult = runCatching { launcherCtx.startActivity(viewIntent) }
+        if (viewResult.isSuccess) {
+            return InstallLaunchResult(InstallLaunchStatus.LAUNCHED)
         }
 
         @Suppress("DEPRECATION")
@@ -439,12 +763,17 @@ object GitHubUpdateManager {
             data = uri
             putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return if (runCatching { context.startActivity(fallbackInstallIntent) }.isSuccess) {
-            InstallLaunchStatus.LAUNCHED
+        val installResult = runCatching { launcherCtx.startActivity(fallbackInstallIntent) }
+        return if (installResult.isSuccess) {
+            InstallLaunchResult(InstallLaunchStatus.LAUNCHED)
         } else {
-            InstallLaunchStatus.FAILED
+            InstallLaunchResult(
+                status = InstallLaunchStatus.FAILED,
+                errorMessage = installResult.exceptionOrNull()?.message
+                    ?: viewResult.exceptionOrNull()?.message
+            )
         }
     }
 }

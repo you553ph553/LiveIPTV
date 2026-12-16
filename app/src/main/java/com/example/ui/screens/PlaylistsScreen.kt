@@ -529,6 +529,7 @@ private fun HeroBannerCard(
                         logoUrl = if (showLogos) channel?.logoUrl else null,
                         channelName = if (showLogos) channel?.name else null,
                         channelGroup = if (showLogos) channel?.groupTitle else null,
+                        tvgId = if (showLogos) channel?.tvgId else null,
                         modifier = Modifier.size(78.dp, 48.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
@@ -623,6 +624,7 @@ private fun HeroBannerCard(
                     logoUrl = if (showLogos) channel?.logoUrl else null,
                     channelName = if (showLogos) channel?.name else null,
                     channelGroup = if (showLogos) channel?.groupTitle else null,
+                    tvgId = if (showLogos) channel?.tvgId else null,
                     modifier = Modifier.size(144.dp, 82.dp)
                 )
                 Spacer(modifier = Modifier.width(22.dp))
@@ -730,6 +732,7 @@ private fun HomeChannelCard(
                 logoUrl = if (showLogos) channel.logoUrl else null,
                 channelName = if (showLogos) channel.name else null,
                 channelGroup = if (showLogos) channel.groupTitle else null,
+                tvgId = if (showLogos) channel.tvgId else null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(98.dp)
@@ -760,33 +763,35 @@ fun ChannelThumbBox(
     modifier: Modifier = Modifier,
     channelName: String? = null,
     channelGroup: String? = null,
+    tvgId: String? = null,
     containerColor: Color = ThumbBgColor
 ) {
     val context = LocalContext.current
     val normalizedDirect = remember(logoUrl) { ChannelLogoResolver.normalizeLogoUrl(logoUrl) }
 
-    var candidates by remember(normalizedDirect, channelName) {
+    var candidates by remember(normalizedDirect, channelName, tvgId) {
         val initial = buildList {
             if (normalizedDirect != null) add(normalizedDirect)
-            if (normalizedDirect == null && !channelName.isNullOrBlank()) {
-                ChannelLogoResolver.getCachedLogo(context, channelName)?.let { add(it) }
+            if (normalizedDirect == null && (!channelName.isNullOrBlank() || !tvgId.isNullOrBlank())) {
+                ChannelLogoResolver.getCachedLogo(context, channelName, tvgId)?.let { add(it) }
             }
         }
         mutableStateOf(initial)
     }
-    var candidateIdx by remember(normalizedDirect, channelName) { mutableIntStateOf(0) }
-    var searchedGoogle by remember(normalizedDirect, channelName) { mutableStateOf(false) }
-    var hasLoaded by remember(normalizedDirect, channelName) { mutableStateOf(false) }
+    var candidateIdx by remember(normalizedDirect, channelName, tvgId) { mutableIntStateOf(0) }
+    var lookupAttempted by remember(normalizedDirect, channelName, tvgId) { mutableStateOf(false) }
+    var hasLoaded by remember(normalizedDirect, channelName, tvgId) { mutableStateOf(false) }
 
     val activeUrl = candidates.getOrNull(candidateIdx)
 
-    LaunchedEffect(normalizedDirect, channelName, channelGroup, activeUrl, searchedGoogle) {
-        if (activeUrl == null && !searchedGoogle && !channelName.isNullOrBlank()) {
-            searchedGoogle = true
+    LaunchedEffect(normalizedDirect, channelName, channelGroup, tvgId, activeUrl, lookupAttempted) {
+        if (activeUrl == null && !lookupAttempted && (!channelName.isNullOrBlank() || !tvgId.isNullOrBlank())) {
+            lookupAttempted = true
             val resolved = ChannelLogoResolver.resolveLogoCandidates(
                 context = context,
-                channelName = channelName,
-                channelGroup = channelGroup
+                channelName = channelName.orEmpty(),
+                channelGroup = channelGroup,
+                tvgId = tvgId
             )
             if (resolved.isNotEmpty()) {
                 candidates = resolved
@@ -822,13 +827,13 @@ fun ChannelThumbBox(
                     contentScale = ContentScale.Fit,
                     onSuccess = {
                         hasLoaded = true
-                        if (!channelName.isNullOrBlank() && activeUrl != normalizedDirect) {
-                            ChannelLogoResolver.rememberWorkingLogo(context, channelName, activeUrl)
+                        if ((!channelName.isNullOrBlank() || !tvgId.isNullOrBlank()) && activeUrl != normalizedDirect) {
+                            ChannelLogoResolver.rememberWorkingLogo(context, channelName, activeUrl, tvgId)
                         }
                     },
                     onError = {
                         hasLoaded = false
-                        ChannelLogoResolver.markFailed(context, channelName, activeUrl)
+                        ChannelLogoResolver.markFailed(context, channelName, activeUrl, tvgId)
                         if (candidateIdx + 1 < candidates.size) {
                             candidateIdx += 1
                         } else {

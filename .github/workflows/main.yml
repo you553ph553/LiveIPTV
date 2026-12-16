@@ -57,12 +57,23 @@ jobs:
               app_ver = manual.lstrip("vV")
               tag = f"v{app_ver}"
           else:
-              out = subprocess.check_output(
-                  ["gh", "release", "list", "--limit", "30", "--json", "tagName"],
-                  text=True
-              )
-              releases = json.loads(out or "[]")
-              existing_tags = {r["tagName"] for r in releases if r.get("tagName")}
+              existing_tags = set()
+              try:
+                  out = subprocess.check_output(
+                      ["gh", "release", "list", "--limit", "50", "--json", "tagName"],
+                      text=True
+                  )
+                  releases = json.loads(out or "[]")
+                  existing_tags.update(r["tagName"] for r in releases if r.get("tagName"))
+              except Exception as exc:
+                  print(f"gh release list fallback: {exc}")
+
+              try:
+                  git_tags = subprocess.check_output(["git", "tag", "--list"], text=True).splitlines()
+                  existing_tags.update(t.strip() for t in git_tags if t.strip())
+              except Exception:
+                  pass
+
               highest = (0,)
               for t in existing_tags:
                   nums = parse_nums(t)
@@ -108,6 +119,7 @@ jobs:
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build debug APK
         run: |
