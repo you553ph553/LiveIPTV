@@ -12,13 +12,18 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - uses: actions/setup-java@v4
         with:
@@ -69,8 +74,13 @@ jobs:
                   print(f"gh release list fallback: {exc}")
 
               try:
-                  git_tags = subprocess.check_output(["git", "tag", "--list"], text=True).splitlines()
-                  existing_tags.update(t.strip() for t in git_tags if t.strip())
+                  git_tags = subprocess.check_output(["git", "ls-remote", "--tags", "origin"], text=True).splitlines()
+                  for line in git_tags:
+                      parts = line.split("\t")
+                      if len(parts) == 2 and parts[1].startswith("refs/tags/"):
+                          t = parts[1][len("refs/tags/"):].removesuffix("^{}").strip()
+                          if t:
+                              existing_tags.add(t)
               except Exception:
                   pass
 
