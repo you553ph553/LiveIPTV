@@ -20,6 +20,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
+import java.io.BufferedReader
+import java.io.Reader
+import java.io.StringReader
 import java.net.URLEncoder
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -46,14 +49,18 @@ object ChannelLogoResolver {
     private val iptvOrgChannelsMutex = Mutex()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
+    private const val MAX_MEMORY_CACHE = 128
+    private const val MAX_FAILED_URLS = 400
+    private const val INDEX_TTL_MS = 45_000L
+
     private val memoryCache: MutableMap<String, String> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        object : LinkedHashMap<String, String>(48, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
-                return size > 300
+                return size > MAX_MEMORY_CACHE
             }
         }
     )
-    private val failedUrls: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val failedUrls: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
     private val inFlight = ConcurrentHashMap<String, Deferred<List<String>>>()
 
     internal data class IptvOrgLogoIndex(
@@ -72,6 +79,44 @@ object ChannelLogoResolver {
 
     @Volatile
     private var iptvOrgChannelNameToId: Map<String, String>? = null
+
+    @Volatile
+    private var indexTrimJob: kotlinx.coroutines.Job? = null
+
+    private fun scheduleIndexRelease() {
+        indexTrimJob?.cancel()
+        indexTrimJob = resolverScope.launch {
+            kotlinx.coroutines.delay(INDEX_TTL_MS)
+            iptvOrgIndex = null
+            iptvOrgChannelNameToId = null
+        }
+    }
+
+    private fun recordFailedUrl(url: String) {
+        synchronized(failedUrls) {
+            if (failedUrls.size >= MAX_FAILED_URLS) {
+                val it = failedUrls.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            failedUrls.add(url)
+        }
+    }
+
+    fun trimMemory(aggressive: Boolean = false) {
+        indexTrimJob?.cancel()
+        indexTrimJob = null
+        iptvOrgIndex = null
+        iptvOrgChannelNameToId = null
+        if (aggressive) {
+            memoryCache.clear()
+            synchronized(failedUrls) {
+                failedUrls.clear()
+            }
+        }
+    }
 
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
@@ -200,7 +245,7 @@ object ChannelLogoResolver {
         tvgId: String? = null
     ) {
         val normalized = normalizeLogoUrl(url) ?: return
-        failedUrls.add(normalized)
+        recordFailedUrl(normalized)
         val key = cacheKey(channelName, tvgId) ?: return
         if (memoryCache[key] == normalized) {
             memoryCache.remove(key)
@@ -472,34 +517,46 @@ object ChannelLogoResolver {
     }
 
     private suspend fun getOrLoadIptvOrgIndex(): IptvOrgLogoIndex? {
-        iptvOrgIndex?.let { return it }
+        iptvOrgIndex?.let {
+            scheduleIndexRelease()
+            return it
+        }
         return iptvOrgMutex.withLock {
-            iptvOrgIndex?.let { return@withLock it }
-            val json = fetchText(
+            iptvOrgIndex?.let {
+                scheduleIndexRelease()
+                return@withLock it
+            }
+            val parsed = fetchStream(
                 url = "https://iptv-org.github.io/api/logos.json",
                 accept = "application/json",
                 userAgent = WIKIMEDIA_USER_AGENT
-            ) ?: return@withLock null
-            val parsed = parseIptvOrgLogosIndex(json)
+            ) { reader -> parseIptvOrgLogosIndex(reader) } ?: return@withLock null
             if (parsed.byExactId.isNotEmpty() || parsed.bySlug.isNotEmpty()) {
                 iptvOrgIndex = parsed
+                scheduleIndexRelease()
             }
             parsed
         }
     }
 
     private suspend fun getOrLoadIptvOrgChannelNameMap(): Map<String, String>? {
-        iptvOrgChannelNameToId?.let { return it }
+        iptvOrgChannelNameToId?.let {
+            scheduleIndexRelease()
+            return it
+        }
         return iptvOrgChannelsMutex.withLock {
-            iptvOrgChannelNameToId?.let { return@withLock it }
-            val json = fetchText(
+            iptvOrgChannelNameToId?.let {
+                scheduleIndexRelease()
+                return@withLock it
+            }
+            val parsed = fetchStream(
                 url = "https://iptv-org.github.io/api/channels.json",
                 accept = "application/json",
                 userAgent = WIKIMEDIA_USER_AGENT
-            ) ?: return@withLock null
-            val parsed = parseIptvOrgChannelsJson(json)
+            ) { reader -> parseIptvOrgChannelsJson(reader) } ?: return@withLock null
             if (parsed.isNotEmpty()) {
                 iptvOrgChannelNameToId = parsed
+                scheduleIndexRelease()
             }
             parsed
         }
@@ -507,27 +564,65 @@ object ChannelLogoResolver {
 
     internal fun parseIptvOrgChannelsJson(json: String): Map<String, String> {
         if (json.isBlank()) return emptyMap()
+        return StringReader(json).use { parseIptvOrgChannelsJson(it) }
+    }
+
+    private fun parseIptvOrgChannelsJson(input: Reader): Map<String, String> {
         return runCatching {
-            val arr = jsonParser.parseToJsonElement(json).jsonArray
-            val map = HashMap<String, String>(arr.size.coerceAtLeast(16))
-            for (elem in arr) {
-                val obj = elem.jsonObject
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull
-                if (!name.isNullOrBlank()) {
-                    val slug = compactSlug(name)
-                    if (slug.isNotEmpty() && !map.containsKey(slug)) {
-                        map[slug] = id
+            val map = HashMap<String, String>(512)
+            val parser = StreamingJsonReader(input)
+            if (parser.skipWhitespace() != '['.code) return@runCatching emptyMap()
+            parser.consume()
+            while (true) {
+                when (parser.skipWhitespace()) {
+                    ']'.code, -1 -> break
+                    ','.code -> {
+                        parser.consume()
+                        continue
                     }
-                }
-                obj["alt_names"]?.jsonArray?.forEach { altElem ->
-                    val altName = altElem.jsonPrimitive.contentOrNull
-                    if (!altName.isNullOrBlank()) {
-                        val altSlug = compactSlug(altName)
-                        if (altSlug.isNotEmpty() && !map.containsKey(altSlug)) {
-                            map[altSlug] = id
+                    '{'.code -> {
+                        parser.consume()
+                        var id: String? = null
+                        var name: String? = null
+                        val altNames = mutableListOf<String>()
+                        while (true) {
+                            when (parser.skipWhitespace()) {
+                                '}'.code, -1 -> {
+                                    if (parser.peek() == '}'.code) parser.consume()
+                                    break
+                                }
+                                ','.code -> {
+                                    parser.consume()
+                                    continue
+                                }
+                                '"'.code -> {
+                                    val key = parser.readString()
+                                    if (parser.skipWhitespace() == ':'.code) parser.consume()
+                                    when (key) {
+                                        "id" -> id = parser.readStringOrSkip()
+                                        "name" -> name = parser.readStringOrSkip()
+                                        "alt_names" -> parser.readStringArrayInto(altNames)
+                                        else -> parser.skipValue()
+                                    }
+                                }
+                                else -> parser.consume()
+                            }
+                        }
+                        val validId = id?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                        if (!name.isNullOrBlank()) {
+                            val slug = compactSlug(name)
+                            if (slug.isNotEmpty() && !map.containsKey(slug)) {
+                                map[slug] = validId
+                            }
+                        }
+                        for (altName in altNames) {
+                            val altSlug = compactSlug(altName)
+                            if (altSlug.isNotEmpty() && !map.containsKey(altSlug)) {
+                                map[altSlug] = validId
+                            }
                         }
                     }
+                    else -> parser.skipValue()
                 }
             }
             map
@@ -536,30 +631,69 @@ object ChannelLogoResolver {
 
     internal fun parseIptvOrgLogosIndex(json: String): IptvOrgLogoIndex {
         if (json.isBlank()) return IptvOrgLogoIndex(emptyMap(), emptyMap())
+        return StringReader(json).use { parseIptvOrgLogosIndex(it) }
+    }
+
+    private fun parseIptvOrgLogosIndex(input: Reader): IptvOrgLogoIndex {
         return runCatching {
-            val arr = jsonParser.parseToJsonElement(json).jsonArray
-            val rawById = HashMap<String, MutableList<ScoredLogoUrl>>(arr.size.coerceAtLeast(16))
-            val rawBySlug = HashMap<String, MutableList<ScoredLogoUrl>>(arr.size.coerceAtLeast(16))
+            val rawById = HashMap<String, MutableList<ScoredLogoUrl>>(512)
+            val rawBySlug = HashMap<String, MutableList<ScoredLogoUrl>>(512)
+            val parser = StreamingJsonReader(input)
+            if (parser.skipWhitespace() != '['.code) return@runCatching IptvOrgLogoIndex(emptyMap(), emptyMap())
+            parser.consume()
+            while (true) {
+                when (parser.skipWhitespace()) {
+                    ']'.code, -1 -> break
+                    ','.code -> {
+                        parser.consume()
+                        continue
+                    }
+                    '{'.code -> {
+                        parser.consume()
+                        var channelId = ""
+                        var rawUrl: String? = null
+                        var format = ""
+                        var inUse = true
+                        while (true) {
+                            when (parser.skipWhitespace()) {
+                                '}'.code, -1 -> {
+                                    if (parser.peek() == '}'.code) parser.consume()
+                                    break
+                                }
+                                ','.code -> {
+                                    parser.consume()
+                                    continue
+                                }
+                                '"'.code -> {
+                                    val key = parser.readString()
+                                    if (parser.skipWhitespace() == ':'.code) parser.consume()
+                                    when (key) {
+                                        "channel" -> channelId = parser.readStringOrSkip().orEmpty().trim()
+                                        "url" -> rawUrl = parser.readStringOrSkip()
+                                        "format" -> format = parser.readStringOrSkip().orEmpty()
+                                        "in_use" -> inUse = parser.readBooleanOrDefault(true)
+                                        else -> parser.skipValue()
+                                    }
+                                }
+                                else -> parser.consume()
+                            }
+                        }
+                        if (channelId.isEmpty()) continue
+                        val url = rawUrl?.let(::normalizeLogoUrl) ?: continue
+                        if (!isUsableLogoUrl(url)) continue
+                        val isSvg = format.equals("SVG", ignoreCase = true) ||
+                            url.lowercase().substringBefore('?').endsWith(".svg")
+                        val entry = ScoredLogoUrl(url = url, inUse = inUse, isSvg = isSvg)
 
-            for (elem in arr) {
-                val obj = elem.jsonObject
-                val channelId = obj["channel"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (channelId.isEmpty()) continue
-                val url = obj["url"]?.jsonPrimitive?.contentOrNull?.let(::normalizeLogoUrl) ?: continue
-                if (!isUsableLogoUrl(url)) continue
+                        val exactKey = channelId.lowercase()
+                        rawById.getOrPut(exactKey) { ArrayList(2) }.add(entry)
 
-                val format = obj["format"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val inUse = obj["in_use"]?.jsonPrimitive?.booleanOrNull ?: true
-                val isSvg = format.equals("SVG", ignoreCase = true) ||
-                    url.lowercase().substringBefore('?').endsWith(".svg")
-                val entry = ScoredLogoUrl(url = url, inUse = inUse, isSvg = isSvg)
-
-                val exactKey = channelId.lowercase()
-                rawById.getOrPut(exactKey) { ArrayList(2) }.add(entry)
-
-                val baseSlug = channelId.substringBefore('.').lowercase().filter { it.isLetterOrDigit() }
-                if (baseSlug.isNotEmpty()) {
-                    rawBySlug.getOrPut(baseSlug) { ArrayList(2) }.add(entry)
+                        val baseSlug = channelId.substringBefore('.').lowercase().filter { it.isLetterOrDigit() }
+                        if (baseSlug.isNotEmpty()) {
+                            rawBySlug.getOrPut(baseSlug) { ArrayList(2) }.add(entry)
+                        }
+                    }
+                    else -> parser.skipValue()
                 }
             }
 
@@ -581,6 +715,176 @@ object ChannelLogoResolver {
         return parseIptvOrgLogosIndex(json).bySlug.mapNotNull { (k, urls) ->
             urls.firstOrNull()?.let { k to it }
         }.toMap()
+    }
+
+    private fun <T> fetchStream(
+        url: String,
+        accept: String = "application/json",
+        userAgent: String = BROWSER_USER_AGENT,
+        block: (Reader) -> T
+    ): T? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Accept", accept)
+                .header("Accept-Language", "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7")
+                .build()
+            NetworkClient.okHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val reader = resp.body?.charStream()?.buffered(8192) ?: return@use null
+                reader.use(block)
+            }
+        }.getOrNull()
+    }
+
+    /** Minimal zero-dependency streaming JSON reader so multi-MB API files never build a DOM tree in RAM. */
+    private class StreamingJsonReader(input: Reader) {
+        private val reader = if (input is BufferedReader) input else BufferedReader(input, 8192)
+        private var pushed: Int = -2
+
+        fun peek(): Int {
+            if (pushed == -2) pushed = reader.read()
+            return pushed
+        }
+
+        fun consume(): Int {
+            val c = peek()
+            pushed = -2
+            return c
+        }
+
+        fun skipWhitespace(): Int {
+            while (true) {
+                val c = peek()
+                if (c == -1 || c > 32) return c
+                consume()
+            }
+        }
+
+        fun readString(): String {
+            if (skipWhitespace() != '"'.code) return ""
+            consume()
+            val sb = StringBuilder(32)
+            while (true) {
+                val c = consume()
+                if (c == -1 || c == '"'.code) break
+                if (c == '\\'.code) {
+                    when (val esc = consume()) {
+                        '"'.code, '\\'.code, '/'.code -> sb.append(esc.toChar())
+                        'b'.code -> sb.append('\b')
+                        'f'.code -> sb.append('\u000C')
+                        'n'.code -> sb.append('\n')
+                        'r'.code -> sb.append('\r')
+                        't'.code -> sb.append('\t')
+                        'u'.code -> {
+                            var code = 0
+                            var valid = true
+                            for (i in 0 until 4) {
+                                val h = consume()
+                                val digit = when (h) {
+                                    in '0'.code..'9'.code -> h - '0'.code
+                                    in 'a'.code..'f'.code -> 10 + h - 'a'.code
+                                    in 'A'.code..'F'.code -> 10 + h - 'A'.code
+                                    else -> -1
+                                }
+                                if (digit < 0) {
+                                    valid = false
+                                    break
+                                }
+                                code = (code shl 4) or digit
+                            }
+                            if (valid) sb.append(code.toChar())
+                        }
+                        -1 -> break
+                        else -> sb.append(esc.toChar())
+                    }
+                } else {
+                    sb.append(c.toChar())
+                }
+            }
+            return sb.toString()
+        }
+
+        fun readStringOrSkip(): String? {
+            return if (skipWhitespace() == '"'.code) {
+                readString()
+            } else {
+                skipValue()
+                null
+            }
+        }
+
+        fun readBooleanOrDefault(default: Boolean): Boolean {
+            return when (skipWhitespace()) {
+                't'.code -> {
+                    skipLiteral()
+                    true
+                }
+                'f'.code -> {
+                    skipLiteral()
+                    false
+                }
+                else -> {
+                    skipValue()
+                    default
+                }
+            }
+        }
+
+        fun readStringArrayInto(out: MutableList<String>) {
+            if (skipWhitespace() != '['.code) {
+                skipValue()
+                return
+            }
+            consume()
+            while (true) {
+                when (skipWhitespace()) {
+                    ']'.code, -1 -> {
+                        if (peek() == ']'.code) consume()
+                        break
+                    }
+                    ','.code -> consume()
+                    '"'.code -> out.add(readString())
+                    else -> skipValue()
+                }
+            }
+        }
+
+        fun skipValue() {
+            when (skipWhitespace()) {
+                -1 -> Unit
+                '"'.code -> readString()
+                '{'.code -> skipNested('{', '}')
+                '['.code -> skipNested('[', ']')
+                else -> skipLiteral()
+            }
+        }
+
+        private fun skipNested(open: Char, close: Char) {
+            consume()
+            var depth = 1
+            while (depth > 0) {
+                val c = consume()
+                if (c == -1) break
+                when (c) {
+                    '"'.code -> {
+                        pushed = c
+                        readString()
+                    }
+                    open.code -> depth++
+                    close.code -> depth--
+                }
+            }
+        }
+
+        private fun skipLiteral() {
+            while (true) {
+                val c = peek()
+                if (c == -1 || c <= 32 || c == ','.code || c == '}'.code || c == ']'.code) break
+                consume()
+            }
+        }
     }
 
     private fun fetchText(

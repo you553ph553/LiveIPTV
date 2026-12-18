@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +78,8 @@ fun TopNavBar(
     onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
     onNavigateSettings: () -> Unit,
+    updateBadgeTag: String? = null,
+    onClickUpdateBadge: () -> Unit = onNavigateSettings,
     modifier: Modifier = Modifier
 ) {
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -172,6 +175,17 @@ fun TopNavBar(
                 selected = activeTab == TopTab.SETTINGS,
                 testTag = "nav_settings",
                 onClick = onNavigateSettings
+            )
+        }
+
+        if (!updateBadgeTag.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            NavPill(
+                label = "Maj $updateBadgeTag",
+                icon = Icons.Rounded.SystemUpdate,
+                selected = false,
+                testTag = "nav_update_badge",
+                onClick = onClickUpdateBadge
             )
         }
 

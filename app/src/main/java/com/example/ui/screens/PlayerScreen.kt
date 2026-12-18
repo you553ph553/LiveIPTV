@@ -12,7 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -110,11 +110,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
@@ -178,7 +181,9 @@ fun PlayerScreen(
 
     var activeChannelId by remember(initialChannelId) { mutableLongStateOf(initialChannelId) }
     var prevChannelId by remember(initialChannelId) { mutableLongStateOf(-1L) }
-    var showOverlay by remember { mutableStateOf(true) }
+    var showOverlay by remember { mutableStateOf(false) }
+    var showZapHud by remember { mutableStateOf(true) }
+    var zapHudTick by remember { mutableIntStateOf(0) }
     var showChannelPicker by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var infoBannerOverride by remember { mutableStateOf<Pair<String, String?>?>(null) }
@@ -267,9 +272,13 @@ fun PlayerScreen(
     fun zap(delta: Int) {
         if (channels.size < 2) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastZapTime < 200L) return
+        if (now - lastZapTime < 180L) return
         lastZapTime = now
         goToIndex(currentIndex + delta)
+        if (!showOverlay) {
+            showZapHud = true
+            zapHudTick++
+        }
     }
 
     fun onDigitPressed(digit: Int) {
@@ -396,19 +405,27 @@ fun PlayerScreen(
             return@rememberUpdatedState true
         }
 
-        // Arrows & OK open overlay when hidden (do NOT zap on D-pad Up/Down)
+        // Arrows & OK: D-pad Up/Down zap channels directly when overlay is hidden
+        // (acts as CH+/CH- for remotes without dedicated channel buttons).
         if (!showOverlay) {
             when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    zap(1)
+                    return@rememberUpdatedState true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    zap(-1)
+                    return@rememberUpdatedState true
+                }
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER,
                 KeyEvent.KEYCODE_MENU,
                 KeyEvent.KEYCODE_DPAD_LEFT,
-                KeyEvent.KEYCODE_DPAD_RIGHT,
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (isFirst) {
                         if (isOkKey) ignoreNextOkKeyUp = true
+                        showZapHud = false
                         showOverlay = true
                     }
                     return@rememberUpdatedState true
@@ -487,7 +504,8 @@ fun PlayerScreen(
                 if (reconnectCount < 3) {
                     reconnectCount++
                     infoBannerOverride = "Reconnexion… ($reconnectCount/3)" to currentChannel?.name
-                    showOverlay = true
+                    showZapHud = true
+                    zapHudTick++
                     reconnectTrigger++
                 } else if (settings.autoPlayNextOnError && channels.size > 1) {
                     zap(1)
@@ -555,7 +573,10 @@ fun PlayerScreen(
         playbackError = null
         infoBannerOverride = null
         reconnectCount = 0
-        showOverlay = true
+        if (!showOverlay) {
+            showZapHud = true
+            zapHudTick++
+        }
         onMarkWatched(ch.id)
 
         val factory = PlayerHolder.createMediaSourceFactory(
@@ -566,6 +587,14 @@ fun PlayerScreen(
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+    }
+
+    // Auto-hide non-interactive top zap HUD after 3 seconds
+    LaunchedEffect(showZapHud, zapHudTick, showOverlay) {
+        if (showZapHud && !showOverlay) {
+            delay(3000L)
+            showZapHud = false
+        }
     }
 
     // Clear transient info HUD after 4 seconds
@@ -682,7 +711,7 @@ fun PlayerScreen(
 
         // Top Channel Info Overlay
         AnimatedVisibility(
-            visible = !isInPipMode && (showOverlay || infoBannerOverride != null) && currentChannel != null,
+            visible = !isInPipMode && (showOverlay || showZapHud || infoBannerOverride != null) && currentChannel != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -1358,8 +1387,8 @@ private fun TransparentColoredButton(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.10f else 1f,
-        animationSpec = spring(stiffness = 520f),
+        targetValue = if (isFocused) 1.08f else 1f,
+        animationSpec = tween(durationMillis = 100),
         label = "remoteBtnScale"
     )
 
@@ -1426,11 +1455,21 @@ fun RecordingPlayerScreen(
 ) {
     val context = LocalContext.current
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(filePath))))
-            prepare()
-            playWhenReady = true
-        }
+        val loadControl = DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+            .setBufferDurationsMs(1500, 6000, 600, 1200)
+            .setTargetBufferBytes(6 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(0, false)
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(File(filePath))))
+                prepare()
+                playWhenReady = true
+            }
     }
 
     DisposableEffect(Unit) {

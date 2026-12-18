@@ -27,9 +27,9 @@ enum class BufferPreset(
     val bufferForPlaybackAfterRebufferMs: Int,
     val targetBufferMb: Int
 ) {
-    LOW("Faible", 1200, 4500, 500, 1000, 4),
-    NORMAL("Normale", 2000, 8000, 1000, 2000, 10),
-    HIGH("Élevée", 5000, 16000, 1800, 3500, 20)
+    LOW("Faible", 1000, 3500, 400, 800, 3),
+    NORMAL("Normale", 1500, 6000, 750, 1500, 6),
+    HIGH("Élevée", 3000, 12000, 1500, 3000, 12)
 }
 
 data class AppSettings(

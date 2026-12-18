@@ -39,7 +39,7 @@
     <string name="settings_version_value">Live IPTV</string>
     <string name="multi_view_title">Multi-écran</string>
     <string name="multi_view_hint">OK : choisir une chaîne • Appui long : options • CH+/CH- : zapper • Le son suit la fenêtre active</string>
-    <string name="update_section_title">Mises à jour GitHub</string>
+    <string name="update_section_title">Mise à jour (Update)</string>
     <string name="update_check_action">Vérifier les mises à jour</string>
     <string name="update_install_action">Télécharger et installer</string>
     <string name="update_repo_hint">Dépôt GitHub (utilisateur/depot)</string>

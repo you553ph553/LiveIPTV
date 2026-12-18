@@ -16,13 +16,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -124,7 +127,9 @@ fun SettingsScreen(
     onDownloadAndInstallUpdate: (Context) -> Unit,
     onOpenInstallPermission: (Context) -> Unit,
     onRetryInstallUpdate: (Context) -> Unit,
-    onDismissUpdateDialog: () -> Unit
+    onDismissUpdateDialog: () -> Unit,
+    autoOpenUpdateDialog: Boolean = false,
+    onConsumeAutoOpenUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -134,6 +139,20 @@ fun SettingsScreen(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     val latestUpdateState by rememberUpdatedState(updateState)
+
+    LaunchedEffect(autoOpenUpdateDialog) {
+        if (autoOpenUpdateDialog) {
+            onConsumeAutoOpenUpdate()
+            showUpdateDialog = true
+            if (latestUpdateState !is UpdateUiState.Available &&
+                latestUpdateState !is UpdateUiState.Downloading &&
+                latestUpdateState !is UpdateUiState.ReadyToInstall &&
+                latestUpdateState !is UpdateUiState.NeedsInstallPermission
+            ) {
+                onCheckUpdates()
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -412,16 +431,24 @@ fun SettingsScreen(
                                 text = "Nouvelle version disponible : ${updateState.release.tagName} (actuelle v${updateState.currentVersion})",
                                 color = TextPrimary
                             )
+                            val sizeText = if (updateState.release.apkSizeBytes > 0L) {
+                                String.format(Locale.US, " (%.1f Mo)", updateState.release.apkSizeBytes / (1024f * 1024f))
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "Fichier : ${updateState.release.apkName}",
+                                text = "Fichier : ${updateState.release.apkName}$sizeText",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
                             if (updateState.release.notes.isNotBlank()) {
                                 Text(
-                                    text = updateState.release.notes.take(400),
+                                    text = updateState.release.notes.take(800),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary
+                                    color = TextSecondary,
+                                    modifier = Modifier
+                                        .heightIn(max = 150.dp)
+                                        .verticalScroll(rememberScrollState())
                                 )
                             }
                         }
@@ -500,7 +527,24 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    is UpdateUiState.Error,
+                    is UpdateUiState.Error -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = {
+                                    val repo = settings.githubRepo.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+                                    GitHubUpdateManager.openUrlInBrowser(
+                                        context,
+                                        "https://github.com/$repo/releases"
+                                    )
+                                }
+                            ) {
+                                Text("GitHub")
+                            }
+                            Button(onClick = onCheckUpdates) {
+                                Text("Revérifier")
+                            }
+                        }
+                    }
                     is UpdateUiState.UpToDate -> {
                         Button(onClick = onCheckUpdates) {
                             Text("Revérifier")
@@ -511,13 +555,20 @@ fun SettingsScreen(
             },
             dismissButton = {
                 if (updateState !is UpdateUiState.Downloading) {
-                    TextButton(
-                        onClick = {
-                            showUpdateDialog = false
-                            onDismissUpdateDialog()
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (updateState is UpdateUiState.Available) {
+                            TextButton(onClick = onCheckUpdates) {
+                                Text("Revérifier")
+                            }
                         }
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
+                        TextButton(
+                            onClick = {
+                                showUpdateDialog = false
+                                onDismissUpdateDialog()
+                            }
+                        ) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
                     }
                 }
             }

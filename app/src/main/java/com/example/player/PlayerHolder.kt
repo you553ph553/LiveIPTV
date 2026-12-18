@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.example.data.BufferPreset
 import com.example.data.NetworkClient
 import com.example.service.KeepAliveService
@@ -45,6 +46,7 @@ object PlayerHolder {
 
         val app = context.applicationContext
         val loadControl = DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
             .setBufferDurationsMs(
                 bufferPreset.minBufferMs,
                 bufferPreset.maxBufferMs,

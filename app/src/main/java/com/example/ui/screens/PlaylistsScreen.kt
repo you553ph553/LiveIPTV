@@ -135,7 +135,9 @@ fun PlaylistsScreen(
     onPlayChannel: (ChannelEntity) -> Unit,
     onRefreshPlaylist: (PlaylistEntity) -> Unit,
     onRenamePlaylist: (PlaylistEntity, String) -> Unit,
-    onDeletePlaylist: (PlaylistEntity) -> Unit
+    onDeletePlaylist: (PlaylistEntity) -> Unit,
+    updateBadgeTag: String? = null,
+    onClickUpdateBadge: () -> Unit = onNavigateSettings
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
@@ -192,7 +194,9 @@ fun PlaylistsScreen(
                     onNavigateFavorites = onNavigateFavorites,
                     onNavigateMultiView = onNavigateMultiView,
                     onNavigateRecordings = onNavigateRecordings,
-                    onNavigateSettings = onNavigateSettings
+                    onNavigateSettings = onNavigateSettings,
+                    updateBadgeTag = updateBadgeTag,
+                    onClickUpdateBadge = onClickUpdateBadge
                 )
 
                 if (isBusy) {
@@ -817,7 +821,7 @@ fun ChannelThumbBox(
                 val request = remember(activeUrl) {
                     ImageRequest.Builder(context)
                         .data(activeUrl)
-                        .size(192, 112)
+                        .size(160, 96)
                         .crossfade(false)
                         .build()
                 }

@@ -131,7 +131,9 @@ fun ChannelsScreen(
     onOpenChannel: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onStartRecording: (ChannelEntity) -> Unit,
-    onOpenMultiViewChannel: ((ChannelEntity) -> Unit)? = null
+    onOpenMultiViewChannel: ((ChannelEntity) -> Unit)? = null,
+    updateBadgeTag: String? = null,
+    onClickUpdateBadge: () -> Unit = onNavigateSettings
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var channelOptionsTarget by remember { mutableStateOf<ChannelEntity?>(null) }
@@ -193,7 +195,9 @@ fun ChannelsScreen(
                         onNavigateFavorites = onNavigateFavorites,
                         onNavigateMultiView = onNavigateMultiView,
                         onNavigateRecordings = onNavigateRecordings,
-                        onNavigateSettings = onNavigateSettings
+                        onNavigateSettings = onNavigateSettings,
+                        updateBadgeTag = updateBadgeTag,
+                        onClickUpdateBadge = onClickUpdateBadge
                     )
                 }
 

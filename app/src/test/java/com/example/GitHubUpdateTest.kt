@@ -118,4 +118,25 @@ class GitHubUpdateTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun extractTagsFromAtomXml_andParseContentRangeTotalSize_workCorrectly() {
+        val atomXml = """
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <link rel="alternate" href="https://github.com/you553ph553/LiveIPTV/releases/tag/v3.7"/>
+              </entry>
+              <entry>
+                <link rel="alternate" href="https://github.com/you553ph553/LiveIPTV/releases/tag/v3.6"/>
+              </entry>
+            </feed>
+        """.trimIndent()
+        assertEquals(
+            listOf("v3.7", "v3.6"),
+            GitHubUpdateManager.extractTagsFromAtomXml(atomXml, "you553ph553/LiveIPTV")
+        )
+        assertEquals(18452310L, GitHubUpdateManager.parseContentRangeTotalSize("bytes 0-0/18452310"))
+        assertEquals(0L, GitHubUpdateManager.parseContentRangeTotalSize("bytes 0-0/*"))
+        assertEquals(0L, GitHubUpdateManager.parseContentRangeTotalSize(null))
+    }
 }

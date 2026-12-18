@@ -15,12 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
@@ -55,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.ChannelEntity
+import com.example.data.UpdateUiState
 import com.example.player.PlayerHolder
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
@@ -135,7 +134,7 @@ private fun LiveIptvNavHost(
     var minSplashElapsed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        delay(300L)
+        delay(1000L)
         minSplashElapsed = true
     }
 
@@ -159,6 +158,9 @@ private fun LiveIptvNavHost(
     }
 
     var multiLauncherInitialChannelId by remember { mutableStateOf<Long?>(null) }
+    var openUpdateDialogPending by remember { mutableStateOf(false) }
+    val globalUpdateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val availableUpdateTag = (globalUpdateState as? UpdateUiState.Available)?.release?.tagName
     var screenKeyHandler by remember { mutableStateOf<((KeyEvent) -> Boolean)?>(null) }
     val isModalOpen = multiLauncherInitialChannelId != null
 
@@ -248,7 +250,12 @@ private fun LiveIptvNavHost(
                 },
                 onRefreshPlaylist = { playlist -> viewModel.refreshPlaylist(playlist.id) },
                 onRenamePlaylist = { playlist, newName -> viewModel.renamePlaylist(playlist.id, newName) },
-                onDeletePlaylist = { playlist -> viewModel.deletePlaylist(playlist.id) }
+                onDeletePlaylist = { playlist -> viewModel.deletePlaylist(playlist.id) },
+                updateBadgeTag = availableUpdateTag,
+                onClickUpdateBadge = {
+                    openUpdateDialogPending = true
+                    navigateTopTab(SettingsRoute)
+                }
             )
         }
 
@@ -294,7 +301,12 @@ private fun LiveIptvNavHost(
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onStartRecording = viewModel::toggleRecording,
-                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) }
+                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) },
+                updateBadgeTag = availableUpdateTag,
+                onClickUpdateBadge = {
+                    openUpdateDialogPending = true
+                    navigateTopTab(SettingsRoute)
+                }
             )
         }
 
@@ -339,7 +351,12 @@ private fun LiveIptvNavHost(
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onStartRecording = viewModel::toggleRecording,
-                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) }
+                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) },
+                updateBadgeTag = availableUpdateTag,
+                onClickUpdateBadge = {
+                    openUpdateDialogPending = true
+                    navigateTopTab(SettingsRoute)
+                }
             )
         }
 
@@ -526,7 +543,9 @@ private fun LiveIptvNavHost(
                 onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
                 onOpenInstallPermission = viewModel::openInstallPermissionSettings,
                 onRetryInstallUpdate = viewModel::retryInstallDownloadedApk,
-                onDismissUpdateDialog = viewModel::resetUpdateState
+                onDismissUpdateDialog = viewModel::resetUpdateState,
+                autoOpenUpdateDialog = openUpdateDialogPending,
+                onConsumeAutoOpenUpdate = { openUpdateDialogPending = false }
             )
         }
     }
@@ -600,13 +619,11 @@ private fun SplashBannerScreen() {
             .testTag("splash_screen")
     ) {
         Image(
-            painter = painterResource(R.drawable.banner),
+            painter = painterResource(R.drawable.img_splash_hd_1797618395277),
             contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Fit,
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .fillMaxSize()
                 .testTag("splash_banner_image")
         )
     }

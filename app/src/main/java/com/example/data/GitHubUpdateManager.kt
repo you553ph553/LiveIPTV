@@ -44,7 +44,8 @@ data class GitHubReleaseInfo(
     val notes: String,
     val apkUrl: String,
     val apkName: String,
-    val apkSizeBytes: Long
+    val apkSizeBytes: Long,
+    val releasePageUrl: String = ""
 )
 
 sealed interface UpdateUiState {
@@ -149,57 +150,91 @@ object GitHubUpdateManager {
                     "Configurez d'abord votre dépôt GitHub (ex: you553ph553/LiveIPTV)."
                 }
 
-                val apiRelease = runCatching { fetchLatestReleaseFromApi(repoSlug) }.getOrNull()
-                if (apiRelease != null) {
-                    return@runCatching apiRelease
+                var lastApiStatus = 0
+                val apiResult = fetchLatestReleaseFromApi(repoSlug) { code -> lastApiStatus = code }
+                if (apiResult != null) {
+                    return@runCatching apiResult
                 }
 
-                fetchLatestReleaseFromWeb(repoSlug)
-                    ?: throw IOException("Aucune release avec fichier APK trouvée sur $repoSlug.")
+                val webResult = runCatching { fetchLatestReleaseFromWeb(repoSlug) }.getOrNull()
+                if (webResult != null) {
+                    return@runCatching webResult
+                }
+
+                val atomResult = runCatching { fetchLatestReleaseFromAtom(repoSlug) }.getOrNull()
+                if (atomResult != null) {
+                    return@runCatching atomResult
+                }
+
+                val errorMsg = when (lastApiStatus) {
+                    404 -> "Dépôt GitHub $repoSlug introuvable ou privé."
+                    403 -> "Limite d'API GitHub atteinte et aucun APK trouvé sur les pages Releases de $repoSlug."
+                    0 -> "Impossible de joindre GitHub. Vérifiez la connexion Internet."
+                    else -> "Aucune release avec fichier APK trouvée sur $repoSlug (HTTP $lastApiStatus)."
+                }
+                throw IOException(errorMsg)
             }
         }
 
-    private fun fetchLatestReleaseFromApi(repoSlug: String): GitHubReleaseInfo? {
-        val listJson = fetchText(
-            url = "https://api.github.com/repos/$repoSlug/releases?per_page=15",
-            accept = "application/vnd.github+json"
+    private fun fetchLatestReleaseFromApi(
+        repoSlug: String,
+        onStatusCode: (Int) -> Unit = {}
+    ): GitHubReleaseInfo? {
+        val listResp = fetchTextWithStatus(
+            url = "https://api.github.com/repos/$repoSlug/releases?per_page=20",
+            accept = "application/vnd.github+json",
+            extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
         )
-        if (!listJson.isNullOrBlank()) {
-            val parsedList = parseReleasesApiJson(listJson)
-            if (parsedList.isNotEmpty()) {
-                return parsedList.maxWithOrNull { a, b ->
-                    compareVersionParts(parseVersionParts(a.tagName), parseVersionParts(b.tagName))
+        if (listResp != null) {
+            onStatusCode(listResp.first)
+            val listJson = listResp.second
+            if (!listJson.isNullOrBlank()) {
+                val parsedList = parseReleasesApiJson(listJson, repoSlug)
+                if (parsedList.isNotEmpty()) {
+                    return parsedList.maxWithOrNull { a, b ->
+                        compareVersionParts(parseVersionParts(a.tagName), parseVersionParts(b.tagName))
+                    }
                 }
+            }
+            if (listResp.first == 403 || listResp.first == 404) {
+                return null
             }
         }
 
-        val latestJson = fetchText(
+        val latestResp = fetchTextWithStatus(
             url = "https://api.github.com/repos/$repoSlug/releases/latest",
-            accept = "application/vnd.github+json"
+            accept = "application/vnd.github+json",
+            extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
         ) ?: return null
+        onStatusCode(latestResp.first)
+        val latestJson = latestResp.second ?: return null
 
-        val obj = jsonParser.parseToJsonElement(latestJson).jsonObject
-        return parseSingleReleaseApiObject(obj)
+        return runCatching {
+            val obj = jsonParser.parseToJsonElement(latestJson).jsonObject
+            parseSingleReleaseApiObject(obj, repoSlug)
+        }.getOrNull()
     }
 
-    internal fun parseReleasesApiJson(rawJson: String): List<GitHubReleaseInfo> {
+    internal fun parseReleasesApiJson(rawJson: String, repoSlug: String = DEFAULT_GITHUB_REPO): List<GitHubReleaseInfo> {
         return runCatching {
             val arr: JsonArray = jsonParser.parseToJsonElement(rawJson).jsonArray
             arr.mapNotNull { elem ->
                 val obj = elem.jsonObject
                 if (obj["draft"]?.jsonPrimitive?.booleanOrNull == true) return@mapNotNull null
-                parseSingleReleaseApiObject(obj)
+                parseSingleReleaseApiObject(obj, repoSlug)
             }
         }.getOrDefault(emptyList())
     }
 
-    private fun parseSingleReleaseApiObject(releaseObj: JsonObject): GitHubReleaseInfo? {
+    private fun parseSingleReleaseApiObject(releaseObj: JsonObject, repoSlug: String): GitHubReleaseInfo? {
         val tagName = releaseObj["tag_name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: releaseObj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: return null
         val cleanVersion = tagName.trim().removePrefix("v").removePrefix("V")
         val releaseName = releaseObj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: tagName
         val notes = releaseObj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val htmlUrl = releaseObj["html_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/$repoSlug/releases/tag/$tagName"
 
         val assets = releaseObj["assets"]?.jsonArray ?: return null
         val apkAssets = assets.mapNotNull { elem ->
@@ -214,7 +249,8 @@ object GitHubUpdateManager {
                     notes = notes,
                     apkUrl = ensureHttpsGithubUrl(url),
                     apkName = name,
-                    apkSizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    apkSizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    releasePageUrl = ensureHttpsGithubUrl(htmlUrl)
                 )
             } else {
                 null
@@ -262,7 +298,7 @@ object GitHubUpdateManager {
             .sortedWith { a, b ->
                 compareVersionParts(parseVersionParts(b), parseVersionParts(a))
             }
-            .take(5)
+            .take(8)
 
         for (tag in candidateTags) {
             fetchExpandedAssetsForTag(repoSlug, tag)?.let { return it }
@@ -271,32 +307,91 @@ object GitHubUpdateManager {
         return null
     }
 
+    private fun fetchLatestReleaseFromAtom(repoSlug: String): GitHubReleaseInfo? {
+        val atomXml = fetchText(
+            url = "https://github.com/$repoSlug/releases.atom",
+            accept = "application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8",
+            userAgent = WEB_USER_AGENT
+        ) ?: return null
+        val candidateTags = extractTagsFromAtomXml(atomXml, repoSlug)
+            .sortedWith { a, b ->
+                compareVersionParts(parseVersionParts(b), parseVersionParts(a))
+            }
+            .take(8)
+        for (tag in candidateTags) {
+            fetchExpandedAssetsForTag(repoSlug, tag)?.let { return it }
+            probeDirectConventionApk(repoSlug, tag)?.let { return it }
+        }
+        return null
+    }
+
+    internal fun extractTagsFromAtomXml(xml: String, repoSlug: String): List<String> {
+        val escaped = Regex.escape("/$repoSlug/releases/tag/")
+        val regex = Regex(escaped + """([^"'?#/\\<]+)""", RegexOption.IGNORE_CASE)
+        return regex.findAll(xml)
+            .mapNotNull { m ->
+                val raw = m.groupValues.getOrNull(1)?.trim().orEmpty()
+                if (raw.isEmpty() || raw.equals("latest", ignoreCase = true)) {
+                    null
+                } else {
+                    runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+                }
+            }
+            .distinct()
+            .toList()
+    }
+
+    internal fun parseContentRangeTotalSize(contentRange: String?): Long {
+        if (contentRange.isNullOrBlank()) return 0L
+        val totalPart = contentRange.substringAfter('/', "").trim()
+        return if (totalPart == "*") 0L else totalPart.toLongOrNull() ?: 0L
+    }
+
     private fun probeDirectConventionApk(repoSlug: String, tag: String): GitHubReleaseInfo? {
         val encodedTag = runCatching { java.net.URLEncoder.encode(tag, "UTF-8") }.getOrDefault(tag)
-        val apkName = "LiveIPTV-$tag.apk"
-        val apkUrl = "https://github.com/$repoSlug/releases/download/$encodedTag/$apkName"
-        val headReq = Request.Builder()
-            .url(apkUrl)
-            .head()
-            .header("User-Agent", WEB_USER_AGENT)
-            .build()
-        return runCatching {
-            NetworkClient.okHttp.newCall(headReq).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val contentType = resp.header("Content-Type").orEmpty().lowercase()
-                if (contentType.contains("text/html")) return@use null
-                val sizeBytes = resp.header("Content-Length")?.toLongOrNull() ?: 0L
-                GitHubReleaseInfo(
-                    tagName = tag,
-                    versionName = tag.trim().removePrefix("v").removePrefix("V"),
-                    releaseName = "Live IPTV $tag",
-                    notes = "",
-                    apkUrl = apkUrl,
-                    apkName = apkName,
-                    apkSizeBytes = sizeBytes
-                )
-            }
-        }.getOrNull()
+        val cleanVersion = tag.trim().removePrefix("v").removePrefix("V")
+        val candidateNames = listOf(
+            "LiveIPTV-$tag.apk",
+            "LiveIPTV-$cleanVersion.apk",
+            "app-debug.apk",
+            "app-release.apk"
+        ).distinct()
+
+        for (apkName in candidateNames) {
+            val apkUrl = "https://github.com/$repoSlug/releases/download/$encodedTag/$apkName"
+            // Use Range-GET instead of HEAD because signed GitHub/Azure blob URLs may reject HEAD.
+            val rangeReq = Request.Builder()
+                .url(apkUrl)
+                .get()
+                .header("Range", "bytes=0-0")
+                .header("User-Agent", WEB_USER_AGENT)
+                .build()
+            val found = runCatching {
+                NetworkClient.okHttp.newCall(rangeReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                    if (contentType.contains("text/html")) return@use null
+                    val rangeSize = parseContentRangeTotalSize(resp.header("Content-Range"))
+                    val sizeBytes = if (rangeSize > 0L) {
+                        rangeSize
+                    } else {
+                        resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                    }
+                    GitHubReleaseInfo(
+                        tagName = tag,
+                        versionName = cleanVersion,
+                        releaseName = "Live IPTV $tag",
+                        notes = "",
+                        apkUrl = apkUrl,
+                        apkName = apkName,
+                        apkSizeBytes = sizeBytes,
+                        releasePageUrl = "https://github.com/$repoSlug/releases/tag/$encodedTag"
+                    )
+                }
+            }.getOrNull()
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun fetchExpandedAssetsForTag(repoSlug: String, tag: String): GitHubReleaseInfo? {
@@ -353,7 +448,8 @@ object GitHubUpdateManager {
             notes = "",
             apkUrl = apkUrl,
             apkName = apkName,
-            apkSizeBytes = 0L
+            apkSizeBytes = 0L,
+            releasePageUrl = "https://github.com/$repoSlug/releases/tag/$tag"
         )
     }
 
@@ -374,7 +470,8 @@ object GitHubUpdateManager {
                 notes = "",
                 apkUrl = "https://github.com$matchedPath",
                 apkName = apkName,
-                apkSizeBytes = 0L
+                apkSizeBytes = 0L,
+                releasePageUrl = "https://github.com/$repoSlug/releases/tag/$tag"
             )
         }.toList()
 
@@ -400,6 +497,16 @@ object GitHubUpdateManager {
         userAgent: String = "LiveIPTV/${BuildConfig.VERSION_NAME}",
         extraHeaders: Map<String, String> = emptyMap()
     ): String? {
+        val result = fetchTextWithStatus(url, accept, userAgent, extraHeaders) ?: return null
+        return if (result.first in 200..299) result.second else null
+    }
+
+    private fun fetchTextWithStatus(
+        url: String,
+        accept: String,
+        userAgent: String = "LiveIPTV/${BuildConfig.VERSION_NAME}",
+        extraHeaders: Map<String, String> = emptyMap()
+    ): Pair<Int, String?>? {
         val builder = Request.Builder()
             .url(url)
             .header("Accept", accept)
@@ -407,10 +514,20 @@ object GitHubUpdateManager {
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         return runCatching {
             NetworkClient.okHttp.newCall(builder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                resp.body?.string()
+                val body = if (resp.isSuccessful) resp.body?.string() else null
+                resp.code to body
             }
         }.getOrNull()
+    }
+
+    fun openUrlInBrowser(context: Context, url: String) {
+        val safeUrl = url.trim().ifBlank { "https://github.com/$DEFAULT_GITHUB_REPO/releases" }
+        val activity = findActivity(context)
+        val launcherCtx = activity ?: context.applicationContext
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { launcherCtx.startActivity(intent) }
     }
 
     private fun fetchFinalUrlAndBody(url: String): Pair<String, String>? {

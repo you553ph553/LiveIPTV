@@ -129,6 +129,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 StartupTarget.Home
             }
             if (prefs.githubRepo.isNotBlank()) {
+                kotlinx.coroutines.delay(4_000L)
                 checkForUpdates(silent = true, repoOverride = prefs.githubRepo)
             }
         }
