@@ -188,4 +188,26 @@ class GitHubUpdateTest {
         assertFalse(GitHubUpdateManager.isAllowedGithubDownloadUrl("http://github.com/a/b.apk"))
         assertFalse(GitHubUpdateManager.isAllowedGithubDownloadUrl("https://evil.example.com/a.apk"))
     }
+
+    @Test
+    fun toFriendlyError_mapsNetworkTimeoutStorageAndPreservesUpdateException() {
+        val networkErr = GitHubUpdateManager.toFriendlyError(java.net.UnknownHostException("github.com"))
+        assertEquals("Connexion Internet requise", networkErr.title)
+        assertTrue(networkErr.hint.contains("Wi-Fi"))
+
+        val timeoutErr = GitHubUpdateManager.toFriendlyError(java.net.SocketTimeoutException("Read timed out"))
+        assertEquals("Délai dépassé", timeoutErr.title)
+
+        val storageErr = GitHubUpdateManager.toFriendlyError(java.io.IOException("write failed: ENOSPC (No space left on device)"))
+        assertEquals("Stockage insuffisant", storageErr.title)
+
+        val custom = com.example.data.UpdateErrorInfo(
+            title = "Titre personnalisé",
+            message = "Explication claire",
+            hint = "Action conseillée",
+            technicalDetail = "HTTP 404"
+        )
+        val preserved = GitHubUpdateManager.toFriendlyError(com.example.data.UpdateException(custom))
+        assertEquals(custom, preserved)
+    }
 }

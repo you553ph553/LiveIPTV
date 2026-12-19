@@ -19,6 +19,12 @@ enum class AspectMode(val label: String) {
     FILL("Étirer")
 }
 
+enum class ThemeMode(val label: String, val description: String) {
+    DARK("Sombre", "Confort TV dans la pénombre"),
+    LIGHT("Clair", "Contraste lumineux en plein jour"),
+    SYSTEM("Système", "Suit le thème d'Android")
+}
+
 enum class BufferPreset(
     val label: String,
     val minBufferMs: Int,
@@ -44,7 +50,8 @@ data class AppSettings(
     val showLogos: Boolean = true,
     val bufferPreset: BufferPreset = BufferPreset.LOW,
     val recLimitMinutes: Int = 0,
-    val githubRepo: String = BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+    val githubRepo: String = BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO },
+    val themeMode: ThemeMode = ThemeMode.DARK
 )
 
 class SettingsStore(private val context: Context) {
@@ -62,6 +69,7 @@ class SettingsStore(private val context: Context) {
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val DEFAULT_PLAYLIST_SEEDED_V33 = booleanPreferencesKey("default_playlist_seeded_v34")
     }
 
@@ -73,6 +81,10 @@ class SettingsStore(private val context: Context) {
         val buffer = prefs[Keys.BUFFER_PRESET]?.let { name ->
             BufferPreset.entries.firstOrNull { it.name == name }
         } ?: BufferPreset.LOW
+
+        val themeMode = prefs[Keys.THEME_MODE]?.let { name ->
+            ThemeMode.entries.firstOrNull { it.name == name }
+        } ?: ThemeMode.DARK
 
         val defaultUa = "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)"
         val savedRepo = prefs[Keys.GITHUB_REPO]?.trim().orEmpty()
@@ -92,7 +104,8 @@ class SettingsStore(private val context: Context) {
             showLogos = prefs[Keys.SHOW_LOGOS] ?: true,
             bufferPreset = buffer,
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
-            githubRepo = resolvedRepo
+            githubRepo = resolvedRepo,
+            themeMode = themeMode
         )
     }
 
@@ -152,5 +165,9 @@ class SettingsStore(private val context: Context) {
     suspend fun setGithubRepo(repo: String) {
         val normalized = GitHubUpdateManager.normalizeRepoSlug(repo)
         context.settingsDataStore.edit { it[Keys.GITHUB_REPO] = normalized }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.settingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 }

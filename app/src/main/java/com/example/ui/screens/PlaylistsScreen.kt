@@ -95,17 +95,10 @@ import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-private val HomeBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
-private val HeroBannerBrush = Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
-private val OutlineSubtleColor = Color(0xFF232938)
-private val UnfocusedBorder = BorderStroke(1.dp, OutlineSubtleColor)
-private val FocusedBorder2 = BorderStroke(2.dp, Color.White)
-private val FocusedBorder3 = BorderStroke(3.dp, Color.White)
-private val ThumbBgColor = Color(0xFF0E1014)
-private val ThumbIconTint = Color(0xFF5F6368)
 private val ThumbBoxShape = RoundedCornerShape(10.dp)
 
 @Composable
@@ -163,15 +156,19 @@ fun PlaylistsScreen(
         else -> "BIENVENUE"
     }
 
+    val bgTop = CinemaBackgroundTop
+    val bgBottom = CinemaBackground
+    val homeBgBrush = remember(bgTop, bgBottom) { Brush.verticalGradient(colors = listOf(bgTop, bgBottom)) }
+
     Scaffold(
-        containerColor = CinemaBackground,
+        containerColor = bgBottom,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(HomeBgBrush)
+                .background(homeBgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -233,7 +230,7 @@ fun PlaylistsScreen(
                                 enabled = !isBusy,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BroadcastBlue,
-                                    contentColor = Color(0xFF0E1014)
+                                    contentColor = LocalAppColors.current.onPrimaryAction
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -506,11 +503,16 @@ private fun HeroBannerCard(
 ) {
     var btnFocused by remember { mutableStateOf(false) }
 
+    val palette = LocalAppColors.current
+    val heroBannerBrush = remember(palette.heroStart, palette.heroEnd) {
+        Brush.horizontalGradient(colors = listOf(palette.heroStart, palette.heroEnd))
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(HeroBannerBrush)
+            .background(heroBannerBrush)
     ) {
         val isCompact = maxWidth < 560.dp
         if (isCompact) {
@@ -550,14 +552,14 @@ private fun HeroBannerCard(
                         Text(
                             text = channel?.name ?: "Ajoutez votre première liste m3u",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
+                            color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = channel?.groupTitle ?: "Par adresse (URL) ou depuis un fichier",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFB8C0CC),
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -567,11 +569,12 @@ private fun HeroBannerCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val palette = LocalAppColors.current
                     Button(
                         onClick = onAction,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (btnFocused) Color.White else BroadcastBlue,
-                            contentColor = Color(0xFF07090D)
+                            containerColor = if (btnFocused) palette.focusBorder else BroadcastBlue,
+                            contentColor = if (btnFocused) palette.onFocusPill else palette.onPrimaryAction
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -595,7 +598,7 @@ private fun HeroBannerCard(
                             onClick = onOpenGrid,
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = CinemaSurfaceElevated,
-                                contentColor = Color.White
+                                contentColor = TextPrimary
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -645,7 +648,7 @@ private fun HeroBannerCard(
                     Text(
                         text = channel?.name ?: "Ajoutez votre première liste m3u",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White,
+                        color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -653,18 +656,19 @@ private fun HeroBannerCard(
                     Text(
                         text = channel?.groupTitle ?: "Par adresse (URL) ou depuis un fichier",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFFB8C0CC),
+                        color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.width(16.dp))
+                val palette = LocalAppColors.current
                 if (channel != null) {
                     FilledTonalButton(
                         onClick = onOpenGrid,
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = CinemaSurfaceElevated,
-                            contentColor = Color.White
+                            contentColor = TextPrimary
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -680,8 +684,8 @@ private fun HeroBannerCard(
                 Button(
                     onClick = onAction,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (btnFocused) Color.White else BroadcastBlue,
-                        contentColor = Color(0xFF0E1014)
+                        containerColor = if (btnFocused) palette.focusBorder else BroadcastBlue,
+                        contentColor = if (btnFocused) palette.onFocusPill else palette.onPrimaryAction
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -712,10 +716,14 @@ private fun HomeChannelCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(3.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) FocusedBorder3 else UnfocusedBorder,
+        border = if (isFocused) focusedBorder else unfocusedBorder,
         modifier = Modifier
             .width(196.dp)
             .onFocusChanged { isFocused = it.isFocused }
@@ -760,8 +768,9 @@ fun ChannelThumbBox(
     channelName: String? = null,
     channelGroup: String? = null,
     tvgId: String? = null,
-    containerColor: Color = ThumbBgColor
+    containerColor: Color = LocalAppColors.current.thumbBg
 ) {
+    val thumbIconTint = LocalAppColors.current.thumbIconTint
     val context = LocalContext.current
     val normalizedDirect = remember(logoUrl) { ChannelLogoResolver.normalizeLogoUrl(logoUrl) }
 
@@ -806,7 +815,7 @@ fun ChannelThumbBox(
                 Icon(
                     imageVector = AppIcons.Tv,
                     contentDescription = null,
-                    tint = ThumbIconTint
+                    tint = thumbIconTint
                 )
             }
             if (!activeUrl.isNullOrBlank()) {
@@ -857,10 +866,14 @@ private fun PlaylistRowCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) FocusedBorder2 else UnfocusedBorder,
+        border = if (isFocused) focusedBorder else unfocusedBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -890,7 +903,7 @@ private fun PlaylistRowCard(
                             AppIcons.Public
                         },
                         contentDescription = null,
-                        tint = if (isFocused) Color(0xFF0E1014) else BroadcastBlue
+                        tint = if (isFocused) LocalAppColors.current.onPrimaryAction else BroadcastBlue
                     )
                 }
             }

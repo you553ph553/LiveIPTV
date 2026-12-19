@@ -49,11 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.player.VideoQualityHelper
 import com.example.player.VideoQualityOption
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 
 @Composable
@@ -65,6 +61,7 @@ fun PlayerQualityDialog(
     onSelectQuality: (VideoQualityOption?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     val activeOptionFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
     val hasMultiple = qualities.size > 1
@@ -78,14 +75,14 @@ fun PlayerQualityDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB805070A))
+            .background(palette.scrimOverlay)
             .testTag("player_quality_dialog"),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = CinemaSurface,
-            border = BorderStroke(1.dp, Color(0xFF283247)),
+            color = palette.surface,
+            border = BorderStroke(1.dp, palette.outlineSubtle),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 20.dp)
@@ -104,14 +101,14 @@ fun PlayerQualityDialog(
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
-                        tint = BroadcastBlue,
+                        tint = palette.broadcastBlue,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.player_quality_title),
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = palette.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
@@ -124,7 +121,7 @@ fun PlayerQualityDialog(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.player_quality_close),
-                            tint = TextSecondary
+                            tint = palette.textSecondary
                         )
                     }
                 }
@@ -147,8 +144,8 @@ fun PlayerQualityDialog(
 
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = CinemaSurfaceElevated,
-                        border = BorderStroke(1.dp, Color(0xFF283247)),
+                        color = palette.surfaceElevated,
+                        border = BorderStroke(1.dp, palette.outlineSubtle),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -159,12 +156,12 @@ fun PlayerQualityDialog(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
+                                color = palette.textPrimary
                             )
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
+                                color = palette.textSecondary
                             )
                         }
                     }
@@ -177,7 +174,7 @@ fun PlayerQualityDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("player_quality_close_button")
                         ) {
-                            Text(stringResource(R.string.player_quality_close), color = BroadcastBlue)
+                            Text(stringResource(R.string.player_quality_close), color = palette.broadcastBlue)
                         }
                     }
                 } else {
@@ -238,17 +235,18 @@ private fun QualityOptionRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
     val containerColor = when {
-        isFocused -> Color(0xFF1F3047)
-        isSelected -> Color(0xFF142438)
-        else -> CinemaSurfaceElevated
+        isFocused -> palette.surfaceElevated
+        isSelected -> palette.broadcastBlue.copy(alpha = 0.14f)
+        else -> palette.surfaceVariant
     }
     val borderColor = when {
-        isFocused -> Color.White
-        isSelected -> BroadcastBlue
-        else -> Color(0xFF283247)
+        isFocused -> palette.focusBorder
+        isSelected -> palette.broadcastBlue
+        else -> palette.outlineSubtle
     }
 
     Surface(
@@ -272,7 +270,7 @@ private fun QualityOptionRow(
                     text = label,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isSelected) BroadcastBlue else TextPrimary,
+                    color = if (isSelected) palette.broadcastBlue else palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -280,7 +278,7 @@ private fun QualityOptionRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = palette.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -290,7 +288,7 @@ private fun QualityOptionRow(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Sélectionnée",
-                    tint = BroadcastBlue,
+                    tint = palette.broadcastBlue,
                     modifier = Modifier.size(22.dp)
                 )
             }

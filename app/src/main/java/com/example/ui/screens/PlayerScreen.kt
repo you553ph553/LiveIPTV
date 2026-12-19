@@ -1281,7 +1281,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.action_back),
-                        tint = TextPrimary
+                        tint = Color.White
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1289,12 +1289,12 @@ private fun LeanbackPlayerChannelGridOverlay(
                     Text(
                         text = "Grille des chaînes (${filteredChannels.size})",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary
+                        color = Color.White
                     )
                     Text(
                         text = "Flèches : parcourir  •  OK : zapper  •  Jaune : favori  •  Rouge : enregistrer",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = Color(0xFFB8C0CC),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1304,8 +1304,8 @@ private fun LeanbackPlayerChannelGridOverlay(
                     Surface(
                         onClick = { pickerQuery = "" },
                         shape = RoundedCornerShape(20.dp),
-                        color = CinemaSurfaceElevated,
-                        border = BorderStroke(1.dp, BroadcastBlue),
+                        color = Color(0xFF1E2433),
+                        border = BorderStroke(1.dp, Color(0xFF60A5FA)),
                         modifier = Modifier.height(44.dp)
                     ) {
                         Row(
@@ -1315,14 +1315,14 @@ private fun LeanbackPlayerChannelGridOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Effacer",
-                                tint = BroadcastBlue,
+                                tint = Color(0xFF60A5FA),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = pickerQuery,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
+                                color = Color.White,
                                 maxLines = 1
                             )
                         }
@@ -1334,10 +1334,10 @@ private fun LeanbackPlayerChannelGridOverlay(
                 Surface(
                     onClick = { showSearchDialog = true },
                     shape = RoundedCornerShape(22.dp),
-                    color = if (isSearchFocused) BroadcastBlue else CinemaSurfaceElevated,
+                    color = if (isSearchFocused) Color(0xFF60A5FA) else Color(0xFF1E2433),
                     border = BorderStroke(
                         if (isSearchFocused) 2.dp else 1.dp,
-                        if (isSearchFocused) Color.White else Color(0xFF283247)
+                        if (isSearchFocused) Color.White else Color(0xFF334155)
                     ),
                     modifier = Modifier
                         .height(44.dp)
@@ -1353,14 +1353,14 @@ private fun LeanbackPlayerChannelGridOverlay(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = if (isSearchFocused) Color(0xFF07090D) else BroadcastBlue,
+                            tint = if (isSearchFocused) Color(0xFF07090D) else Color(0xFF60A5FA),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Rechercher",
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (isSearchFocused) Color(0xFF07090D) else TextPrimary,
+                            color = if (isSearchFocused) Color(0xFF07090D) else Color.White,
                             fontWeight = FontWeight.SemiBold
                         )
                     }

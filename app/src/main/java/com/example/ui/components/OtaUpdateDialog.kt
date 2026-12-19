@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,13 +49,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.UpdateUiState
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
-import com.example.ui.theme.LiveEmerald
-import com.example.ui.theme.RecordingRed
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -71,8 +64,10 @@ fun OtaUpdateDialog(
     onOpenGithub: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     val primaryActionFocus = remember { FocusRequester() }
     val isDownloading = updateState is UpdateUiState.Downloading
+    var showTechDetails by remember(updateState) { mutableStateOf(false) }
 
     LaunchedEffect(updateState::class) {
         delay(80L)
@@ -93,17 +88,18 @@ fun OtaUpdateDialog(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xA605070A))
+                .background(palette.scrimOverlay)
                 .padding(horizontal = 24.dp, vertical = 18.dp)
                 .testTag("ota_update_dialog")
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = CinemaSurface,
-                border = BorderStroke(1.dp, Color(0xFF283247)),
+                color = palette.surface,
+                border = BorderStroke(1.dp, palette.outlineSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 540.dp)
+                    .widthIn(max = 560.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -116,35 +112,37 @@ fun OtaUpdateDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(
-                                    color = when (updateState) {
-                                        is UpdateUiState.Error -> Color(0x28FF5252)
-                                        is UpdateUiState.UpToDate,
-                                        is UpdateUiState.ReadyToInstall -> Color(0x2634D399)
-                                        else -> Color(0x264DA3FF)
-                                    },
-                                    shape = RoundedCornerShape(12.dp)
-                                )
+                        val iconBg = when (updateState) {
+                            is UpdateUiState.Error -> palette.errorContainer
+                            is UpdateUiState.UpToDate,
+                            is UpdateUiState.ReadyToInstall -> palette.successContainer
+                            is UpdateUiState.NeedsInstallPermission -> palette.warningContainer
+                            else -> palette.broadcastBlue.copy(alpha = 0.14f)
+                        }
+                        val iconTint = when (updateState) {
+                            is UpdateUiState.Error -> palette.recordingRed
+                            is UpdateUiState.UpToDate,
+                            is UpdateUiState.ReadyToInstall -> palette.liveEmerald
+                            is UpdateUiState.NeedsInstallPermission -> palette.warningText
+                            else -> palette.broadcastBlue
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = iconBg,
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(
-                                imageVector = when (updateState) {
-                                    is UpdateUiState.UpToDate -> Icons.Rounded.Check
-                                    is UpdateUiState.Error -> AppIcons.WarningAmber
-                                    else -> AppIcons.SystemUpdate
-                                },
-                                contentDescription = null,
-                                tint = when (updateState) {
-                                    is UpdateUiState.Error -> RecordingRed
-                                    is UpdateUiState.UpToDate,
-                                    is UpdateUiState.ReadyToInstall -> LiveEmerald
-                                    else -> BroadcastBlue
-                                },
-                                modifier = Modifier.size(24.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = when (updateState) {
+                                        is UpdateUiState.UpToDate -> Icons.Rounded.Check
+                                        is UpdateUiState.Error -> AppIcons.WarningAmber
+                                        else -> AppIcons.SystemUpdate
+                                    },
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -155,11 +153,11 @@ fun OtaUpdateDialog(
                                     is UpdateUiState.ReadyToInstall -> "Mise à jour prête"
                                     is UpdateUiState.NeedsInstallPermission -> "Autorisation requise"
                                     is UpdateUiState.UpToDate -> "Application à jour"
-                                    is UpdateUiState.Error -> "Erreur de mise à jour"
+                                    is UpdateUiState.Error -> updateState.title
                                     else -> stringResource(R.string.update_section_title)
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = TextPrimary,
+                                color = palette.textPrimary,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -167,7 +165,7 @@ fun OtaUpdateDialog(
                             Text(
                                 text = githubRepo,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
+                                color = palette.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -181,11 +179,11 @@ fun OtaUpdateDialog(
                             Text(
                                 text = "Vérification de la dernière release sur GitHub…",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = TextSecondary
+                                color = palette.textSecondary
                             )
                             LinearProgressIndicator(
-                                color = BroadcastBlue,
-                                trackColor = CinemaSurfaceElevated,
+                                color = palette.broadcastBlue,
+                                trackColor = palette.surfaceElevated,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
@@ -195,14 +193,14 @@ fun OtaUpdateDialog(
                         is UpdateUiState.UpToDate -> {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = CinemaSurfaceElevated,
-                                border = BorderStroke(1.dp, Color(0x4434D399)),
+                                color = palette.successContainer,
+                                border = BorderStroke(1.dp, palette.successBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = "Vous utilisez déjà la dernière version (v${updateState.currentVersion}).\nDernière release GitHub : ${updateState.latestVersion}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = LiveEmerald,
+                                    color = palette.liveEmerald,
                                     modifier = Modifier.padding(14.dp)
                                 )
                             }
@@ -218,8 +216,8 @@ fun OtaUpdateDialog(
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = CinemaSurfaceElevated,
-                                border = BorderStroke(1.dp, Color(0xFF283247)),
+                                color = palette.surfaceElevated,
+                                border = BorderStroke(1.dp, palette.outlineSubtle),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -233,24 +231,24 @@ fun OtaUpdateDialog(
                                         Text(
                                             text = "v${updateState.currentVersion}",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = TextSecondary
+                                            color = palette.textSecondary
                                         )
                                         Text(
                                             text = "→",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = BroadcastBlue
+                                            color = palette.broadcastBlue
                                         )
                                         Text(
                                             text = rel.tagName,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = LiveEmerald
+                                            color = palette.liveEmerald
                                         )
                                     }
                                     Text(
                                         text = "${rel.apkName} • $sizeLabel",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -258,7 +256,8 @@ fun OtaUpdateDialog(
                                         Text(
                                             text = "Intégrité SHA-256 vérifiée automatiquement",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = BroadcastBlue
+                                            color = palette.broadcastBlue,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -268,18 +267,18 @@ fun OtaUpdateDialog(
                                 Text(
                                     text = "Notes de version",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = TextPrimary
+                                    color = palette.textPrimary
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFF0E131B),
-                                    border = BorderStroke(1.dp, Color(0xFF222B3B)),
+                                    color = palette.panelInset,
+                                    border = BorderStroke(1.dp, palette.outlineSubtle),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         text = rel.notes.take(1500),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
+                                        color = palette.textSecondary,
                                         modifier = Modifier
                                             .heightIn(max = 160.dp)
                                             .verticalScroll(rememberScrollState())
@@ -293,15 +292,15 @@ fun OtaUpdateDialog(
                             Text(
                                 text = "Récupération de ${updateState.release.apkName} (${updateState.release.tagName})…",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
+                                color = palette.textSecondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (updateState.totalMb > 0f) {
                                 LinearProgressIndicator(
                                     progress = { updateState.progress.coerceIn(0f, 1f) },
-                                    color = BroadcastBlue,
-                                    trackColor = CinemaSurfaceElevated,
+                                    color = palette.broadcastBlue,
+                                    trackColor = palette.surfaceElevated,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(8.dp)
@@ -316,12 +315,12 @@ fun OtaUpdateDialog(
                                         (updateState.progress * 100).toInt().coerceIn(0, 100)
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = BroadcastBlue
+                                    color = palette.broadcastBlue
                                 )
                             } else {
                                 LinearProgressIndicator(
-                                    color = BroadcastBlue,
-                                    trackColor = CinemaSurfaceElevated,
+                                    color = palette.broadcastBlue,
+                                    trackColor = palette.surfaceElevated,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(8.dp)
@@ -331,41 +330,99 @@ fun OtaUpdateDialog(
                                     Text(
                                         text = String.format(Locale.US, "%.1f Mo téléchargés…", updateState.downloadedMb),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = BroadcastBlue
+                                        color = palette.broadcastBlue
                                     )
                                 }
                             }
                         }
 
                         is UpdateUiState.ReadyToInstall -> {
-                            Text(
-                                text = "Le fichier ${updateState.release.tagName} est prêt. L'installation va mettre à jour Live IPTV sans supprimer vos listes ni vos favoris.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.successContainer,
+                                border = BorderStroke(1.dp, palette.successBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Le fichier ${updateState.release.tagName} est prêt. L'installation va mettre à jour Live IPTV sans supprimer vos listes ni vos favoris.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
                         }
 
                         is UpdateUiState.NeedsInstallPermission -> {
-                            Text(
-                                text = "Pour installer la mise à jour sur Android TV, autorisez « Installer des applications inconnues » pour Live IPTV dans les paramètres système, puis revenez ici.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.warningContainer,
+                                border = BorderStroke(1.dp, palette.warningText.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Pour installer la mise à jour sur Android TV, autorisez « Installer des applications inconnues » pour Live IPTV dans les paramètres système. L'installation reprendra automatiquement à votre retour.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
                         }
 
                         is UpdateUiState.Error -> {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0x22FF5252),
-                                border = BorderStroke(1.dp, Color(0x66FF5252)),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.errorContainer,
+                                border = BorderStroke(1.dp, palette.errorBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("ota_error_card")
                             ) {
-                                Text(
-                                    text = updateState.message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = RecordingRed,
-                                    modifier = Modifier.padding(12.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = updateState.message,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.textPrimary
+                                    )
+                                    if (updateState.hint.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = palette.surface.copy(alpha = 0.85f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Conseil : ${updateState.hint}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = palette.textSecondary,
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    }
+                                    if (!updateState.technicalDetail.isNullOrBlank()) {
+                                        Surface(
+                                            onClick = { showTechDetails = !showTechDetails },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = palette.panelInset,
+                                            modifier = Modifier.testTag("ota_error_details_toggle")
+                                        ) {
+                                            Text(
+                                                text = if (showTechDetails) {
+                                                    "Détail : ${updateState.technicalDetail}"
+                                                } else {
+                                                    "Afficher le détail technique"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textSecondary,
+                                                maxLines = if (showTechDetails) 3 else 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -374,7 +431,7 @@ fun OtaUpdateDialog(
                     if (!isDownloading) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             when (updateState) {
@@ -482,15 +539,25 @@ private fun OtaPrimaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
+    val bg = when {
+        isFocused && palette.isDark -> palette.textPrimary
+        isFocused -> palette.textPrimary
+        else -> palette.broadcastBlue
+    }
+    val fg = when {
+        isFocused -> palette.onFocusPill
+        else -> palette.onPrimaryAction
+    }
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (isFocused) Color.White else BroadcastBlue,
-            contentColor = Color(0xFF0A0D12)
+            containerColor = bg,
+            contentColor = fg
         ),
-        border = if (isFocused) BorderStroke(2.dp, BroadcastBlue) else null,
+        border = if (isFocused) BorderStroke(2.dp, palette.broadcastBlue) else null,
         modifier = modifier
             .heightIn(min = 48.dp)
             .onFocusChanged { isFocused = it.isFocused }
@@ -511,11 +578,15 @@ private fun OtaSecondaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(if (isFocused) 2.dp else 1.dp, if (isFocused) Color.White else Color(0xFF39465E)),
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle
+        ),
         modifier = modifier
             .heightIn(min = 48.dp)
             .onFocusChanged { isFocused = it.isFocused }
@@ -523,7 +594,7 @@ private fun OtaSecondaryButton(
     ) {
         Text(
             text = label,
-            color = if (isFocused) Color.White else TextSecondary,
+            color = if (isFocused) palette.textPrimary else palette.textSecondary,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )

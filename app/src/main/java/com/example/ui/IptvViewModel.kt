@@ -20,6 +20,7 @@ import com.example.data.RecordingEntity
 import com.example.data.RecordingProgress
 import com.example.data.SettingsStore
 import com.example.data.StreamRecorder
+import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
 import com.example.player.PlayerHolder
 import kotlinx.coroutines.Dispatchers
@@ -214,8 +215,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { err ->
                 if (!silent) {
+                    val info = GitHubUpdateManager.toFriendlyError(err, "Vérification impossible")
                     _updateState.value = UpdateUiState.Error(
-                        err.message ?: "Impossible de vérifier les mises à jour GitHub"
+                        message = info.message,
+                        title = info.title,
+                        hint = info.hint,
+                        technicalDetail = info.technicalDetail
                     )
                 }
             }
@@ -242,8 +247,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { file ->
                 launchApkInstall(launcherCtx, release, file)
             }.onFailure { err ->
+                val info = GitHubUpdateManager.toFriendlyError(err, "Téléchargement interrompu")
                 _updateState.value = UpdateUiState.Error(
-                    err.message ?: "Échec du téléchargement de la mise à jour"
+                    message = info.message,
+                    title = info.title,
+                    hint = info.hint,
+                    technicalDetail = info.technicalDetail
                 )
             }
         }
@@ -276,7 +285,16 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             apkFile = apkFile
         ) { postError ->
             if (!postError.isNullOrBlank()) {
-                _updateState.value = UpdateUiState.Error(postError)
+                val hint = if (postError.contains("Signature", ignoreCase = true)) {
+                    "Désinstallez l'ancienne version une seule fois pour passer à la série officielle (vos futures mises à jour fonctionneront ensuite sans désinstallation)."
+                } else {
+                    "Vérifiez l'espace libre et les autorisations d'installation, puis réessayez."
+                }
+                _updateState.value = UpdateUiState.Error(
+                    message = postError,
+                    title = "Installation interrompue",
+                    hint = hint
+                )
             }
         }
         when (result.status) {
@@ -288,7 +306,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             }
             InstallLaunchStatus.FAILED -> {
                 _updateState.value = UpdateUiState.Error(
-                    result.errorMessage ?: "Impossible d'ouvrir l'installateur Android."
+                    message = result.errorMessage ?: "Impossible d'ouvrir l'installateur Android.",
+                    title = "Installation impossible",
+                    hint = "Autorisez les sources inconnues dans les paramètres Android ou installez l'APK depuis la page GitHub."
                 )
             }
         }
@@ -644,6 +664,10 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRecLimitMinutes(minutes: Int) {
         viewModelScope.launch { settingsStore.setRecLimitMinutes(minutes) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
     override fun onCleared() {

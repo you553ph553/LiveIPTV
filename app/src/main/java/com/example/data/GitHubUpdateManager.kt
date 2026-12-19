@@ -65,8 +65,22 @@ sealed interface UpdateUiState {
     ) : UpdateUiState
     data class ReadyToInstall(val release: GitHubReleaseInfo, val apkFile: File) : UpdateUiState
     data class NeedsInstallPermission(val release: GitHubReleaseInfo, val apkFile: File) : UpdateUiState
-    data class Error(val message: String) : UpdateUiState
+    data class Error(
+        val message: String,
+        val title: String = "Mise à jour impossible",
+        val hint: String = "",
+        val technicalDetail: String? = null
+    ) : UpdateUiState
 }
+
+data class UpdateErrorInfo(
+    val title: String,
+    val message: String,
+    val hint: String,
+    val technicalDetail: String? = null
+)
+
+class UpdateException(val info: UpdateErrorInfo) : IOException(info.message)
 
 enum class InstallLaunchStatus {
     LAUNCHED,
@@ -208,13 +222,32 @@ object GitHubUpdateManager {
                     return@runCatching atomResult
                 }
 
-                val errorMsg = when (lastApiStatus) {
-                    404 -> "Dépôt GitHub $repoSlug introuvable ou privé."
-                    403 -> "Limite d'API GitHub atteinte et aucun APK trouvé sur les pages Releases de $repoSlug."
-                    0 -> "Impossible de joindre GitHub. Vérifiez la connexion Internet."
-                    else -> "Aucune release avec fichier APK trouvée sur $repoSlug (HTTP $lastApiStatus)."
+                val errorInfo = when (lastApiStatus) {
+                    404 -> UpdateErrorInfo(
+                        title = "Release introuvable",
+                        message = "Aucune version avec fichier APK n'a été trouvée sur le dépôt $repoSlug.",
+                        hint = "Vérifiez que le dépôt est public dans Réglages → Dépôt GitHub, ou réessayez plus tard.",
+                        technicalDetail = "HTTP 404"
+                    )
+                    403 -> UpdateErrorInfo(
+                        title = "Service temporairement saturé",
+                        message = "GitHub limite momentanément les requêtes depuis cette connexion.",
+                        hint = "Patientez quelques minutes avant de réessayer, ou ouvrez la page GitHub.",
+                        technicalDetail = "HTTP 403 (Rate Limit)"
+                    )
+                    0 -> UpdateErrorInfo(
+                        title = "Connexion impossible",
+                        message = "Impossible de joindre GitHub pour vérifier les mises à jour.",
+                        hint = "Vérifiez que votre TV est bien connectée au Wi-Fi ou au câble Ethernet, puis réessayez."
+                    )
+                    else -> UpdateErrorInfo(
+                        title = "Vérification impossible",
+                        message = "GitHub n'a renvoyé aucune mise à jour exploitable pour le moment.",
+                        hint = "Réessayez dans un instant ou consultez directement la page Releases sur GitHub.",
+                        technicalDetail = "HTTP $lastApiStatus"
+                    )
                 }
-                throw IOException(errorMsg)
+                throw UpdateException(errorInfo)
             }
         }
 
@@ -647,7 +680,13 @@ object GitHubUpdateManager {
         runCatching {
             val safeDownloadUrl = ensureHttpsGithubUrl(release.apkUrl)
             if (!isAllowedGithubDownloadUrl(safeDownloadUrl)) {
-                throw IOException("URL de téléchargement non autorisée (seul GitHub HTTPS est accepté).")
+                throw UpdateException(
+                    UpdateErrorInfo(
+                        title = "Lien non sécurisé",
+                        message = "Le lien de téléchargement ne provient pas d'une source GitHub HTTPS vérifiée.",
+                        hint = "Vérifiez le dépôt configuré dans Réglages."
+                    )
+                )
             }
 
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -660,7 +699,13 @@ object GitHubUpdateManager {
             val targetFile = File(updatesDir, safeName)
             val baseCanonical = updatesDir.canonicalPath + File.separator
             if (!targetFile.canonicalPath.startsWith(baseCanonical)) {
-                throw IOException("Nom de fichier APK invalide.")
+                throw UpdateException(
+                    UpdateErrorInfo(
+                        title = "Fichier invalide",
+                        message = "Le nom du fichier de mise à jour n'est pas valide.",
+                        hint = "Ouvrez la page GitHub pour vérifier la release."
+                    )
+                )
             }
 
             val downloadClient = NetworkClient.okHttp.newBuilder()
@@ -677,13 +722,32 @@ object GitHubUpdateManager {
 
             downloadClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw IOException("Téléchargement échoué (HTTP ${resp.code})")
+                    throw UpdateException(
+                        UpdateErrorInfo(
+                            title = "Téléchargement interrompu",
+                            message = "Le serveur n'a pas pu fournir le fichier APK de la version ${release.tagName}.",
+                            hint = "Vérifiez votre connexion Internet et réessayez dans un instant.",
+                            technicalDetail = "HTTP ${resp.code}"
+                        )
+                    )
                 }
                 val contentType = resp.header("Content-Type").orEmpty().lowercase()
                 if (contentType.contains("text/html")) {
-                    throw IOException("Le lien de téléchargement ne pointe pas vers un APK valide.")
+                    throw UpdateException(
+                        UpdateErrorInfo(
+                            title = "Fichier APK introuvable",
+                            message = "Le lien de téléchargement ne pointe pas vers un fichier d'installation valide.",
+                            hint = "La release GitHub est peut-être encore en cours de publication. Réessayez plus tard."
+                        )
+                    )
                 }
-                val body = resp.body ?: throw IOException("Réponse vide")
+                val body = resp.body ?: throw UpdateException(
+                    UpdateErrorInfo(
+                        title = "Téléchargement vide",
+                        message = "Aucune donnée n'a été reçue depuis GitHub.",
+                        hint = "Vérifiez votre réseau et relancez la mise à jour."
+                    )
+                )
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
                 val totalMb = totalBytes / (1024f * 1024f)
 
@@ -716,17 +780,71 @@ object GitHubUpdateManager {
             }
             if (!isValidApkZipFile(targetFile)) {
                 runCatching { targetFile.delete() }
-                throw IOException("Le fichier téléchargé n'est pas un APK valide ou est incomplet.")
+                throw UpdateException(
+                    UpdateErrorInfo(
+                        title = "Téléchargement incomplet",
+                        message = "Le fichier reçu est incomplet ou endommagé.",
+                        hint = "Il a été supprimé automatiquement. Vérifiez votre connexion puis réessayez."
+                    )
+                )
             }
             val expectedHash = release.sha256?.lowercase(Locale.US)
             if (expectedHash != null && digest != null) {
                 val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
                 if (actualHash != expectedHash) {
                     runCatching { targetFile.delete() }
-                    throw IOException("Vérification SHA-256 échouée : fichier APK corrompu ou modifié.")
+                    throw UpdateException(
+                        UpdateErrorInfo(
+                            title = "Vérification de sécurité échouée",
+                            message = "Le fichier téléchargé ne correspond pas à la signature SHA-256 attendue.",
+                            hint = "Le fichier a été supprimé par sécurité. Relancez le téléchargement.",
+                            technicalDetail = "SHA-256 mismatch"
+                        )
+                    )
                 }
             }
             targetFile
+        }
+    }
+
+    fun toFriendlyError(throwable: Throwable?, fallbackTitle: String = "Mise à jour impossible"): UpdateErrorInfo {
+        if (throwable is UpdateException) return throwable.info
+        val raw = throwable?.message.orEmpty()
+        val lower = raw.lowercase(Locale.US)
+        return when {
+            throwable is java.net.UnknownHostException ||
+                throwable is java.net.ConnectException ||
+                throwable is java.net.NoRouteToHostException ||
+                lower.contains("unable to resolve host") ||
+                lower.contains("failed to connect") -> UpdateErrorInfo(
+                title = "Connexion Internet requise",
+                message = "Impossible de contacter GitHub depuis cet appareil.",
+                hint = "Vérifiez votre Wi-Fi ou votre câble Ethernet, puis appuyez sur Réessayer.",
+                technicalDetail = raw.take(120).takeIf { it.isNotBlank() }
+            )
+            throwable is java.net.SocketTimeoutException || lower.contains("timeout") -> UpdateErrorInfo(
+                title = "Délai dépassé",
+                message = "GitHub met trop de temps à répondre.",
+                hint = "Votre connexion semble lente ou instable. Réessayez dans un instant.",
+                technicalDetail = raw.take(120).takeIf { it.isNotBlank() }
+            )
+            lower.contains("enospc") || lower.contains("no space") || lower.contains("storage") -> UpdateErrorInfo(
+                title = "Stockage insuffisant",
+                message = "Il n'y a pas assez d'espace libre pour télécharger la mise à jour.",
+                hint = "Libérez un peu d'espace (enregistrements ou applis inutiles), puis réessayez."
+            )
+            lower.contains("conflict") || lower.contains("incompatible") && lower.contains("signature") -> UpdateErrorInfo(
+                title = "Signature différente",
+                message = "La version installée a été signée avec une autre clé que cette mise à jour.",
+                hint = "Désinstallez l'ancienne version une seule fois pour passer à la série officielle."
+            )
+            else -> UpdateErrorInfo(
+                title = fallbackTitle,
+                message = raw.takeIf { it.isNotBlank() && it.length < 180 && !it.contains("Exception") }
+                    ?: "Une erreur inattendue s'est produite pendant la mise à jour.",
+                hint = "Appuyez sur Réessayer ou consultez la page GitHub.",
+                technicalDetail = raw.take(140).takeIf { it.isNotBlank() }
+            )
         }
     }
 
@@ -936,17 +1054,17 @@ object GitHubUpdateManager {
     private fun formatPackageInstallerError(status: Int, rawMessage: String?): String {
         return when (status) {
             PackageInstaller.STATUS_FAILURE_CONFLICT ->
-                "Conflit de signature avec une ancienne version : désinstallez l'ancienne version une seule fois puis réinstallez."
+                "Signature différente : désinstallez l'ancienne version une seule fois puis réinstallez cette mise à jour."
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                "APK incompatible avec cet appareil."
+                "Cette mise à jour n'est pas compatible avec ce modèle d'appareil."
             PackageInstaller.STATUS_FAILURE_INVALID ->
-                "Package APK invalide ou corrompu."
+                "Le fichier d'installation est invalide ou endommagé. Relancez le téléchargement."
             PackageInstaller.STATUS_FAILURE_STORAGE ->
-                "Espace de stockage insuffisant pour installer la mise à jour."
+                "Espace de stockage insuffisant. Libérez quelques mégaoctets puis réessayez."
             PackageInstaller.STATUS_FAILURE_ABORTED ->
-                "Installation annulée."
+                "Installation annulée avant la fin."
             else ->
-                rawMessage?.takeIf { it.isNotBlank() } ?: "Installation impossible (code $status)."
+                rawMessage?.takeIf { it.isNotBlank() } ?: "Impossible de finaliser l'installation (code $status)."
         }
     }
 

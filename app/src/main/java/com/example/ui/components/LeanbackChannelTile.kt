@@ -54,20 +54,12 @@ import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 private val TileShape = RoundedCornerShape(16.dp)
-private val FocusedBorder = BorderStroke(2.5.dp, Color.White)
-private val PlayingBorder = BorderStroke(1.5.dp, BroadcastBlue)
-private val UnfocusedBorder = BorderStroke(1.dp, Color(0xFF232B3D))
 private val BadgeBackdrop = Color(0xCC07090D)
-private val StageFocusedBrush = Brush.radialGradient(
-    colors = listOf(Color(0xFF203456), Color(0xFF0A0E16))
-)
-private val StageIdleBrush = Brush.verticalGradient(
-    colors = listOf(Color(0xFF121826), Color(0xFF0A0D14))
-)
 
 /**
  * TV Leanback channel tile designed for single-stop D-pad navigation:
@@ -95,9 +87,20 @@ fun LeanbackChannelCard(
         animationSpec = tween(durationMillis = 80),
         label = "leanbackTileScale"
     )
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.5.dp, palette.focusBorder) }
+    val playingBorder = remember(palette.broadcastBlue) { BorderStroke(1.5.dp, palette.broadcastBlue) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+    val stageFocusedBrush = remember(palette.stageFocusedCenter, palette.stageFocusedEdge) {
+        Brush.radialGradient(colors = listOf(palette.stageFocusedCenter, palette.stageFocusedEdge))
+    }
+    val stageIdleBrush = remember(palette.stageIdleTop, palette.stageIdleBottom) {
+        Brush.verticalGradient(colors = listOf(palette.stageIdleTop, palette.stageIdleBottom))
+    }
+
     val cardColor = when {
         isFocused -> CinemaSurfaceElevated
-        isLiveActive -> Color(0xFF16233A)
+        isLiveActive -> palette.broadcastBlueDeep
         else -> CinemaSurface
     }
 
@@ -105,9 +108,9 @@ fun LeanbackChannelCard(
         shape = TileShape,
         color = cardColor,
         border = when {
-            isFocused -> FocusedBorder
-            isLiveActive -> PlayingBorder
-            else -> UnfocusedBorder
+            isFocused -> focusedBorder
+            isLiveActive -> playingBorder
+            else -> unfocusedBorder
         },
         modifier = modifier
             .fillMaxWidth()
@@ -158,7 +161,7 @@ fun LeanbackChannelCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(if (isFocused) StageFocusedBrush else StageIdleBrush)
+                    .background(if (isFocused) stageFocusedBrush else stageIdleBrush)
             ) {
                 ChannelThumbBox(
                     logoUrl = if (showLogos) channel.logoUrl else null,
@@ -236,7 +239,7 @@ fun LeanbackChannelCard(
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = Color(0xFF07090D),
+                                tint = palette.onPrimaryAction,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -250,7 +253,7 @@ fun LeanbackChannelCard(
                 text = channel.name,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (isFocused) Color.White else TextPrimary,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -267,7 +270,7 @@ fun LeanbackChannelCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = when {
                         isLiveActive -> LiveEmerald
-                        isFocused -> Color(0xFFD6DEEC)
+                        isFocused -> TextPrimary.copy(alpha = 0.85f)
                         else -> TextSecondary
                     },
                     maxLines = 1,

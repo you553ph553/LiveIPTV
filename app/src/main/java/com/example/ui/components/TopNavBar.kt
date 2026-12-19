@@ -44,7 +44,10 @@ import com.example.R
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceElevated
+import com.example.ui.theme.FocusBorderColor
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.OnFocusPillColor
+import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
@@ -62,7 +65,6 @@ enum class TopTab {
 }
 
 private val NavPillShape = RoundedCornerShape(24.dp)
-private val FocusedPillBorder = BorderStroke(2.dp, Color.White)
 
 @Composable
 fun TopNavBar(
@@ -180,7 +182,8 @@ fun TopNavBar(
 
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = CinemaSurface
+            color = CinemaSurface,
+            border = BorderStroke(1.dp, OutlineSubtle)
         ) {
             Text(
                 text = clockText,
@@ -211,16 +214,17 @@ private fun NavPill(
         else -> Color.Transparent
     }
     val contentColor = when {
-        isFocused -> Color(0xFF07090D)
+        isFocused -> OnFocusPillColor
         selected -> BroadcastBlue
         else -> TextSecondary
     }
+    val focusedBorder = BorderStroke(2.dp, FocusBorderColor)
 
     Surface(
         onClick = onClick,
         shape = NavPillShape,
         color = containerColor,
-        border = if (isFocused) FocusedPillBorder else null,
+        border = if (isFocused) focusedBorder else null,
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .onFocusChanged { isFocused = it.isFocused }

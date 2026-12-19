@@ -72,11 +72,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            LiveIptvTheme {
+            val sharedViewModel: IptvViewModel = viewModel()
+            val rootSettings by sharedViewModel.settings.collectAsStateWithLifecycle()
+            LiveIptvTheme(themeMode = rootSettings.themeMode) {
                 LiveIptvNavHost(
                     isInPipMode = isInPipState,
                     pipLeaveTrigger = pipLeaveTrigger,
-                    onRegisterKeyHandler = { handler -> activeKeyEventHandler = handler }
+                    onRegisterKeyHandler = { handler -> activeKeyEventHandler = handler },
+                    viewModel = sharedViewModel
                 )
             }
         }
@@ -470,6 +473,7 @@ private fun LiveIptvNavHost(
                 onRecLimitMinutesChange = viewModel::setRecLimitMinutes,
                 onClearRecents = viewModel::clearRecents,
                 onAspectModeChange = viewModel::setAspectMode,
+                onThemeModeChange = viewModel::setThemeMode,
                 onKeepScreenOnChange = viewModel::setKeepScreenOn,
                 onAutoPlayNextChange = viewModel::setAutoPlayNextOnError,
                 onOverlayTimeoutChange = viewModel::setOverlayTimeoutSeconds,

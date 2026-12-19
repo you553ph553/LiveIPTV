@@ -57,6 +57,9 @@ import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceVariant
+import com.example.ui.theme.FocusBorderColor
+import com.example.ui.theme.LocalAppColors
+import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -64,10 +67,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val RecordingsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
 private val RecordingCardShape = RoundedCornerShape(14.dp)
-private val FocusedRecBorder = BorderStroke(2.dp, Color.White)
-private val UnfocusedRecBorder = BorderStroke(1.dp, CinemaSurfaceVariant)
 
 @Composable
 fun RecordingsScreen(
@@ -91,15 +91,19 @@ fun RecordingsScreen(
         }
     }
 
+    val bgTop = CinemaBackgroundTop
+    val bgBottom = CinemaBackground
+    val bgBrush = remember(bgTop, bgBottom) { Brush.verticalGradient(colors = listOf(bgTop, bgBottom)) }
+
     Scaffold(
-        containerColor = CinemaBackground,
+        containerColor = bgBottom,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(RecordingsBgBrush)
+                .background(bgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -142,7 +146,7 @@ fun RecordingsScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = CinemaSurface,
-                            border = BorderStroke(1.dp, CinemaSurfaceVariant),
+                            border = BorderStroke(1.dp, OutlineSubtle),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -198,10 +202,14 @@ private fun RecordingRowCard(
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(recording.createdAt))
     }
 
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
     Surface(
         shape = RecordingCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) FocusedRecBorder else UnfocusedRecBorder,
+        border = if (isFocused) focusedBorder else unfocusedBorder,
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }

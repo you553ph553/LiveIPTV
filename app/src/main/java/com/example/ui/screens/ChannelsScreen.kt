@@ -97,16 +97,14 @@ import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalAppColors
+import com.example.ui.theme.OnFocusPillColor
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
-private val ChannelsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
-private val SpotlightBrush = Brush.horizontalGradient(colors = listOf(BroadcastBlueDeep, CinemaSurface))
 private val ChannelCardShape = RoundedCornerShape(16.dp)
-private val FocusedChannelBorder = BorderStroke(2.5.dp, Color.White)
-private val UnfocusedChannelBorder = BorderStroke(1.dp, Color(0xFF232B3D))
 
 @Composable
 fun ChannelsScreen(
@@ -167,15 +165,19 @@ fun ChannelsScreen(
         }
     }
 
+    val bgTop = CinemaBackgroundTop
+    val bgBottom = CinemaBackground
+    val bgBrush = remember(bgTop, bgBottom) { Brush.verticalGradient(colors = listOf(bgTop, bgBottom)) }
+
     Scaffold(
-        containerColor = CinemaBackground,
+        containerColor = bgBottom,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ChannelsBgBrush)
+                .background(bgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -676,11 +678,15 @@ private fun LeanbackHeaderPillButton(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
         color = if (isFocused) TextPrimary else CinemaSurfaceElevated,
-        border = if (isFocused) BorderStroke(2.dp, Color.White) else UnfocusedChannelBorder,
+        border = if (isFocused) focusedBorder else unfocusedBorder,
         modifier = modifier
             .height(48.dp)
             .onFocusChanged { isFocused = it.isFocused }
@@ -693,7 +699,7 @@ private fun LeanbackHeaderPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isFocused) Color(0xFF07090D) else BroadcastBlue,
+                tint = if (isFocused) OnFocusPillColor else BroadcastBlue,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -701,7 +707,7 @@ private fun LeanbackHeaderPillButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isFocused) Color(0xFF07090D) else TextPrimary
+                color = if (isFocused) OnFocusPillColor else TextPrimary
             )
         }
     }
@@ -718,10 +724,16 @@ private fun LeanbackSpotlightBanner(
     showLogos: Boolean
 ) {
     if (channel == null) return
+    val palette = LocalAppColors.current
+    val spotlightBrush = remember(palette.heroStart, palette.heroEnd) {
+        Brush.horizontalGradient(colors = listOf(palette.heroStart, palette.heroEnd))
+    }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = CinemaSurface,
-        border = UnfocusedChannelBorder,
+        border = unfocusedBorder,
         modifier = Modifier
             .fillMaxWidth()
             .height(86.dp)
@@ -729,7 +741,7 @@ private fun LeanbackSpotlightBanner(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SpotlightBrush)
+                .background(spotlightBrush)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -738,7 +750,7 @@ private fun LeanbackSpotlightBanner(
                 channelName = if (showLogos) channel.name else null,
                 channelGroup = if (showLogos) channel.groupTitle else null,
                 tvgId = if (showLogos) channel.tvgId else null,
-                containerColor = Color(0xFF0A0E16),
+                containerColor = palette.thumbBg,
                 modifier = Modifier.size(104.dp, 62.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -773,14 +785,14 @@ private fun LeanbackSpotlightBanner(
                     text = channel.name,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "OK : Lire  •  Appui long / Menu : Options  •  Jaune : Favori  •  Gauche : Catégories",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFB8C0CC),
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -797,22 +809,23 @@ private fun GroupSidebarItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
     val bg = when {
-        isFocused -> TextPrimary
+        isFocused -> palette.focusBorder
         selected -> CinemaSurfaceElevated
         else -> CinemaSurface
     }
-    val textColor = if (isFocused) Color(0xFF07090D) else TextPrimary
-    val countColor = if (isFocused) Color(0xFF3C4043) else BroadcastBlue
+    val textColor = if (isFocused) palette.onFocusPill else TextPrimary
+    val countColor = if (isFocused) palette.onFocusPill.copy(alpha = 0.78f) else BroadcastBlue
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = bg,
         border = when {
-            isFocused -> BorderStroke(2.dp, Color.White)
+            isFocused -> BorderStroke(2.dp, palette.focusBorder)
             selected -> BorderStroke(1.dp, BroadcastBlue)
             else -> null
         },
@@ -1000,11 +1013,15 @@ private fun ChannelRowCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.5.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
     Surface(
         onClick = onClick,
         shape = ChannelCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) FocusedChannelBorder else UnfocusedChannelBorder,
+        border = if (isFocused) focusedBorder else unfocusedBorder,
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged {

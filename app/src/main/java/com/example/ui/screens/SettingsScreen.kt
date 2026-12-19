@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -62,15 +63,20 @@ import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.BufferPreset
 import com.example.data.GitHubUpdateManager
+import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
+import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
+import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalAppColors
+import com.example.ui.theme.OnFocusPillColor
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -84,10 +90,8 @@ private val RECORD_LIMIT_OPTIONS = listOf(
 )
 
 private val OVERLAY_TIMEOUT_OPTIONS = listOf(2, 4, 6, 7, 10)
-private val SettingsBgBrush = Brush.verticalGradient(colors = listOf(CinemaBackgroundTop, CinemaBackground))
 private val SettingCardShape = RoundedCornerShape(14.dp)
-private val FocusedSettingBorder = BorderStroke(2.dp, Color.White)
-private val UnfocusedSettingBorder = BorderStroke(1.dp, CinemaSurfaceVariant)
+private val ThemePillShape = RoundedCornerShape(10.dp)
 
 @Composable
 fun SettingsScreen(
@@ -100,6 +104,7 @@ fun SettingsScreen(
     onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
     onNavigateRecordings: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onResumeLastChange: (Boolean) -> Unit,
     onPipEnabledChange: (Boolean) -> Unit,
     onBgAudioEnabledChange: (Boolean) -> Unit,
@@ -116,6 +121,10 @@ fun SettingsScreen(
     onCheckUpdates: () -> Unit,
     onOpenUpdateDialog: () -> Unit = onCheckUpdates
 ) {
+    val palette = LocalAppColors.current
+    val bgBrush = remember(palette.backgroundTop, palette.background) {
+        Brush.verticalGradient(colors = listOf(palette.backgroundTop, palette.background))
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showGithubRepoDialog by remember { mutableStateOf(false) }
@@ -136,7 +145,7 @@ fun SettingsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SettingsBgBrush)
+                .background(bgBrush)
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -186,12 +195,37 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = TextSecondary
                                 )
+                                Spacer(modifier = Modifier.height(20.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = CinemaSurface,
+                                    border = BorderStroke(1.dp, palette.outlineSubtle)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Thème : ${settings.themeMode.label}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = BroadcastBlue
+                                        )
+                                        Text(
+                                            text = "Live IPTV v${BuildConfig.VERSION_NAME}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
                             }
 
                             SettingsListColumn(
                                 settings = settings,
                                 updateState = updateState,
                                 recordingsPath = recordingsPath,
+                                onThemeModeChange = onThemeModeChange,
                                 onResumeLastChange = onResumeLastChange,
                                 onPipEnabledChange = onPipEnabledChange,
                                 onBgAudioEnabledChange = onBgAudioEnabledChange,
@@ -232,6 +266,7 @@ fun SettingsScreen(
                                 settings = settings,
                                 updateState = updateState,
                                 recordingsPath = recordingsPath,
+                                onThemeModeChange = onThemeModeChange,
                                 onResumeLastChange = onResumeLastChange,
                                 onPipEnabledChange = onPipEnabledChange,
                                 onBgAudioEnabledChange = onBgAudioEnabledChange,
@@ -370,6 +405,7 @@ private fun SettingsListColumn(
     settings: AppSettings,
     updateState: UpdateUiState,
     recordingsPath: String,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onResumeLastChange: (Boolean) -> Unit,
     onPipEnabledChange: (Boolean) -> Unit,
     onBgAudioEnabledChange: (Boolean) -> Unit,
@@ -395,27 +431,58 @@ private fun SettingsListColumn(
         UpdateUiState.Checking -> "Vérification…"
         is UpdateUiState.Downloading -> "${(updateState.progress * 100).toInt()}%"
         is UpdateUiState.ReadyToInstall -> "Installer"
+        is UpdateUiState.Error -> "Réessayer"
         else -> "Vérifier"
     }
     val updateValueColor = when (updateState) {
         is UpdateUiState.Available,
         is UpdateUiState.ReadyToInstall -> LiveEmerald
+        is UpdateUiState.Error -> AlertRed
         else -> BroadcastBlue
+    }
+    val updateDescription = when (updateState) {
+        is UpdateUiState.Error -> "${updateState.title} — ${updateState.message}"
+        else -> if (settings.githubRepo.isBlank()) {
+            "Appuyez pour configurer votre dépôt GitHub et installer les nouvelles versions."
+        } else {
+            "Dépôt : ${settings.githubRepo} • Version actuelle v${BuildConfig.VERSION_NAME}"
+        }
     }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 16.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
         modifier = modifier
     ) {
+        item(key = "header_appearance") {
+            SettingsSectionHeader(title = "Apparence", topPadding = 0)
+        }
+
+        item(key = "theme_mode") {
+            ThemeModeSelectorCard(
+                selectedMode = settings.themeMode,
+                onSelectMode = onThemeModeChange
+            )
+        }
+
+        item(key = "show_logos") {
+            SettingSwitchRow(
+                title = "Afficher les logos des chaînes",
+                description = "Désactivez pour accélérer les très grandes listes.",
+                checked = settings.showLogos,
+                testTag = "setting_show_logos",
+                onToggle = { onShowLogosChange(!settings.showLogos) }
+            )
+        }
+
+        item(key = "header_updates") {
+            SettingsSectionHeader(title = "Mises à jour")
+        }
+
         item(key = "github_update_check") {
             SettingValueRow(
                 title = stringResource(R.string.update_section_title),
-                description = if (settings.githubRepo.isBlank()) {
-                    "Appuyez pour configurer votre dépôt GitHub et installer les nouvelles versions."
-                } else {
-                    "Dépôt : ${settings.githubRepo} • Version actuelle v${BuildConfig.VERSION_NAME}"
-                },
+                description = updateDescription,
                 valueText = updateValueText,
                 valueColor = updateValueColor,
                 testTag = "setting_check_updates",
@@ -432,6 +499,11 @@ private fun SettingsListColumn(
                 onClick = onOpenGithubRepoDialog
             )
         }
+
+        item(key = "header_playback") {
+            SettingsSectionHeader(title = "Lecture & Lecteur")
+        }
+
         item(key = "resume_last") {
             SettingSwitchRow(
                 title = "Reprendre la dernière chaîne",
@@ -462,16 +534,6 @@ private fun SettingsListColumn(
             )
         }
 
-        item(key = "show_logos") {
-            SettingSwitchRow(
-                title = "Afficher les logos des chaînes",
-                description = "Désactivez pour accélérer les très grandes listes.",
-                checked = settings.showLogos,
-                testTag = "setting_show_logos",
-                onToggle = { onShowLogosChange(!settings.showLogos) }
-            )
-        }
-
         item(key = "buffer") {
             SettingValueRow(
                 title = "Mémoire tampon (buffer)",
@@ -482,20 +544,6 @@ private fun SettingsListColumn(
                     val presets = BufferPreset.entries
                     val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
                     onBufferPresetChange(next)
-                }
-            )
-        }
-
-        item(key = "rec_limit") {
-            SettingValueRow(
-                title = "Durée maximale d'un enregistrement",
-                description = "L'enregistrement s'arrête tout seul passé ce délai.",
-                valueText = recLimitLabel,
-                testTag = "setting_rec_limit",
-                onClick = {
-                    val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
-                    val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
-                    onRecLimitMinutesChange(next)
                 }
             )
         }
@@ -548,6 +596,24 @@ private fun SettingsListColumn(
             )
         }
 
+        item(key = "header_system") {
+            SettingsSectionHeader(title = "Enregistrements & Système")
+        }
+
+        item(key = "rec_limit") {
+            SettingValueRow(
+                title = "Durée maximale d'un enregistrement",
+                description = "L'enregistrement s'arrête tout seul passé ce délai.",
+                valueText = recLimitLabel,
+                testTag = "setting_rec_limit",
+                onClick = {
+                    val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
+                    val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
+                    onRecLimitMinutesChange(next)
+                }
+            )
+        }
+
         item(key = "user_agent") {
             SettingValueRow(
                 title = "User-Agent réseau",
@@ -592,6 +658,110 @@ private fun SettingsListColumn(
 }
 
 @Composable
+private fun SettingsSectionHeader(
+    title: String,
+    topPadding: Int = 10
+) {
+    Text(
+        text = title.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = BroadcastBlue,
+        modifier = Modifier.padding(start = 6.dp, top = topPadding.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun ThemeModeSelectorCard(
+    selectedMode: ThemeMode,
+    onSelectMode: (ThemeMode) -> Unit
+) {
+    val palette = LocalAppColors.current
+    Surface(
+        shape = SettingCardShape,
+        color = CinemaSurface,
+        border = BorderStroke(1.dp, palette.outlineSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "Thème de l'interface",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                Text(
+                    text = selectedMode.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    var isFocused by remember { mutableStateOf(false) }
+                    val isSelected = mode == selectedMode
+                    val bgColor = when {
+                        isFocused -> palette.focusBorder
+                        isSelected -> BroadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
+                        else -> CinemaSurfaceElevated
+                    }
+                    val border = when {
+                        isFocused -> BorderStroke(2.dp, palette.focusBorder)
+                        isSelected -> BorderStroke(1.5.dp, BroadcastBlue)
+                        else -> BorderStroke(1.dp, palette.outlineSubtle)
+                    }
+                    val labelColor = when {
+                        isFocused -> OnFocusPillColor
+                        isSelected -> BroadcastBlue
+                        else -> TextPrimary
+                    }
+                    val tag = when (mode) {
+                        ThemeMode.DARK -> "theme_mode_dark"
+                        ThemeMode.LIGHT -> "theme_mode_light"
+                        ThemeMode.SYSTEM -> "theme_mode_system"
+                    }
+
+                    Surface(
+                        shape = ThemePillShape,
+                        color = bgColor,
+                        border = border,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .onFocusChanged { isFocused = it.isFocused }
+                            .clip(ThemePillShape)
+                            .clickable { onSelectMode(mode) }
+                            .testTag(tag)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                                color = labelColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingValueRow(
     title: String,
     description: String,
@@ -600,12 +770,13 @@ private fun SettingValueRow(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
         shape = SettingCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) FocusedSettingBorder else UnfocusedSettingBorder,
+        border = if (isFocused) BorderStroke(2.dp, palette.focusBorder) else BorderStroke(1.dp, palette.outlineSubtle),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -628,11 +799,18 @@ private fun SettingValueRow(
             }
             if (valueText.isNotBlank()) {
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = valueText,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = valueColor
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = valueColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
+                ) {
+                    Text(
+                        text = valueText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = valueColor,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
     }
@@ -646,12 +824,13 @@ private fun SettingSwitchRow(
     testTag: String,
     onToggle: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
         shape = SettingCardShape,
         color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) FocusedSettingBorder else UnfocusedSettingBorder,
+        border = if (isFocused) BorderStroke(2.dp, palette.focusBorder) else BorderStroke(1.dp, palette.outlineSubtle),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
