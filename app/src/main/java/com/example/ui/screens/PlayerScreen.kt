@@ -140,6 +140,7 @@ import java.io.File
 import java.util.Locale
 
 private val RemoteRed = Color(0xFFFF6B6B)
+private val RemoteGreen = Color(0xFF5CE07D)
 private val RemoteYellow = Color(0xFFFFD93D)
 private val RemoteBlue = Color(0xFF60A5FA)
 private val TopHudScrim = Brush.verticalGradient(colors = listOf(Color(0xC8000000), Color.Transparent))
@@ -169,6 +170,7 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val topBackFocusRequester = remember { FocusRequester() }
     val recFocusRequester = remember { FocusRequester() }
+    val pipFocusRequester = remember { FocusRequester() }
     val favFocusRequester = remember { FocusRequester() }
     val listFocusRequester = remember { FocusRequester() }
 
@@ -188,6 +190,7 @@ fun PlayerScreen(
     var childNavigationActive by remember { mutableStateOf(false) }
     var overlayInteractionTick by remember { mutableIntStateOf(0) }
     var ignoreNextOkKeyUp by remember { mutableStateOf(false) }
+    var forceBgAudioOnStop by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
     val currentIndex = remember(channels, activeChannelId) {
@@ -299,6 +302,22 @@ fun PlayerScreen(
         }.getOrDefault(false)
     }
 
+    fun triggerPipOrBgAudio() {
+        showOverlay = false
+        showZapHud = false
+        if (enterPip()) return
+        forceBgAudioOnStop = true
+        PlayerHolder.keepAlive = true
+        PlayerHolder.setVideoTrackEnabled(false)
+        KeepAliveService.update(
+            context = context,
+            isRecording = KeepAliveService.isRecordingActive,
+            isBgAudio = true
+        )
+        toastText = "PIP indisponible — audio en arrière-plan"
+        (context as? Activity)?.moveTaskToBack(true)
+    }
+
     // Keep latest actions for Activity-level dispatchKeyEvent so CH+/CH- & 4 colored keys
     // ALWAYS execute immediately even without pressing OK first or when PlayerView is present.
     val latestHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
@@ -337,12 +356,18 @@ fun PlayerScreen(
                 return@rememberUpdatedState true
             }
 
-            // 3 colored remote buttons (always active without pressing OK first):
-            // Rouge = Enregistrer, Jaune = Favoris, Bleu = Liste
+            // 4 colored remote buttons (always active without pressing OK first):
+            // Rouge = Enregistrer, Vert = PIP, Jaune = Favoris, Bleu = Liste
             KeyEvent.KEYCODE_PROG_RED -> {
                 if (isFirst && currentChannel != null) {
                     onToggleRecording(currentChannel)
                     overlayInteractionTick++
+                }
+                return@rememberUpdatedState true
+            }
+            KeyEvent.KEYCODE_PROG_GREEN -> {
+                if (isFirst && currentChannel != null) {
+                    triggerPipOrBgAudio()
                 }
                 return@rememberUpdatedState true
             }
@@ -506,6 +531,7 @@ fun PlayerScreen(
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     childNavigationActive = false
+                    forceBgAudioOnStop = false
                     PlayerHolder.setVideoTrackEnabled(true)
                     KeepAliveService.update(
                         context = context,
@@ -528,7 +554,7 @@ fun PlayerScreen(
                         childNavigationActive -> {
                             exoPlayer.pause()
                         }
-                        settings.bgAudioEnabled -> {
+                        settings.bgAudioEnabled || forceBgAudioOnStop -> {
                             PlayerHolder.keepAlive = true
                             PlayerHolder.setVideoTrackEnabled(false)
                             KeepAliveService.update(
@@ -751,10 +777,7 @@ fun PlayerScreen(
                     }
                     if (pipSupported()) {
                         IconButton(
-                            onClick = {
-                                showOverlay = false
-                                enterPip()
-                            },
+                            onClick = { triggerPipOrBgAudio() },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("overlay_pip_button")
@@ -826,8 +849,8 @@ fun PlayerScreen(
             }
         }
 
-        // Bottom 3 frameless colored buttons in exact remote order:
-        // Rouge = Enregistrer | Jaune = Favoris | Bleu = Liste
+        // Bottom 4 frameless colored buttons in exact remote order:
+        // Rouge = Enregistrer | Vert = PIP | Jaune = Favoris | Bleu = Liste
         AnimatedVisibility(
             visible = !isInPipMode && showOverlay && currentChannel != null,
             enter = fadeIn(),
@@ -843,7 +866,7 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.focusGroup()
                 ) {
@@ -860,7 +883,7 @@ fun PlayerScreen(
                             .focusRequester(recFocusRequester)
                             .focusProperties {
                                 left = listFocusRequester
-                                right = favFocusRequester
+                                right = pipFocusRequester
                                 up = topBackFocusRequester
                                 down = recFocusRequester
                             },
@@ -870,7 +893,26 @@ fun PlayerScreen(
                         }
                     )
 
-                    // 2. Jaune = Favoris
+                    // 2. Vert = PIP (fallback audio en arrière-plan)
+                    TransparentColoredButton(
+                        icon = AppIcons.PictureInPictureAlt,
+                        label = stringResource(R.string.overlay_pip),
+                        remoteColor = RemoteGreen,
+                        testTag = "overlay_pip_bottom_button",
+                        modifier = Modifier
+                            .focusRequester(pipFocusRequester)
+                            .focusProperties {
+                                left = recFocusRequester
+                                right = favFocusRequester
+                                up = topBackFocusRequester
+                                down = pipFocusRequester
+                            },
+                        onClick = {
+                            triggerPipOrBgAudio()
+                        }
+                    )
+
+                    // 3. Jaune = Favoris
                     TransparentColoredButton(
                         icon = if (isCurrentFavorite) Icons.Rounded.Star else AppIcons.StarOutline,
                         label = if (isCurrentFavorite) "Retirer" else stringResource(R.string.nav_favorites),
@@ -879,7 +921,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .focusRequester(favFocusRequester)
                             .focusProperties {
-                                left = recFocusRequester
+                                left = pipFocusRequester
                                 right = listFocusRequester
                                 up = topBackFocusRequester
                                 down = favFocusRequester
@@ -890,7 +932,7 @@ fun PlayerScreen(
                         }
                     )
 
-                    // 3. Bleu = Liste
+                    // 4. Bleu = Liste
                     TransparentColoredButton(
                         icon = Icons.AutoMirrored.Rounded.List,
                         label = stringResource(R.string.overlay_list),
