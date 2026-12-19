@@ -42,8 +42,7 @@ data class AppSettings(
     val pipEnabled: Boolean = true,
     val bgAudioEnabled: Boolean = true,
     val showLogos: Boolean = true,
-    val bufferPreset: BufferPreset = BufferPreset.NORMAL,
-    val multiViewCount: Int = 4,
+    val bufferPreset: BufferPreset = BufferPreset.LOW,
     val recLimitMinutes: Int = 0,
     val githubRepo: String = BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
 )
@@ -61,7 +60,6 @@ class SettingsStore(private val context: Context) {
         val BG_AUDIO_ENABLED = booleanPreferencesKey("bg_audio_enabled")
         val SHOW_LOGOS = booleanPreferencesKey("show_logos")
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
-        val MULTI_VIEW_COUNT = intPreferencesKey("multi_view_count")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
         val DEFAULT_PLAYLIST_SEEDED_V33 = booleanPreferencesKey("default_playlist_seeded_v34")
@@ -74,7 +72,7 @@ class SettingsStore(private val context: Context) {
 
         val buffer = prefs[Keys.BUFFER_PRESET]?.let { name ->
             BufferPreset.entries.firstOrNull { it.name == name }
-        } ?: BufferPreset.NORMAL
+        } ?: BufferPreset.LOW
 
         val defaultUa = "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)"
         val savedRepo = prefs[Keys.GITHUB_REPO]?.trim().orEmpty()
@@ -93,7 +91,6 @@ class SettingsStore(private val context: Context) {
             bgAudioEnabled = prefs[Keys.BG_AUDIO_ENABLED] ?: true,
             showLogos = prefs[Keys.SHOW_LOGOS] ?: true,
             bufferPreset = buffer,
-            multiViewCount = (prefs[Keys.MULTI_VIEW_COUNT] ?: 4).coerceIn(2, 4),
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
             githubRepo = resolvedRepo
         )
@@ -146,10 +143,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setBufferPreset(preset: BufferPreset) {
         context.settingsDataStore.edit { it[Keys.BUFFER_PRESET] = preset.name }
-    }
-
-    suspend fun setMultiViewCount(count: Int) {
-        context.settingsDataStore.edit { it[Keys.MULTI_VIEW_COUNT] = count.coerceIn(2, 4) }
     }
 
     suspend fun setRecLimitMinutes(minutes: Int) {

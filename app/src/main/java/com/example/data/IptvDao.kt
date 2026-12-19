@@ -7,10 +7,15 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+data class GroupCountRow(
+    val groupTitle: String,
+    val count: Int
+)
+
 @Dao
 interface IptvDao {
 
-    @Query("SELECT * FROM playlists ORDER BY updatedAt DESC, id DESC")
+    @Query("SELECT * FROM playlists WHERE source NOT LIKE '__tmp__:%' ORDER BY updatedAt DESC, id DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
     @Query("SELECT * FROM playlists WHERE id = :playlistId")
@@ -22,11 +27,70 @@ interface IptvDao {
     @Query("SELECT * FROM playlists WHERE source = :source LIMIT 1")
     suspend fun getPlaylistBySource(source: String): PlaylistEntity?
 
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY position ASC")
-    fun observeChannels(playlistId: Long): Flow<List<ChannelEntity>>
+    @Query("SELECT groupTitle, COUNT(*) AS count FROM channels WHERE playlistId = :playlistId GROUP BY groupTitle ORDER BY groupTitle COLLATE NOCASE ASC")
+    fun observeGroupCounts(playlistId: Long): Flow<List<GroupCountRow>>
 
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY position ASC")
-    suspend fun getChannels(playlistId: Long): List<ChannelEntity>
+    @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId")
+    fun observePlaylistChannelCount(playlistId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId AND isFavorite = 1")
+    fun observePlaylistFavoriteCount(playlistId: Long): Flow<Int>
+
+    @Query(
+        "SELECT * FROM channels WHERE playlistId = :playlistId " +
+            "AND (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY position ASC LIMIT :limit"
+    )
+    fun observeFilteredChannels(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int
+    ): Flow<List<ChannelEntity>>
+
+    @Query(
+        "SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId " +
+            "AND (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%')"
+    )
+    fun observeFilteredChannelsCount(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): Flow<Int>
+
+    @Query(
+        "SELECT * FROM channels WHERE playlistId = :playlistId " +
+            "AND (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY position ASC LIMIT :limit"
+    )
+    suspend fun getFilteredChannelsLimited(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int
+    ): List<ChannelEntity>
+
+    @Query(
+        "SELECT * FROM channels WHERE isFavorite = 1 " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY name COLLATE NOCASE ASC LIMIT :limit"
+    )
+    fun observeFilteredFavoriteChannels(query: String, limit: Int): Flow<List<ChannelEntity>>
+
+    @Query(
+        "SELECT COUNT(*) FROM channels WHERE isFavorite = 1 " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%')"
+    )
+    fun observeFilteredFavoriteChannelsCount(query: String): Flow<Int>
 
     @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
     fun observeFirstChannel(): Flow<ChannelEntity?>
@@ -34,13 +98,10 @@ interface IptvDao {
     @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
     suspend fun getFirstChannel(): ChannelEntity?
 
-    @Query("SELECT COUNT(*) FROM channels WHERE streamUrl = :streamUrl")
-    suspend fun countChannelsByUrl(streamUrl: String): Int
-
     @Query("SELECT EXISTS(SELECT 1 FROM channels)")
     fun observeHasChannels(): Flow<Boolean>
 
-    @Query("SELECT * FROM channels WHERE isFavorite = 1 ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM channels WHERE isFavorite = 1 ORDER BY name COLLATE NOCASE ASC LIMIT 200")
     fun observeFavoriteChannels(): Flow<List<ChannelEntity>>
 
     @Query("SELECT * FROM channels WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 20")
@@ -48,12 +109,6 @@ interface IptvDao {
 
     @Query("SELECT * FROM channels WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 1")
     suspend fun getLastWatchedChannel(): ChannelEntity?
-
-    @Query(
-        "SELECT * FROM channels ORDER BY CASE WHEN id = :preferredId THEN 0 ELSE 1 END, " +
-            "lastWatchedAt DESC, playlistId ASC, position ASC LIMIT :limit"
-    )
-    suspend fun getMultiViewSeedChannels(preferredId: Long, limit: Int): List<ChannelEntity>
 
     @Query(
         "SELECT * FROM channels " +
@@ -83,7 +138,7 @@ interface IptvDao {
     @Transaction
     suspend fun insertChannelsChunked(channels: List<ChannelEntity>) {
         if (channels.isEmpty()) return
-        channels.chunked(800).forEach { batch ->
+        channels.chunked(500).forEach { batch ->
             insertChannels(batch)
         }
     }
@@ -103,32 +158,81 @@ interface IptvDao {
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylistById(playlistId: Long)
 
+    @Query("DELETE FROM playlists WHERE source LIKE '__tmp__:%'")
+    suspend fun cleanupStaleTempPlaylists()
+
+    @Query(
+        "UPDATE channels SET isFavorite = 1 " +
+            "WHERE playlistId = :tempPlaylistId " +
+            "AND streamUrl IN (SELECT streamUrl FROM channels WHERE playlistId = :targetPlaylistId AND isFavorite = 1)"
+    )
+    suspend fun copyFavoritesToStaging(targetPlaylistId: Long, tempPlaylistId: Long)
+
+    @Query(
+        "UPDATE channels SET lastWatchedAt = (" +
+            "SELECT c2.lastWatchedAt FROM channels c2 " +
+            "WHERE c2.playlistId = :targetPlaylistId AND c2.streamUrl = channels.streamUrl AND c2.lastWatchedAt > 0 " +
+            "LIMIT 1" +
+            ") WHERE playlistId = :tempPlaylistId " +
+            "AND streamUrl IN (SELECT streamUrl FROM channels WHERE playlistId = :targetPlaylistId AND lastWatchedAt > 0)"
+    )
+    suspend fun copyLastWatchedToStaging(targetPlaylistId: Long, tempPlaylistId: Long)
+
+    @Query("UPDATE channels SET playlistId = :targetPlaylistId WHERE playlistId = :tempPlaylistId")
+    suspend fun moveChannelsToPlaylist(tempPlaylistId: Long, targetPlaylistId: Long)
+
+    /**
+     * Atomically swaps channels streamed into a temporary staging playlist while preserving
+     * favorites and last-watched timestamps strictly inside SQLite (zero full-list RAM).
+     */
+    @Transaction
+    suspend fun swapStagingPlaylistChannels(
+        targetPlaylistId: Long,
+        tempPlaylistId: Long,
+        count: Int,
+        rawCache: String?
+    ) {
+        copyFavoritesToStaging(targetPlaylistId, tempPlaylistId)
+        copyLastWatchedToStaging(targetPlaylistId, tempPlaylistId)
+        deleteChannelsForPlaylist(targetPlaylistId)
+        moveChannelsToPlaylist(tempPlaylistId, targetPlaylistId)
+        updatePlaylistMeta(
+            playlistId = targetPlaylistId,
+            count = count,
+            updatedAt = System.currentTimeMillis(),
+            rawCache = rawCache
+        )
+        deletePlaylistById(tempPlaylistId)
+    }
+
     @Transaction
     suspend fun replaceChannelsForPlaylist(
         playlistId: Long,
         channels: List<ChannelEntity>,
         rawCache: String?
     ) {
-        val existing = getChannels(playlistId)
-        val favUrls = existing.filter { it.isFavorite }.map { it.streamUrl }.toSet()
-        val watchedByUrl = existing.filter { it.lastWatchedAt > 0L }
-            .associate { it.streamUrl to it.lastWatchedAt }
-
-        val merged = channels.map { ch ->
-            ch.copy(
-                isFavorite = ch.streamUrl in favUrls,
-                lastWatchedAt = watchedByUrl[ch.streamUrl] ?: 0L
+        val tempId = insertPlaylist(
+            PlaylistEntity(
+                name = "__tmp__",
+                source = "__tmp__:$playlistId:${System.nanoTime()}",
+                isLocalFile = true,
+                rawContentCache = null,
+                channelCount = 0
             )
-        }
-
-        deleteChannelsForPlaylist(playlistId)
-        insertChannelsChunked(merged)
-        updatePlaylistMeta(
-            playlistId = playlistId,
-            count = merged.size,
-            updatedAt = System.currentTimeMillis(),
-            rawCache = rawCache
         )
+        try {
+            val staged = channels.map { it.copy(playlistId = tempId) }
+            insertChannelsChunked(staged)
+            swapStagingPlaylistChannels(
+                targetPlaylistId = playlistId,
+                tempPlaylistId = tempId,
+                count = staged.size,
+                rawCache = rawCache
+            )
+        } catch (t: Throwable) {
+            deletePlaylistById(tempId)
+            throw t
+        }
     }
 
     @Query("SELECT * FROM recordings ORDER BY createdAt DESC")

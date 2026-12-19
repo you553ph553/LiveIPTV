@@ -26,7 +26,13 @@ data class PlaylistEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("playlistId"), Index("isFavorite"), Index("lastWatchedAt")]
+    indices = [
+        Index("playlistId"),
+        Index("isFavorite"),
+        Index("lastWatchedAt"),
+        Index(value = ["playlistId", "position"]),
+        Index(value = ["playlistId", "groupTitle"])
+    ]
 )
 data class ChannelEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

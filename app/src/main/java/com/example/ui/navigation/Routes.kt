@@ -30,12 +30,6 @@ data class RecordingPlayerRoute(
 )
 
 @Serializable
-data class MultiViewRoute(
-    val initialChannelId: Long = 0L,
-    val count: Int = 4
-)
-
-@Serializable
 data object RecordingsRoute
 
 @Serializable

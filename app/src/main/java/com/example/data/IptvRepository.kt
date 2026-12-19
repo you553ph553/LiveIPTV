@@ -6,10 +6,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
+import java.io.StringReader
 
 class IptvRepository(
     private val context: Context,
@@ -19,6 +22,8 @@ class IptvRepository(
         private const val LEGACY_DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/2m"
         const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/chaines_arabes"
         const val DEFAULT_PLAYLIST_NAME = "Chaînes Arabes"
+        private const val IMPORT_BATCH_SIZE = 500
+
         val DEFAULT_PLAYLIST_M3U = """
             #EXTM3U
 
@@ -78,7 +83,46 @@ class IptvRepository(
 
     fun observePlaylist(playlistId: Long): Flow<PlaylistEntity?> = dao.observePlaylist(playlistId)
 
-    fun observeChannels(playlistId: Long): Flow<List<ChannelEntity>> = dao.observeChannels(playlistId)
+    fun observeGroupCounts(playlistId: Long): Flow<List<GroupCountRow>> =
+        dao.observeGroupCounts(playlistId)
+
+    fun observePlaylistChannelCount(playlistId: Long): Flow<Int> =
+        dao.observePlaylistChannelCount(playlistId)
+
+    fun observePlaylistFavoriteCount(playlistId: Long): Flow<Int> =
+        dao.observePlaylistFavoriteCount(playlistId)
+
+    fun observeFilteredChannels(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int
+    ): Flow<List<ChannelEntity>> = dao.observeFilteredChannels(
+        playlistId = playlistId,
+        groupFilter = groupFilter,
+        favoritesOnly = favoritesOnly,
+        query = query,
+        limit = limit
+    )
+
+    fun observeFilteredChannelsCount(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): Flow<Int> = dao.observeFilteredChannelsCount(
+        playlistId = playlistId,
+        groupFilter = groupFilter,
+        favoritesOnly = favoritesOnly,
+        query = query
+    )
+
+    fun observeFilteredFavoriteChannels(query: String, limit: Int): Flow<List<ChannelEntity>> =
+        dao.observeFilteredFavoriteChannels(query = query, limit = limit)
+
+    fun observeFilteredFavoriteChannelsCount(query: String): Flow<Int> =
+        dao.observeFilteredFavoriteChannelsCount(query = query)
 
     fun observeFirstChannel(): Flow<ChannelEntity?> = dao.observeFirstChannel()
 
@@ -90,18 +134,25 @@ class IptvRepository(
 
     fun observeRecordings(): Flow<List<RecordingEntity>> = dao.observeRecordings()
 
-    suspend fun getChannels(playlistId: Long): List<ChannelEntity> = withContext(Dispatchers.IO) {
-        dao.getChannels(playlistId)
+    suspend fun getFilteredChannelsLimited(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int = 500
+    ): List<ChannelEntity> = withContext(Dispatchers.IO) {
+        dao.getFilteredChannelsLimited(
+            playlistId = playlistId,
+            groupFilter = groupFilter,
+            favoritesOnly = favoritesOnly,
+            query = query,
+            limit = limit
+        )
     }
 
     suspend fun getChannelById(channelId: Long): ChannelEntity? = withContext(Dispatchers.IO) {
         dao.getChannelById(channelId)
     }
-
-    suspend fun getMultiViewSeedChannels(preferredId: Long, limit: Int): List<ChannelEntity> =
-        withContext(Dispatchers.IO) {
-            dao.getMultiViewSeedChannels(preferredId, limit)
-        }
 
     suspend fun searchChannels(query: String, limit: Int = 120): List<ChannelEntity> =
         withContext(Dispatchers.IO) {
@@ -124,6 +175,7 @@ class IptvRepository(
     }
 
     suspend fun ensureDefaultPlaylistSeeded(settingsStore: SettingsStore) = withContext(Dispatchers.IO) {
+        dao.cleanupStaleTempPlaylists()
         if (settingsStore.isDefaultPlaylistSeeded()) return@withContext
         val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
         if (parsed.isNotEmpty()) {
@@ -133,7 +185,7 @@ class IptvRepository(
                 existingNew != null -> {
                     dao.replaceChannelsForPlaylist(
                         playlistId = existingNew.id,
-                        channels = parsed.toEntities(existingNew.id),
+                        channels = parsed.toEntities(existingNew.id, startPosition = 0),
                         rawCache = DEFAULT_PLAYLIST_M3U
                     )
                 }
@@ -142,7 +194,7 @@ class IptvRepository(
                     dao.updatePlaylistSource(existingLegacy.id, DEFAULT_PLAYLIST_SOURCE)
                     dao.replaceChannelsForPlaylist(
                         playlistId = existingLegacy.id,
-                        channels = parsed.toEntities(existingLegacy.id),
+                        channels = parsed.toEntities(existingLegacy.id, startPosition = 0),
                         rawCache = DEFAULT_PLAYLIST_M3U
                     )
                 }
@@ -157,7 +209,7 @@ class IptvRepository(
                             updatedAt = System.currentTimeMillis()
                         )
                     )
-                    dao.insertChannelsChunked(parsed.toEntities(playlistId))
+                    dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
                 }
             }
         }
@@ -184,11 +236,6 @@ class IptvRepository(
     suspend fun addPlaylistFromUrl(rawUrl: String, customName: String?): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val normalizedUrl = normalizeUrl(rawUrl)
-            val parsed = parseUrlStream(normalizedUrl)
-            if (parsed.isEmpty()) {
-                throw IllegalArgumentException("Aucune chaîne trouvée dans cette liste M3U.")
-            }
-
             val finalName = customName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: M3uParser.inferPlaylistNameFromUrl(normalizedUrl)
 
@@ -198,12 +245,21 @@ class IptvRepository(
                     source = normalizedUrl,
                     isLocalFile = false,
                     rawContentCache = null,
-                    channelCount = parsed.size,
+                    channelCount = 0,
                     updatedAt = System.currentTimeMillis()
                 )
             )
-            dao.insertChannelsChunked(parsed.toEntities(playlistId))
-            playlistId
+            try {
+                val count = streamUrlIntoPlaylist(normalizedUrl, playlistId)
+                if (count == 0) {
+                    throw IllegalArgumentException("Aucune chaîne trouvée dans cette liste M3U.")
+                }
+                dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis(), rawCache = null)
+                playlistId
+            } catch (t: Throwable) {
+                dao.deletePlaylistById(playlistId)
+                throw t
+            }
         }
     }
 
@@ -215,14 +271,6 @@ class IptvRepository(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            val parsed = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                M3uParser.parse(it)
-            } ?: throw IOException("Impossible de lire le fichier sélectionné")
-
-            if (parsed.isEmpty()) {
-                throw IllegalArgumentException("Aucune chaîne trouvée dans ce fichier M3U.")
-            }
-
             val detectedName = queryDisplayName(uri)
                 ?.removeSuffix(".m3u8")
                 ?.removeSuffix(".m3u")
@@ -239,12 +287,24 @@ class IptvRepository(
                     source = uri.toString(),
                     isLocalFile = true,
                     rawContentCache = null,
-                    channelCount = parsed.size,
+                    channelCount = 0,
                     updatedAt = System.currentTimeMillis()
                 )
             )
-            dao.insertChannelsChunked(parsed.toEntities(playlistId))
-            playlistId
+            try {
+                val count = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                    streamReaderIntoPlaylist(reader, playlistId)
+                } ?: throw IOException("Impossible de lire le fichier sélectionné")
+
+                if (count == 0) {
+                    throw IllegalArgumentException("Aucune chaîne trouvée dans ce fichier M3U.")
+                }
+                dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis(), rawCache = null)
+                playlistId
+            } catch (t: Throwable) {
+                dao.deletePlaylistById(playlistId)
+                throw t
+            }
         }
     }
 
@@ -253,32 +313,54 @@ class IptvRepository(
             val playlist = dao.getPlaylistById(playlistId)
                 ?: throw IllegalStateException("Liste introuvable.")
 
-            val parsed = when {
-                playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE ->
-                    M3uParser.parse(DEFAULT_PLAYLIST_M3U)
-                playlist.isLocalFile -> {
-                    runCatching {
-                        context.contentResolver.openInputStream(Uri.parse(playlist.source))
-                            ?.bufferedReader()?.use { M3uParser.parse(it) }
-                            ?: throw IOException("Impossible de lire le fichier")
-                    }.getOrElse { err ->
-                        val fallback = playlist.rawContentCache ?: throw err
-                        M3uParser.parse(fallback)
-                    }
-                }
-                else -> parseUrlStream(playlist.source)
-            }
-
-            if (parsed.isEmpty()) {
-                throw IllegalArgumentException("Aucune chaîne trouvée lors de l'actualisation.")
-            }
-
-            dao.replaceChannelsForPlaylist(
-                playlistId = playlistId,
-                channels = parsed.toEntities(playlistId),
-                rawCache = null
+            val tempId = dao.insertPlaylist(
+                PlaylistEntity(
+                    name = "__tmp__",
+                    source = "__tmp__:$playlistId:${System.nanoTime()}",
+                    isLocalFile = playlist.isLocalFile,
+                    rawContentCache = null,
+                    channelCount = 0
+                )
             )
-            parsed.size
+            try {
+                val count = when {
+                    playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE -> {
+                        BufferedReader(StringReader(DEFAULT_PLAYLIST_M3U)).use { reader ->
+                            streamReaderIntoPlaylist(reader, tempId)
+                        }
+                    }
+                    playlist.isLocalFile -> {
+                        runCatching {
+                            context.contentResolver.openInputStream(Uri.parse(playlist.source))
+                                ?.bufferedReader()?.use { reader ->
+                                    streamReaderIntoPlaylist(reader, tempId)
+                                } ?: throw IOException("Impossible de lire le fichier")
+                        }.getOrElse { err ->
+                            val fallback = playlist.rawContentCache ?: throw err
+                            dao.deleteChannelsForPlaylist(tempId)
+                            BufferedReader(StringReader(fallback)).use { reader ->
+                                streamReaderIntoPlaylist(reader, tempId)
+                            }
+                        }
+                    }
+                    else -> streamUrlIntoPlaylist(playlist.source, tempId)
+                }
+
+                if (count == 0) {
+                    throw IllegalArgumentException("Aucune chaîne trouvée lors de l'actualisation.")
+                }
+
+                dao.swapStagingPlaylistChannels(
+                    targetPlaylistId = playlistId,
+                    tempPlaylistId = tempId,
+                    count = count,
+                    rawCache = null
+                )
+                count
+            } catch (t: Throwable) {
+                dao.deletePlaylistById(tempId)
+                throw t
+            }
         }
     }
 
@@ -305,10 +387,10 @@ class IptvRepository(
         }
     }
 
-    private fun parseUrlStream(url: String): List<ParsedChannel> {
+    private fun streamUrlIntoPlaylist(url: String, playlistId: Long): Int {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "LiveIPTV/3.0 (Android)")
+            .header("User-Agent", "LiveIPTV/3.3 (Android)")
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
@@ -316,7 +398,18 @@ class IptvRepository(
             }
             val reader = response.body?.charStream()?.buffered()
                 ?: throw IOException("Réponse vide du serveur")
-            return reader.use { M3uParser.parse(it) }
+            return reader.use { streamReaderIntoPlaylist(it, playlistId) }
+        }
+    }
+
+    private fun streamReaderIntoPlaylist(reader: BufferedReader, playlistId: Long): Int {
+        var position = 0
+        return M3uParser.parseStreaming(reader, batchSize = IMPORT_BATCH_SIZE) { batch ->
+            val entities = batch.toEntities(playlistId, startPosition = position)
+            position += entities.size
+            runBlocking {
+                dao.insertChannels(entities)
+            }
         }
     }
 
@@ -332,11 +425,11 @@ class IptvRepository(
         }.getOrNull()
     }
 
-    private fun List<ParsedChannel>.toEntities(playlistId: Long): List<ChannelEntity> {
+    private fun List<ParsedChannel>.toEntities(playlistId: Long, startPosition: Int): List<ChannelEntity> {
         return mapIndexed { index, ch ->
             ChannelEntity(
                 playlistId = playlistId,
-                position = index,
+                position = startPosition + index,
                 name = ch.name,
                 groupTitle = ch.groupTitle,
                 streamUrl = ch.streamUrl,

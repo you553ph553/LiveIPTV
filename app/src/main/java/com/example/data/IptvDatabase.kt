@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PlaylistEntity::class, ChannelEntity::class, RecordingEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class IptvDatabase : RoomDatabase() {
@@ -25,6 +25,13 @@ abstract class IptvDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_playlistId_position ON channels(playlistId, position)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_playlistId_groupTitle ON channels(playlistId, groupTitle)")
+            }
+        }
+
         fun getInstance(context: Context): IptvDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -32,7 +39,7 @@ abstract class IptvDatabase : RoomDatabase() {
                     IptvDatabase::class.java,
                     "live_iptv.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

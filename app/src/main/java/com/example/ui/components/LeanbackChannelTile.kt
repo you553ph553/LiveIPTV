@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.view.KeyEvent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -92,19 +91,15 @@ fun LeanbackChannelCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.045f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        targetValue = if (isFocused) 1.04f else 1f,
+        animationSpec = tween(durationMillis = 80),
         label = "leanbackTileScale"
     )
-    val cardColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> CinemaSurfaceElevated
-            isLiveActive -> Color(0xFF16233A)
-            else -> CinemaSurface
-        },
-        animationSpec = tween(durationMillis = 110),
-        label = "leanbackTileColor"
-    )
+    val cardColor = when {
+        isFocused -> CinemaSurfaceElevated
+        isLiveActive -> Color(0xFF16233A)
+        else -> CinemaSurface
+    }
 
     Surface(
         shape = TileShape,

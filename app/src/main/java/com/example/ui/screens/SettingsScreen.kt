@@ -107,14 +107,12 @@ fun SettingsScreen(
     onNavigateHome: () -> Unit,
     onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
-    onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
     onResumeLastChange: (Boolean) -> Unit,
     onPipEnabledChange: (Boolean) -> Unit,
     onBgAudioEnabledChange: (Boolean) -> Unit,
     onShowLogosChange: (Boolean) -> Unit,
     onBufferPresetChange: (BufferPreset) -> Unit,
-    onMultiViewCountChange: (Int) -> Unit,
     onRecLimitMinutesChange: (Int) -> Unit,
     onClearRecents: () -> Unit,
     onAspectModeChange: (AspectMode) -> Unit,
@@ -196,7 +194,6 @@ fun SettingsScreen(
                     onNavigateHome = onNavigateHome,
                     onNavigateChannels = onNavigateChannels,
                     onNavigateFavorites = onNavigateFavorites,
-                    onNavigateMultiView = onNavigateMultiView,
                     onNavigateRecordings = onNavigateRecordings,
                     onNavigateSettings = {}
                 )
@@ -244,7 +241,6 @@ fun SettingsScreen(
                                 onBgAudioEnabledChange = onBgAudioEnabledChange,
                                 onShowLogosChange = onShowLogosChange,
                                 onBufferPresetChange = onBufferPresetChange,
-                                onMultiViewCountChange = onMultiViewCountChange,
                                 onRecLimitMinutesChange = onRecLimitMinutesChange,
                                 onRequestClearHistory = { showClearHistoryDialog = true },
                                 onAspectModeChange = onAspectModeChange,
@@ -292,7 +288,6 @@ fun SettingsScreen(
                                 onBgAudioEnabledChange = onBgAudioEnabledChange,
                                 onShowLogosChange = onShowLogosChange,
                                 onBufferPresetChange = onBufferPresetChange,
-                                onMultiViewCountChange = onMultiViewCountChange,
                                 onRecLimitMinutesChange = onRecLimitMinutesChange,
                                 onRequestClearHistory = { showClearHistoryDialog = true },
                                 onAspectModeChange = onAspectModeChange,
@@ -613,7 +608,6 @@ private fun SettingsListColumn(
     onBgAudioEnabledChange: (Boolean) -> Unit,
     onShowLogosChange: (Boolean) -> Unit,
     onBufferPresetChange: (BufferPreset) -> Unit,
-    onMultiViewCountChange: (Int) -> Unit,
     onRecLimitMinutesChange: (Int) -> Unit,
     onRequestClearHistory: () -> Unit,
     onAspectModeChange: (AspectMode) -> Unit,
@@ -721,19 +715,6 @@ private fun SettingsListColumn(
                     val presets = BufferPreset.entries
                     val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
                     onBufferPresetChange(next)
-                }
-            )
-        }
-
-        item(key = "multi_count") {
-            SettingValueRow(
-                title = "Fenêtres du multi-écran",
-                description = "Nombre de chaînes affichées en même temps (2 à 4).",
-                valueText = "${settings.multiViewCount} fenêtres",
-                testTag = "setting_multi_count",
-                onClick = {
-                    val next = if (settings.multiViewCount >= 4) 2 else settings.multiViewCount + 1
-                    onMultiViewCountChange(next)
                 }
             )
         }

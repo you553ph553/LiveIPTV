@@ -10,6 +10,8 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.ChannelLogoResolver
 import com.example.data.NetworkClient
+import com.example.player.PlayerHolder
+import com.example.service.KeepAliveService
 
 class LiveIptvApplication : Application(), ImageLoaderFactory {
 
@@ -51,6 +53,7 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(16L * 1024 * 1024)
                     .build()
             }
+            .allowHardware(true)
             .allowRgb565(true)
             .crossfade(false)
             .respectCacheHeaders(false)
@@ -60,14 +63,20 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
-        ) {
-            ChannelLogoResolver.trimMemory(aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-            Coil.imageLoader(this).memoryCache?.trimMemory(level)
-        }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            ChannelLogoResolver.trimMemory(aggressive = true)
             Coil.imageLoader(this).memoryCache?.clear()
+            if (!KeepAliveService.isRecordingActive && !PlayerHolder.keepAlive) {
+                PlayerHolder.release(this)
+            }
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            ChannelLogoResolver.trimMemory(aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            val memCache = Coil.imageLoader(this).memoryCache
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                memCache?.clear()
+            } else {
+                memCache?.trimMemory(level)
+            }
         }
     }
 }

@@ -33,19 +33,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -87,6 +83,8 @@ import com.example.R
 import com.example.data.ChannelEntity
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
+import androidx.compose.runtime.snapshotFlow
+import com.example.ui.components.AppIcons
 import com.example.ui.components.LeanbackChannelCard
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
@@ -122,16 +120,15 @@ fun ChannelsScreen(
     onNavigateHome: () -> Unit = onBack,
     onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit = {},
-    onNavigateMultiView: () -> Unit = {},
     onNavigateRecordings: () -> Unit = {},
     onNavigateSettings: () -> Unit = {},
     onSearchChange: (String) -> Unit,
     onSelectGroup: (String?) -> Unit,
+    onLoadMore: () -> Unit = {},
     onRefresh: () -> Unit,
     onOpenChannel: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onStartRecording: (ChannelEntity) -> Unit,
-    onOpenMultiViewChannel: ((ChannelEntity) -> Unit)? = null,
     updateBadgeTag: String? = null,
     onClickUpdateBadge: () -> Unit = onNavigateSettings
 ) {
@@ -193,7 +190,6 @@ fun ChannelsScreen(
                         onNavigateHome = onNavigateHome,
                         onNavigateChannels = onNavigateChannels,
                         onNavigateFavorites = onNavigateFavorites,
-                        onNavigateMultiView = onNavigateMultiView,
                         onNavigateRecordings = onNavigateRecordings,
                         onNavigateSettings = onNavigateSettings,
                         updateBadgeTag = updateBadgeTag,
@@ -239,10 +235,10 @@ fun ChannelsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val countText = if (state.channels.size == state.totalCount) {
-                                "${state.channels.size} chaînes"
+                            val countText = if (state.filteredCount == state.totalCount) {
+                                "${state.totalCount} chaînes"
                             } else {
-                                "${state.channels.size} sur ${state.totalCount} chaînes"
+                                "${state.filteredCount} sur ${state.totalCount} chaînes"
                             }
                             Text(
                                 text = if (state.searchQuery.isNotBlank()) {
@@ -307,7 +303,7 @@ fun ChannelsScreen(
                                 .testTag("toggle_channels_layout_button")
                         ) {
                             Icon(
-                                imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                imageVector = if (isGridView) AppIcons.ViewList else AppIcons.GridView,
                                 contentDescription = if (isGridView) "Affichage en liste" else "Affichage en grille Leanback",
                                 tint = BroadcastBlue
                             )
@@ -360,6 +356,7 @@ fun ChannelsScreen(
                                 }
                                 ChannelsBody(
                                     channels = state.channels,
+                                    hasMore = state.hasMore,
                                     showLogos = showLogos,
                                     isGridView = isGridView,
                                     isCompact = isCompactLayout,
@@ -367,6 +364,7 @@ fun ChannelsScreen(
                                     firstFocusRequester = gridFirstFocusRequester,
                                     leftFocusRequester = null,
                                     upFocusRequester = topSearchFocusRequester,
+                                    onLoadMore = onLoadMore,
                                     onChannelFocused = { idx, ch ->
                                         focusedIndex = idx
                                         focusedChannel = ch
@@ -430,6 +428,7 @@ fun ChannelsScreen(
                                     }
                                     ChannelsBody(
                                         channels = state.channels,
+                                        hasMore = state.hasMore,
                                         showLogos = showLogos,
                                         isGridView = isGridView,
                                         isCompact = false,
@@ -437,6 +436,7 @@ fun ChannelsScreen(
                                         firstFocusRequester = gridFirstFocusRequester,
                                         leftFocusRequester = sidebarFocusRequester,
                                         upFocusRequester = topSearchFocusRequester,
+                                        onLoadMore = onLoadMore,
                                         onChannelFocused = { idx, ch ->
                                             focusedIndex = idx
                                             focusedChannel = ch
@@ -482,6 +482,7 @@ fun ChannelsScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 ChannelsBody(
                                     channels = state.channels,
+                                    hasMore = state.hasMore,
                                     showLogos = showLogos,
                                     isGridView = isGridView,
                                     isCompact = isCompactLayout,
@@ -489,6 +490,7 @@ fun ChannelsScreen(
                                     firstFocusRequester = gridFirstFocusRequester,
                                     leftFocusRequester = null,
                                     upFocusRequester = topSearchFocusRequester,
+                                    onLoadMore = onLoadMore,
                                     onChannelFocused = { idx, ch ->
                                         focusedIndex = idx
                                         focusedChannel = ch
@@ -549,7 +551,7 @@ fun ChannelsScreen(
             },
             confirmButton = {
                 Button(onClick = { showSearchDialog = false }) {
-                    Text("Afficher (${state.channels.size})")
+                    Text("Afficher (${state.filteredCount})")
                 }
             },
             dismissButton = {
@@ -602,31 +604,6 @@ fun ChannelsScreen(
                         }
                     }
 
-                    if (onOpenMultiViewChannel != null) {
-                        Surface(
-                            onClick = {
-                                channelOptionsTarget = null
-                                onOpenMultiViewChannel(target)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = CinemaSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(14.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GridView,
-                                    contentDescription = null,
-                                    tint = LiveEmerald
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(text = "Ouvrir en multi-fenêtres", color = TextPrimary)
-                            }
-                        }
-                    }
-
                     Surface(
                         onClick = {
                             channelOptionsTarget = null
@@ -641,7 +618,7 @@ fun ChannelsScreen(
                             modifier = Modifier.padding(14.dp)
                         ) {
                             Icon(
-                                imageVector = if (target.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                imageVector = if (target.isFavorite) Icons.Rounded.Star else AppIcons.StarOutline,
                                 contentDescription = null,
                                 tint = FavoriteGold
                             )
@@ -667,7 +644,7 @@ fun ChannelsScreen(
                             modifier = Modifier.padding(14.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.FiberManualRecord,
+                                imageVector = AppIcons.FiberManualRecord,
                                 contentDescription = null,
                                 tint = RecordingRed
                             )
@@ -881,6 +858,7 @@ private fun GroupSidebarItem(
 @Composable
 private fun ChannelsBody(
     channels: List<ChannelEntity>,
+    hasMore: Boolean,
     showLogos: Boolean,
     isGridView: Boolean,
     isCompact: Boolean,
@@ -888,6 +866,7 @@ private fun ChannelsBody(
     firstFocusRequester: FocusRequester,
     leftFocusRequester: FocusRequester?,
     upFocusRequester: FocusRequester?,
+    onLoadMore: () -> Unit,
     onChannelFocused: (Int, ChannelEntity) -> Unit,
     onOpenChannel: (ChannelEntity) -> Unit,
     onLongClickChannel: (ChannelEntity) -> Unit,
@@ -898,7 +877,7 @@ private fun ChannelsBody(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
-                    imageVector = Icons.Rounded.Tv,
+                    imageVector = AppIcons.Tv,
                     contentDescription = null,
                     tint = TextSecondary,
                     modifier = Modifier.size(46.dp)
@@ -916,6 +895,15 @@ private fun ChannelsBody(
 
     if (isGridView) {
         val gridState = rememberLazyGridState()
+        LaunchedEffect(gridState, channels.size, hasMore) {
+            if (!hasMore) return@LaunchedEffect
+            snapshotFlow {
+                val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (channels.size - 24).coerceAtLeast(0)
+            }.collect { shouldLoad ->
+                if (shouldLoad) onLoadMore()
+            }
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columnCount = if (isCompact) {
                 2
@@ -962,7 +950,18 @@ private fun ChannelsBody(
             }
         }
     } else {
+        val listState = rememberLazyListState()
+        LaunchedEffect(listState, channels.size, hasMore) {
+            if (!hasMore) return@LaunchedEffect
+            snapshotFlow {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (channels.size - 20).coerceAtLeast(0)
+            }.collect { shouldLoad ->
+                if (shouldLoad) onLoadMore()
+            }
+        }
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier

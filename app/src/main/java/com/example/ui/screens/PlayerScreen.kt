@@ -50,16 +50,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -127,6 +122,7 @@ import com.example.data.ChannelEntity
 import com.example.data.RecordingProgress
 import com.example.player.PlayerHolder
 import com.example.service.KeepAliveService
+import com.example.ui.components.AppIcons
 import com.example.ui.components.LeanbackChannelCard
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
@@ -144,7 +140,6 @@ import java.io.File
 import java.util.Locale
 
 private val RemoteRed = Color(0xFFFF6B6B)
-private val RemoteGreen = Color(0xFF5CE07D)
 private val RemoteYellow = Color(0xFFFFD93D)
 private val RemoteBlue = Color(0xFF60A5FA)
 private val TopHudScrim = Brush.verticalGradient(colors = listOf(Color(0xC8000000), Color.Transparent))
@@ -167,7 +162,6 @@ fun PlayerScreen(
     onMarkWatched: (Long) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onToggleRecording: (ChannelEntity) -> Unit,
-    onOpenMultiView: (Long) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -175,7 +169,6 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val topBackFocusRequester = remember { FocusRequester() }
     val recFocusRequester = remember { FocusRequester() }
-    val multiFocusRequester = remember { FocusRequester() }
     val favFocusRequester = remember { FocusRequester() }
     val listFocusRequester = remember { FocusRequester() }
 
@@ -344,20 +337,12 @@ fun PlayerScreen(
                 return@rememberUpdatedState true
             }
 
-            // 4 colored remote buttons (always active without pressing OK first):
-            // Rouge = Enregistrer, Vert = Multi-fenêtres, Jaune = Favoris, Bleu = Liste
+            // 3 colored remote buttons (always active without pressing OK first):
+            // Rouge = Enregistrer, Jaune = Favoris, Bleu = Liste
             KeyEvent.KEYCODE_PROG_RED -> {
                 if (isFirst && currentChannel != null) {
                     onToggleRecording(currentChannel)
                     overlayInteractionTick++
-                }
-                return@rememberUpdatedState true
-            }
-            KeyEvent.KEYCODE_PROG_GREEN -> {
-                if (isFirst && currentChannel != null) {
-                    childNavigationActive = true
-                    showOverlay = false
-                    onOpenMultiView(currentChannel.id)
                 }
                 return@rememberUpdatedState true
             }
@@ -775,7 +760,7 @@ fun PlayerScreen(
                                 .testTag("overlay_pip_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                imageVector = AppIcons.PictureInPictureAlt,
                                 contentDescription = stringResource(R.string.overlay_pip),
                                 tint = Color.White
                             )
@@ -841,8 +826,8 @@ fun PlayerScreen(
             }
         }
 
-        // Bottom 4 frameless colored buttons in exact remote order:
-        // Rouge = Enregistrer | Vert = Multi-fenêtres | Jaune = Favoris | Bleu = Liste
+        // Bottom 3 frameless colored buttons in exact remote order:
+        // Rouge = Enregistrer | Jaune = Favoris | Bleu = Liste
         AnimatedVisibility(
             visible = !isInPipMode && showOverlay && currentChannel != null,
             enter = fadeIn(),
@@ -858,7 +843,7 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.focusGroup()
                 ) {
@@ -867,7 +852,7 @@ fun PlayerScreen(
 
                     // 1. Rouge = Enregistrer
                     TransparentColoredButton(
-                        icon = Icons.Rounded.FiberManualRecord,
+                        icon = AppIcons.FiberManualRecord,
                         label = if (isRec) stringResource(R.string.overlay_stop_rec) else stringResource(R.string.overlay_rec),
                         remoteColor = RemoteRed,
                         testTag = "overlay_rec_button",
@@ -875,7 +860,7 @@ fun PlayerScreen(
                             .focusRequester(recFocusRequester)
                             .focusProperties {
                                 left = listFocusRequester
-                                right = multiFocusRequester
+                                right = favFocusRequester
                                 up = topBackFocusRequester
                                 down = recFocusRequester
                             },
@@ -885,37 +870,16 @@ fun PlayerScreen(
                         }
                     )
 
-                    // 2. Vert = Multi-fenêtres
+                    // 2. Jaune = Favoris
                     TransparentColoredButton(
-                        icon = Icons.Rounded.GridView,
-                        label = stringResource(R.string.overlay_multi),
-                        remoteColor = RemoteGreen,
-                        testTag = "overlay_multi_button",
-                        modifier = Modifier
-                            .focusRequester(multiFocusRequester)
-                            .focusProperties {
-                                left = recFocusRequester
-                                right = favFocusRequester
-                                up = topBackFocusRequester
-                                down = multiFocusRequester
-                            },
-                        onClick = {
-                            childNavigationActive = true
-                            showOverlay = false
-                            onOpenMultiView(ch.id)
-                        }
-                    )
-
-                    // 3. Jaune = Favoris
-                    TransparentColoredButton(
-                        icon = if (isCurrentFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        icon = if (isCurrentFavorite) Icons.Rounded.Star else AppIcons.StarOutline,
                         label = if (isCurrentFavorite) "Retirer" else stringResource(R.string.nav_favorites),
                         remoteColor = RemoteYellow,
                         testTag = "overlay_fav_button",
                         modifier = Modifier
                             .focusRequester(favFocusRequester)
                             .focusProperties {
-                                left = multiFocusRequester
+                                left = recFocusRequester
                                 right = listFocusRequester
                                 up = topBackFocusRequester
                                 down = favFocusRequester
@@ -926,7 +890,7 @@ fun PlayerScreen(
                         }
                     )
 
-                    // 4. Bleu = Liste
+                    // 3. Bleu = Liste
                     TransparentColoredButton(
                         icon = Icons.AutoMirrored.Rounded.List,
                         label = stringResource(R.string.overlay_list),
@@ -967,7 +931,7 @@ fun PlayerScreen(
                         modifier = Modifier.padding(24.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
+                            imageVector = AppIcons.WarningAmber,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(44.dp)

@@ -25,6 +25,25 @@ object M3uParser {
      */
     fun parse(reader: BufferedReader): List<ParsedChannel> {
         val channels = ArrayList<ParsedChannel>(256)
+        parseStreaming(reader, batchSize = 500) { batch ->
+            channels.addAll(batch)
+        }
+        return channels
+    }
+
+    /**
+     * Parses an M3U stream in fixed-size batches (default 500) so very large playlists
+     * (10,000 - 50,000+ channels) can be inserted directly into Room without holding the
+     * entire playlist in memory. Returns the total number of parsed channels.
+     */
+    fun parseStreaming(
+        reader: BufferedReader,
+        batchSize: Int = 500,
+        onBatch: (List<ParsedChannel>) -> Unit
+    ): Int {
+        val safeBatchSize = batchSize.coerceAtLeast(1)
+        val batch = ArrayList<ParsedChannel>(safeBatchSize)
+        var totalCount = 0
 
         var pendingName: String? = null
         var pendingGroup: String? = null
@@ -75,7 +94,7 @@ object M3uParser {
                 else -> {
                     if (looksLikeStreamUrl(line)) {
                         val fallbackName = line.substringAfterLast('/').substringBefore('?').ifBlank { line }
-                        channels += ParsedChannel(
+                        batch += ParsedChannel(
                             name = pendingName ?: fallbackName,
                             groupTitle = pendingGroup ?: "Sans groupe",
                             streamUrl = line,
@@ -84,6 +103,11 @@ object M3uParser {
                             userAgent = pendingUserAgent,
                             referrer = pendingReferrer
                         )
+                        totalCount++
+                        if (batch.size >= safeBatchSize) {
+                            onBatch(batch.toList())
+                            batch.clear()
+                        }
                     }
                     pendingName = null
                     pendingGroup = null
@@ -94,7 +118,11 @@ object M3uParser {
                 }
             }
         }
-        return channels
+        if (batch.isNotEmpty()) {
+            onBatch(batch.toList())
+            batch.clear()
+        }
+        return totalCount
     }
 
     private fun extractAttribute(metaPart: String, key: String): String? {

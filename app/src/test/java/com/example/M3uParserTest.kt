@@ -67,4 +67,25 @@ class M3uParserTest {
         assertEquals("Makkah.sa", defaultChannels.last().tvgId)
         assertEquals("Religion", defaultChannels.last().groupTitle)
     }
+
+    @Test
+    fun parseStreaming_emitsFixedSizeBatchesAndPreservesCount() {
+        val sb = StringBuilder("#EXTM3U\n")
+        for (i in 1..12) {
+            sb.append("#EXTINF:-1 group-title=\"G${i % 3}\",Channel $i\n")
+            sb.append("https://stream.example.com/ch$i.m3u8\n")
+        }
+        val batchSizes = mutableListOf<Int>()
+        val collected = mutableListOf<String>()
+        val total = java.io.BufferedReader(java.io.StringReader(sb.toString())).use { reader ->
+            M3uParser.parseStreaming(reader, batchSize = 5) { batch ->
+                batchSizes += batch.size
+                collected += batch.map { it.name }
+            }
+        }
+        assertEquals(12, total)
+        assertEquals(listOf(5, 5, 2), batchSizes)
+        assertEquals("Channel 1", collected.first())
+        assertEquals("Channel 12", collected.last())
+    }
 }

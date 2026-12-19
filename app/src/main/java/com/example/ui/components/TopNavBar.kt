@@ -17,13 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,7 +56,6 @@ enum class TopTab {
     HOME,
     CHANNELS,
     FAVORITES,
-    MULTI_VIEW,
     RECORDINGS,
     SETTINGS,
     NONE
@@ -75,7 +70,6 @@ fun TopNavBar(
     onNavigateHome: () -> Unit,
     onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
-    onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
     onNavigateSettings: () -> Unit,
     updateBadgeTag: String? = null,
@@ -143,7 +137,7 @@ fun TopNavBar(
             )
             NavPill(
                 label = "Chaînes",
-                icon = Icons.Rounded.Tv,
+                icon = AppIcons.Tv,
                 selected = activeTab == TopTab.CHANNELS,
                 testTag = "nav_channels",
                 onClick = onNavigateChannels
@@ -156,15 +150,8 @@ fun TopNavBar(
                 onClick = onNavigateFavorites
             )
             NavPill(
-                label = stringResource(R.string.overlay_multi),
-                icon = Icons.Rounded.GridView,
-                selected = activeTab == TopTab.MULTI_VIEW,
-                testTag = "nav_multiview",
-                onClick = onNavigateMultiView
-            )
-            NavPill(
                 label = stringResource(R.string.nav_recordings),
-                icon = Icons.Rounded.FiberManualRecord,
+                icon = AppIcons.FiberManualRecord,
                 selected = activeTab == TopTab.RECORDINGS,
                 testTag = "nav_recordings",
                 onClick = onNavigateRecordings
@@ -182,7 +169,7 @@ fun TopNavBar(
             Spacer(modifier = Modifier.width(8.dp))
             NavPill(
                 label = "Maj $updateBadgeTag",
-                icon = Icons.Rounded.SystemUpdate,
+                icon = AppIcons.SystemUpdate,
                 selected = false,
                 testTag = "nav_update_badge",
                 onClick = onClickUpdateBadge

@@ -10,24 +10,11 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,51 +22,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.example.data.ChannelEntity
 import com.example.data.UpdateUiState
-import com.example.player.PlayerHolder
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
 import com.example.ui.StartupTarget
 import com.example.ui.navigation.ChannelsRoute
 import com.example.ui.navigation.FavoritesRoute
-import com.example.ui.navigation.MultiViewRoute
 import com.example.ui.navigation.PlayerRoute
 import com.example.ui.navigation.PlaylistsRoute
 import com.example.ui.navigation.RecordingPlayerRoute
 import com.example.ui.navigation.RecordingsRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.screens.ChannelsScreen
-import com.example.ui.screens.MultiViewScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.RecordingPlayerScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.CinemaBackground
-import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.LiveIptvTheme
-import com.example.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -143,9 +118,7 @@ private fun LiveIptvNavHost(
         return
     }
 
-    val context = LocalContext.current
     val navController = rememberNavController()
-    val scope = rememberCoroutineScope()
 
     val startDestination: Any = remember(startupTarget) {
         when (val target = startupTarget) {
@@ -157,15 +130,13 @@ private fun LiveIptvNavHost(
         }
     }
 
-    var multiLauncherInitialChannelId by remember { mutableStateOf<Long?>(null) }
     var openUpdateDialogPending by remember { mutableStateOf(false) }
     val globalUpdateState by viewModel.updateState.collectAsStateWithLifecycle()
     val availableUpdateTag = (globalUpdateState as? UpdateUiState.Available)?.release?.tagName
     var screenKeyHandler by remember { mutableStateOf<((KeyEvent) -> Boolean)?>(null) }
-    val isModalOpen = multiLauncherInitialChannelId != null
 
-    DisposableEffect(screenKeyHandler, isModalOpen) {
-        onRegisterKeyHandler(if (isModalOpen) null else screenKeyHandler)
+    DisposableEffect(screenKeyHandler) {
+        onRegisterKeyHandler(screenKeyHandler)
         onDispose { onRegisterKeyHandler(null) }
     }
 
@@ -186,17 +157,6 @@ private fun LiveIptvNavHost(
             navigateTopTab(ChannelsRoute(playlistId = activePlaylistId, showTopNav = true))
         } else {
             navigateTopTab(FavoritesRoute)
-        }
-    }
-
-    fun requestMultiView(initialChannelId: Long = 0L) {
-        scope.launch {
-            val seed = viewModel.getMultiViewSeedChannels(initialChannelId, 1)
-            if (seed.isEmpty()) {
-                viewModel.showFeedback("Ajoutez d'abord une liste ou des favoris")
-            } else {
-                multiLauncherInitialChannelId = initialChannelId
-            }
         }
     }
 
@@ -231,7 +191,6 @@ private fun LiveIptvNavHost(
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)
                 },
-                onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onAddUrl = { url, name -> viewModel.addPlaylistFromUrl(url, name) },
@@ -283,11 +242,11 @@ private fun LiveIptvNavHost(
                 showTopNav = true,
                 onNavigateHome = { navigateTopTab(PlaylistsRoute) },
                 onNavigateChannels = { navigateToChannelsGrid() },
-                onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onSearchChange = viewModel::setSearchQuery,
                 onSelectGroup = viewModel::setSelectedGroup,
+                onLoadMore = viewModel::loadMoreChannels,
                 onRefresh = {},
                 onOpenChannel = { channel ->
                     navController.navigate(
@@ -301,7 +260,6 @@ private fun LiveIptvNavHost(
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onStartRecording = viewModel::toggleRecording,
-                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) },
                 updateBadgeTag = availableUpdateTag,
                 onClickUpdateBadge = {
                     openUpdateDialogPending = true
@@ -332,11 +290,11 @@ private fun LiveIptvNavHost(
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)
                 },
-                onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onSearchChange = viewModel::setSearchQuery,
                 onSelectGroup = viewModel::setSelectedGroup,
+                onLoadMore = viewModel::loadMoreChannels,
                 onRefresh = { viewModel.refreshPlaylist(route.playlistId) },
                 onOpenChannel = { channel ->
                     navController.navigate(
@@ -351,7 +309,6 @@ private fun LiveIptvNavHost(
                 },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onStartRecording = viewModel::toggleRecording,
-                onOpenMultiViewChannel = { channel -> requestMultiView(channel.id) },
                 updateBadgeTag = availableUpdateTag,
                 onClickUpdateBadge = {
                     openUpdateDialogPending = true
@@ -422,7 +379,6 @@ private fun LiveIptvNavHost(
                     onMarkWatched = viewModel::markChannelWatched,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleRecording = viewModel::toggleRecording,
-                    onOpenMultiView = { chId -> requestMultiView(chId) },
                     onBack = {
                         if (!navController.popBackStack()) {
                             navController.navigate(PlaylistsRoute) {
@@ -432,37 +388,6 @@ private fun LiveIptvNavHost(
                     }
                 )
             }
-        }
-
-        composable<MultiViewRoute> { backStackEntry ->
-            val route = backStackEntry.toRoute<MultiViewRoute>()
-            var seedChannels by remember(route.initialChannelId, route.count) {
-                mutableStateOf<List<ChannelEntity>>(emptyList())
-            }
-            LaunchedEffect(route.initialChannelId, route.count) {
-                seedChannels = viewModel.getMultiViewSeedChannels(route.initialChannelId, route.count)
-            }
-            val settings by viewModel.settings.collectAsStateWithLifecycle()
-
-            MultiViewScreen(
-                initialSeedChannels = seedChannels,
-                initialChannelId = route.initialChannelId,
-                windowCount = route.count,
-                settings = settings,
-                onSearchChannels = { q -> viewModel.searchChannelsForPicker(q) },
-                onRegisterKeyHandler = { handler -> screenKeyHandler = handler },
-                onOpenFullscreen = { ch ->
-                    navController.navigate(
-                        PlayerRoute(
-                            playlistId = ch.playlistId,
-                            channelId = ch.id
-                        )
-                    ) {
-                        popUpTo<MultiViewRoute> { inclusive = true }
-                    }
-                },
-                onBack = { navController.popBackStack() }
-            )
         }
 
         composable<RecordingsRoute> {
@@ -480,7 +405,6 @@ private fun LiveIptvNavHost(
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)
                 },
-                onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onPlayRecording = { rec ->
                     navController.navigate(
@@ -523,14 +447,12 @@ private fun LiveIptvNavHost(
                     viewModel.resetChannelFilters()
                     navigateTopTab(FavoritesRoute)
                 },
-                onNavigateMultiView = { requestMultiView(0L) },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onResumeLastChange = viewModel::setResumeLast,
                 onPipEnabledChange = viewModel::setPipEnabled,
                 onBgAudioEnabledChange = viewModel::setBgAudioEnabled,
                 onShowLogosChange = viewModel::setShowLogos,
                 onBufferPresetChange = viewModel::setBufferPreset,
-                onMultiViewCountChange = viewModel::setMultiViewCount,
                 onRecLimitMinutesChange = viewModel::setRecLimitMinutes,
                 onClearRecents = viewModel::clearRecents,
                 onAspectModeChange = viewModel::setAspectMode,
@@ -548,64 +470,6 @@ private fun LiveIptvNavHost(
                 onConsumeAutoOpenUpdate = { openUpdateDialogPending = false }
             )
         }
-    }
-
-    multiLauncherInitialChannelId?.let { initialChId ->
-        val options = listOf(
-            2 to "2 fenêtres (côte à côte)",
-            3 to "3 fenêtres",
-            4 to "4 fenêtres (2 × 2)"
-        )
-        AlertDialog(
-            onDismissRequest = { multiLauncherInitialChannelId = null },
-            title = { Text(stringResource(R.string.multi_view_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    options.forEach { (count, label) ->
-                        Surface(
-                            onClick = {
-                                multiLauncherInitialChannelId = null
-                                PlayerHolder.release(context)
-                                viewModel.setMultiViewCount(count)
-                                navController.navigate(
-                                    MultiViewRoute(
-                                        initialChannelId = initialChId,
-                                        count = count
-                                    )
-                                )
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = CinemaSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("multi_option_$count")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GridView,
-                                    contentDescription = null,
-                                    tint = BroadcastBlue
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { multiLauncherInitialChannelId = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
     }
 }
 

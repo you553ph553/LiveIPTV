@@ -122,7 +122,7 @@ jobs:
           print(f"Computed version: tag={tag}, versionName={app_ver}, versionCode={app_code}")
           PY
 
-      - name: Restore consistent debug keystore
+      - name: Restore consistent keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
@@ -131,13 +131,42 @@ jobs:
           fi
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
-      - name: Build debug APK
+          # Generate a temporary upload keystore solely to satisfy app/build.gradle.kts release signingConfig.
+          # The final APK is immediately re-signed with debug.keystore below so existing users can upgrade in place.
+          rm -f /tmp/ci-temp-upload.jks
+          keytool -genkeypair -keystore /tmp/ci-temp-upload.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CI Build,O=LiveIPTV,C=US"
+
+      - name: Build release APK (R8)
+        env:
+          KEYSTORE_PATH: /tmp/ci-temp-upload.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
         run: |
-          gradle assembleDebug --no-daemon \
+          gradle assembleRelease --no-daemon \
             -PversionName="${{ steps.version.outputs.app_version }}" \
             -PversionCode="${{ steps.version.outputs.app_code }}" \
             -PgithubRepo="${{ github.repository }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "LiveIPTV-${{ steps.version.outputs.tag }}.apk"
+
+          RAW_APK="app/build/outputs/apk/release/app-release.apk"
+          OUT_APK="LiveIPTV-${{ steps.version.outputs.tag }}.apk"
+
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            echo "Android build-tools not found"
+            exit 1
+          fi
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks debug.keystore \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$OUT_APK" \
+            "$RAW_APK"
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$OUT_APK"
+          rm -f /tmp/ci-temp-upload.jks
+          ls -lh "$OUT_APK"
 
       - name: Publish APK to GitHub Release
         env:

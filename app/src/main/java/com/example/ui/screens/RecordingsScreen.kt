@@ -22,9 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.RecordingEntity
+import com.example.ui.components.AppIcons
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
 import com.example.ui.theme.BroadcastBlue
@@ -79,7 +78,6 @@ fun RecordingsScreen(
     onNavigateHome: () -> Unit,
     onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
-    onNavigateMultiView: () -> Unit,
     onNavigateSettings: () -> Unit,
     onPlayRecording: (RecordingEntity) -> Unit,
     onDeleteRecording: (RecordingEntity) -> Unit
@@ -115,7 +113,6 @@ fun RecordingsScreen(
                     onNavigateHome = onNavigateHome,
                     onNavigateChannels = onNavigateChannels,
                     onNavigateFavorites = onNavigateFavorites,
-                    onNavigateMultiView = onNavigateMultiView,
                     onNavigateRecordings = {},
                     onNavigateSettings = onNavigateSettings
                 )
@@ -153,7 +150,7 @@ fun RecordingsScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.VideoLibrary,
+                                    imageVector = AppIcons.VideoLibrary,
                                     contentDescription = null,
                                     tint = RecordingRed,
                                     modifier = Modifier.size(40.dp)
@@ -248,7 +245,7 @@ private fun RecordingRowCard(
                     .testTag("delete_recording_${recording.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = AppIcons.DeleteOutline,
                     contentDescription = "Supprimer",
                     tint = RecordingRed
                 )

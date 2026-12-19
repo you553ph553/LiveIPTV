@@ -32,18 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.AddLink
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,6 +83,7 @@ import com.example.R
 import com.example.data.ChannelEntity
 import com.example.data.ChannelLogoResolver
 import com.example.data.PlaylistEntity
+import com.example.ui.components.AppIcons
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
 import com.example.ui.theme.BroadcastBlue
@@ -126,7 +120,6 @@ fun PlaylistsScreen(
     onClearFeedback: () -> Unit,
     onNavigateChannels: () -> Unit = {},
     onNavigateFavorites: () -> Unit,
-    onNavigateMultiView: () -> Unit,
     onNavigateRecordings: () -> Unit,
     onNavigateSettings: () -> Unit,
     onAddUrl: (url: String, customName: String?) -> Unit,
@@ -192,7 +185,6 @@ fun PlaylistsScreen(
                     onNavigateHome = {},
                     onNavigateChannels = onNavigateChannels,
                     onNavigateFavorites = onNavigateFavorites,
-                    onNavigateMultiView = onNavigateMultiView,
                     onNavigateRecordings = onNavigateRecordings,
                     onNavigateSettings = onNavigateSettings,
                     updateBadgeTag = updateBadgeTag,
@@ -248,7 +240,7 @@ fun PlaylistsScreen(
                                     .height(48.dp)
                                     .testTag("add_url_button")
                             ) {
-                                Icon(Icons.Rounded.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.add_m3u_url),
@@ -269,7 +261,7 @@ fun PlaylistsScreen(
                                     .height(48.dp)
                                     .testTag("add_file_button")
                             ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.add_m3u_file),
@@ -365,7 +357,7 @@ fun PlaylistsScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.LiveTv,
+                                        imageVector = AppIcons.LiveTv,
                                         contentDescription = null,
                                         tint = BroadcastBlue,
                                         modifier = Modifier.size(40.dp)
@@ -446,7 +438,7 @@ fun PlaylistsScreen(
                         }
                     )
                     OptionActionRow(
-                        icon = Icons.Rounded.DeleteOutline,
+                        icon = AppIcons.DeleteOutline,
                         label = stringResource(R.string.action_delete),
                         tint = MaterialTheme.colorScheme.error,
                         testTag = "option_delete_button",
@@ -589,7 +581,7 @@ private fun HeroBannerCard(
                             .testTag("hero_action_button")
                     ) {
                         Icon(
-                            imageVector = if (channel != null) Icons.Rounded.PlayArrow else Icons.Rounded.AddLink,
+                            imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
                             contentDescription = null
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -610,7 +602,7 @@ private fun HeroBannerCard(
                                 .height(48.dp)
                                 .testTag("hero_grid_button")
                         ) {
-                            Icon(Icons.Rounded.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Grille", fontWeight = FontWeight.SemiBold)
                         }
@@ -679,7 +671,7 @@ private fun HeroBannerCard(
                             .height(50.dp)
                             .testTag("hero_grid_button")
                     ) {
-                        Icon(Icons.Rounded.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Grille TV", fontWeight = FontWeight.SemiBold)
                     }
@@ -698,7 +690,7 @@ private fun HeroBannerCard(
                         .testTag("hero_action_button")
                 ) {
                     Icon(
-                        imageVector = if (channel != null) Icons.Rounded.PlayArrow else Icons.Rounded.AddLink,
+                        imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
                         contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -812,7 +804,7 @@ fun ChannelThumbBox(
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             if (!hasLoaded) {
                 Icon(
-                    imageVector = Icons.Rounded.Tv,
+                    imageVector = AppIcons.Tv,
                     contentDescription = null,
                     tint = ThumbIconTint
                 )
@@ -822,6 +814,7 @@ fun ChannelThumbBox(
                     ImageRequest.Builder(context)
                         .data(activeUrl)
                         .size(160, 96)
+                        .allowHardware(true)
                         .crossfade(false)
                         .build()
                 }
@@ -892,9 +885,9 @@ private fun PlaylistRowCard(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (playlist.isLocalFile) {
-                            Icons.AutoMirrored.Rounded.PlaylistPlay
+                            AppIcons.PlaylistPlay
                         } else {
-                            Icons.Rounded.Public
+                            AppIcons.Public
                         },
                         contentDescription = null,
                         tint = if (isFocused) Color(0xFF0E1014) else BroadcastBlue
