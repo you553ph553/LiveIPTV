@@ -12,7 +12,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.example.data.BufferPreset
 import com.example.data.NetworkClient
+import com.example.data.SnrtChannels
 import com.example.service.KeepAliveService
+import okhttp3.OkHttpClient
 
 /**
  * Shared single-screen ExoPlayer holder so playback survives backgrounding
@@ -74,6 +76,41 @@ object PlayerHolder {
 
     fun createMediaSourceFactory(userAgent: String, referrer: String?): DefaultMediaSourceFactory {
         return DefaultMediaSourceFactory(createOkHttpFactory(userAgent, referrer))
+    }
+
+    /**
+     * Creates a MediaSourceFactory tailored for SNRT EasyBroadcast HLS streams.
+     * Enforces mandatory headers (User-Agent: ExoPlayer, Referer: https://snrtlive.ma/)
+     * on BOTH the manifest and every segment (including redirects) while logging the
+     * exact HTTP status code returned for manifests.
+     */
+    fun createSnrtMediaSourceFactory(
+        onManifestHttpStatus: ((url: String, code: Int) -> Unit)? = null
+    ): DefaultMediaSourceFactory {
+        val snrtClient: OkHttpClient = NetworkClient.okHttp.newBuilder()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val reqBuilder = original.newBuilder()
+                    .header("User-Agent", SnrtChannels.HEADER_USER_AGENT)
+                    .header("Referer", SnrtChannels.HEADER_REFERER)
+                val request = reqBuilder.build()
+                val response = chain.proceed(request)
+                val path = request.url.encodedPath
+                if (path.endsWith(".m3u8", ignoreCase = true) || response.code == 401 || response.code == 403) {
+                    SnrtChannels.logI(
+                        "[STEP 3/3] HTTP ${response.code} for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
+                    )
+                    if (path.endsWith(".m3u8", ignoreCase = true) || response.code == 401 || response.code == 403) {
+                        onManifestHttpStatus?.invoke(request.url.toString(), response.code)
+                    }
+                }
+                response
+            }
+            .build()
+
+        val factory = OkHttpDataSource.Factory(snrtClient)
+            .setDefaultRequestProperties(SnrtChannels.REQUIRED_HEADERS)
+        return DefaultMediaSourceFactory(factory)
     }
 
     private fun createOkHttpFactory(userAgent: String, referrer: String?): OkHttpDataSource.Factory {

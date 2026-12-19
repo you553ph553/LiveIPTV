@@ -216,6 +216,65 @@ class IptvRepository(
         settingsStore.markDefaultPlaylistSeeded()
     }
 
+    suspend fun ensureSnrtPlaylistSeeded(): Long = withContext(Dispatchers.IO) {
+        val (channels, _) = SnrtChannels.loadChannels(context)
+        val m3u = SnrtChannels.toM3u(channels)
+        val existing = dao.getPlaylistBySource(SnrtChannels.PLAYLIST_SOURCE)
+        if (existing != null) {
+            return@withContext existing.id
+        }
+        val parsed = M3uParser.parse(m3u)
+        val playlistId = dao.insertPlaylist(
+            PlaylistEntity(
+                name = SnrtChannels.PLAYLIST_NAME,
+                source = SnrtChannels.PLAYLIST_SOURCE,
+                isLocalFile = false,
+                rawContentCache = m3u,
+                channelCount = parsed.size,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        if (parsed.isNotEmpty()) {
+            dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
+        }
+        playlistId
+    }
+
+    suspend fun syncSnrtPlaylistChannels(channels: List<SnrtChannels.SnrtChannel>): Long = withContext(Dispatchers.IO) {
+        val m3u = SnrtChannels.toM3u(channels)
+        val parsed = M3uParser.parse(m3u)
+        val existing = dao.getPlaylistBySource(SnrtChannels.PLAYLIST_SOURCE)
+        val playlistId = existing?.id ?: dao.insertPlaylist(
+            PlaylistEntity(
+                name = SnrtChannels.PLAYLIST_NAME,
+                source = SnrtChannels.PLAYLIST_SOURCE,
+                isLocalFile = false,
+                rawContentCache = m3u,
+                channelCount = parsed.size,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        if (parsed.isNotEmpty()) {
+            dao.replaceChannelsForPlaylist(
+                playlistId = playlistId,
+                channels = parsed.toEntities(playlistId, startPosition = 0),
+                rawCache = m3u
+            )
+        }
+        playlistId
+    }
+
+    suspend fun getSnrtPlaylistChannels(): List<ChannelEntity> = withContext(Dispatchers.IO) {
+        val existing = dao.getPlaylistBySource(SnrtChannels.PLAYLIST_SOURCE) ?: return@withContext emptyList()
+        dao.getFilteredChannelsLimited(
+            playlistId = existing.id,
+            groupFilter = null,
+            favoritesOnly = false,
+            query = "",
+            limit = 50
+        )
+    }
+
     suspend fun clearRecents() = withContext(Dispatchers.IO) {
         dao.clearRecents()
     }
@@ -326,6 +385,13 @@ class IptvRepository(
                 val count = when {
                     playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE -> {
                         BufferedReader(StringReader(DEFAULT_PLAYLIST_M3U)).use { reader ->
+                            streamReaderIntoPlaylist(reader, tempId)
+                        }
+                    }
+                    playlist.source == SnrtChannels.PLAYLIST_SOURCE -> {
+                        val refreshed = SnrtChannels.refreshConfigFromRemote(context)
+                        val snrtM3u = SnrtChannels.toM3u(refreshed.channels)
+                        BufferedReader(StringReader(snrtM3u)).use { reader ->
                             streamReaderIntoPlaylist(reader, tempId)
                         }
                     }

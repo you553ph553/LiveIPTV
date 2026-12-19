@@ -19,6 +19,7 @@ import com.example.data.PlaylistEntity
 import com.example.data.RecordingEntity
 import com.example.data.RecordingProgress
 import com.example.data.SettingsStore
+import com.example.data.SnrtChannels
 import com.example.data.StreamRecorder
 import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
@@ -136,6 +137,21 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     private var dismissedUpdateTag: String? = null
 
+    private val _snrtChannels = MutableStateFlow<List<SnrtChannels.SnrtChannel>>(SnrtChannels.DEFAULT_CHANNELS)
+    val snrtChannels: StateFlow<List<SnrtChannels.SnrtChannel>> = _snrtChannels.asStateFlow()
+
+    private val _snrtConfigSource = MutableStateFlow("local")
+    val snrtConfigSource: StateFlow<String> = _snrtConfigSource.asStateFlow()
+
+    private val _snrtRefreshing = MutableStateFlow(false)
+    val snrtRefreshing: StateFlow<Boolean> = _snrtRefreshing.asStateFlow()
+
+    private val _snrtStatusMessage = MutableStateFlow<String?>(null)
+    val snrtStatusMessage: StateFlow<String?> = _snrtStatusMessage.asStateFlow()
+
+    private val _snrtPlaylistId = MutableStateFlow(0L)
+    val snrtPlaylistId: StateFlow<Long> = _snrtPlaylistId.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     private val _selectedGroup = MutableStateFlow<String?>(null)
     private val _channelLimit = MutableStateFlow(INITIAL_PAGE_LIMIT)
@@ -143,6 +159,10 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             repository.ensureDefaultPlaylistSeeded(settingsStore)
+            val (loadedSnrt, source) = SnrtChannels.loadChannels(getApplication())
+            _snrtChannels.value = loadedSnrt
+            _snrtConfigSource.value = source
+            _snrtPlaylistId.value = repository.ensureSnrtPlaylistSeeded()
             val prefs = runCatching { settingsStore.settingsFlow.first() }.getOrDefault(AppSettings())
             val targetChannel = if (prefs.resumeLast) {
                 repository.getLastWatchedChannel() ?: repository.getFirstChannel()
@@ -158,6 +178,50 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             val repoToCheck = prefs.githubRepo.trim().ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
             kotlinx.coroutines.delay(2_500L)
             checkForUpdates(silent = true, repoOverride = repoToCheck)
+        }
+    }
+
+    fun refreshSnrtConfig() {
+        if (_snrtRefreshing.value) return
+        viewModelScope.launch {
+            _snrtRefreshing.value = true
+            val result = SnrtChannels.refreshConfigFromRemote(getApplication())
+            _snrtChannels.value = result.channels
+            _snrtConfigSource.value = result.source
+            _snrtStatusMessage.value = result.message
+            _snrtPlaylistId.value = repository.syncSnrtPlaylistChannels(result.channels)
+            _snrtRefreshing.value = false
+            _feedbackMessage.value = result.message
+        }
+    }
+
+    fun openSnrtChannel(
+        channel: SnrtChannels.SnrtChannel,
+        onReady: (playlistId: Long, channelId: Long) -> Unit
+    ) {
+        viewModelScope.launch {
+            val pid = if (_snrtPlaylistId.value > 0L) {
+                _snrtPlaylistId.value
+            } else {
+                repository.ensureSnrtPlaylistSeeded().also { _snrtPlaylistId.value = it }
+            }
+            var entities = repository.getSnrtPlaylistChannels()
+            if (entities.isEmpty()) {
+                val syncedPid = repository.syncSnrtPlaylistChannels(_snrtChannels.value)
+                _snrtPlaylistId.value = syncedPid
+                entities = repository.getSnrtPlaylistChannels()
+            }
+            val matched = entities.firstOrNull {
+                it.streamUrl.equals(channel.baseUrl, ignoreCase = true) ||
+                    it.name.equals(channel.name, ignoreCase = true) ||
+                    it.streamUrl.contains(channel.streamId, ignoreCase = true)
+            } ?: entities.firstOrNull()
+
+            if (matched != null) {
+                onReady(matched.playlistId, matched.id)
+            } else {
+                _feedbackMessage.value = "Impossible d'ouvrir ${channel.name}"
+            }
         }
     }
 

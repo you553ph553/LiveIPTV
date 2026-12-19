@@ -1,0 +1,72 @@
+[
+  {
+    "id": "al_aoula",
+    "name": "Al Aoula",
+    "streamId": "73_aloula_w1dqfwm",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8",
+    "tvgId": "AlAoula.ma",
+    "initials": "AA",
+    "accentColor": "#1E60D5",
+    "optional": false
+  },
+  {
+    "id": "arryadia",
+    "name": "Arryadia",
+    "streamId": "73_arryadia_k2tgcj0",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_arryadia_k2tgcj0/playlist_dvr.m3u8",
+    "tvgId": "Arryadia.ma",
+    "initials": "AR",
+    "accentColor": "#0E9F6E",
+    "optional": false
+  },
+  {
+    "id": "athaqafia",
+    "name": "Athaqafia",
+    "streamId": "73_arrabia_hthcj4p",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8",
+    "tvgId": "Athaqafia.ma",
+    "initials": "AT",
+    "accentColor": "#7C3AED",
+    "optional": false
+  },
+  {
+    "id": "al_maghribia",
+    "name": "Al Maghribia",
+    "streamId": "73_almaghribia_83tz85q",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_almaghribia_83tz85q/playlist_dvr.m3u8",
+    "tvgId": "AlMaghribia.ma",
+    "initials": "AM",
+    "accentColor": "#DC2626",
+    "optional": false
+  },
+  {
+    "id": "assadissa",
+    "name": "Assadissa",
+    "streamId": "73_assadissa_7b7u5n1",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8",
+    "tvgId": "Assadissa.ma",
+    "initials": "AS",
+    "accentColor": "#0D9488",
+    "optional": false
+  },
+  {
+    "id": "tamazight",
+    "name": "Tamazight",
+    "streamId": "73_tamazight_tccybxt",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_tamazight_tccybxt/playlist_dvr.m3u8",
+    "tvgId": "TamazightTV.ma",
+    "initials": "TM",
+    "accentColor": "#D97706",
+    "optional": true
+  },
+  {
+    "id": "laayoune",
+    "name": "Laayoune",
+    "streamId": "73_laayoune_pgagr52",
+    "baseUrl": "https://cdn.live.easybroadcast.io/ts_corp/73_laayoune_pgagr52/playlist_dvr.m3u8",
+    "tvgId": "LaayouneTV.ma",
+    "initials": "LY",
+    "accentColor": "#2563EB",
+    "optional": true
+  }
+]

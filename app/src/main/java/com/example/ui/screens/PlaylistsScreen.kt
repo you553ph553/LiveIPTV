@@ -83,6 +83,7 @@ import com.example.R
 import com.example.data.ChannelEntity
 import com.example.data.ChannelLogoResolver
 import com.example.data.PlaylistEntity
+import com.example.data.SnrtChannels
 import com.example.ui.components.AppIcons
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
@@ -123,7 +124,10 @@ fun PlaylistsScreen(
     onRenamePlaylist: (PlaylistEntity, String) -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit,
     updateBadgeTag: String? = null,
-    onClickUpdateBadge: () -> Unit = onNavigateSettings
+    onClickUpdateBadge: () -> Unit = onNavigateSettings,
+    snrtChannels: List<SnrtChannels.SnrtChannel> = emptyList(),
+    onPlaySnrtChannel: (SnrtChannels.SnrtChannel) -> Unit = {},
+    onOpenSnrtScreen: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
@@ -265,6 +269,70 @@ fun PlaylistsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                    }
+
+                    if (snrtChannels.isNotEmpty()) {
+                        item(key = "snrt_section") {
+                            val primarySnrt = remember(snrtChannels) {
+                                snrtChannels.filter { !it.optional }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .background(LiveEmerald, CircleShape)
+                                        )
+                                        Text(
+                                            text = "SNRT Maroc — Direct",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                    var isMoreFocused by remember { mutableStateOf(false) }
+                                    Surface(
+                                        onClick = onOpenSnrtScreen,
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = if (isMoreFocused) LocalAppColors.current.focusBorder else CinemaSurfaceVariant,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .onFocusChanged { isMoreFocused = it.isFocused }
+                                            .testTag("open_snrt_screen_button")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                        ) {
+                                            Text(
+                                                text = "Tout voir",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isMoreFocused) LocalAppColors.current.onFocusPill else BroadcastBlue
+                                            )
+                                        }
+                                    }
+                                }
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(primarySnrt, key = { "snrt_${it.id}" }) { ch ->
+                                        HomeSnrtChannelCard(
+                                            channel = ch,
+                                            showLogos = showLogos,
+                                            onClick = { onPlaySnrtChannel(ch) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1088,4 +1156,60 @@ private fun RenamePlaylistDialog(
             }
         }
     )
+}
+
+@Composable
+private fun HomeSnrtChannelCard(
+    channel: SnrtChannels.SnrtChannel,
+    showLogos: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle
+        ),
+        modifier = Modifier
+            .width(156.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .testTag("home_snrt_${channel.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SnrtChannelBadge(
+                channel = channel,
+                showLogos = showLogos,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = channel.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(LiveEmerald, CircleShape)
+                )
+            }
+        }
+    }
 }

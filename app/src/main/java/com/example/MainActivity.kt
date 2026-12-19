@@ -53,12 +53,14 @@ import com.example.ui.navigation.PlaylistsRoute
 import com.example.ui.navigation.RecordingPlayerRoute
 import com.example.ui.navigation.RecordingsRoute
 import com.example.ui.navigation.SettingsRoute
+import com.example.ui.navigation.SnrtRoute
 import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.RecordingPlayerScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SnrtScreen
 import com.example.ui.theme.LiveIptvTheme
 import kotlinx.coroutines.delay
 
@@ -203,6 +205,8 @@ private fun LiveIptvNavHost(
             val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
+            val snrtChannels by viewModel.snrtChannels.collectAsStateWithLifecycle()
+
             PlaylistsScreen(
                 playlists = playlists,
                 favoriteChannels = favoriteChannels,
@@ -237,7 +241,42 @@ private fun LiveIptvNavHost(
                 onRenamePlaylist = { playlist, newName -> viewModel.renamePlaylist(playlist.id, newName) },
                 onDeletePlaylist = { playlist -> viewModel.deletePlaylist(playlist.id) },
                 updateBadgeTag = availableUpdateTag,
-                onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) }
+                onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) },
+                snrtChannels = snrtChannels,
+                onPlaySnrtChannel = { snrtChannel ->
+                    viewModel.openSnrtChannel(snrtChannel) { playlistId, channelId ->
+                        navController.navigate(PlayerRoute(playlistId = playlistId, channelId = channelId))
+                    }
+                },
+                onOpenSnrtScreen = {
+                    navController.navigate(SnrtRoute)
+                }
+            )
+        }
+
+        composable<SnrtRoute> {
+            val snrtChannels by viewModel.snrtChannels.collectAsStateWithLifecycle()
+            val configSource by viewModel.snrtConfigSource.collectAsStateWithLifecycle()
+            val isRefreshing by viewModel.snrtRefreshing.collectAsStateWithLifecycle()
+            val statusMessage by viewModel.snrtStatusMessage.collectAsStateWithLifecycle()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+
+            SnrtScreen(
+                channels = snrtChannels,
+                configSource = configSource,
+                isRefreshing = isRefreshing,
+                showLogos = settings.showLogos,
+                statusMessage = statusMessage,
+                feedbackMessage = feedbackMessage,
+                onClearFeedback = viewModel::clearFeedback,
+                onRefreshConfig = viewModel::refreshSnrtConfig,
+                onPlayChannel = { snrtChannel ->
+                    viewModel.openSnrtChannel(snrtChannel) { playlistId, channelId ->
+                        navController.navigate(PlayerRoute(playlistId = playlistId, channelId = channelId))
+                    }
+                },
+                onBack = { navController.popBackStack() }
             )
         }
 

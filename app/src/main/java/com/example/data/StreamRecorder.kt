@@ -86,12 +86,29 @@ class StreamRecorder(
             }
 
             try {
+                val isSnrt = SnrtChannels.isSnrtStreamUrl(channel.streamUrl)
+                val targetUrl: String
+                val effectiveUserAgent: String
+                val effectiveReferrer: String?
+
+                if (isSnrt) {
+                    val snrtChannel = SnrtChannels.findChannelForEntity(channel)
+                    val resolved = SnrtChannels.resolveStreamUrl(snrtChannel).getOrThrow()
+                    targetUrl = resolved.url
+                    effectiveUserAgent = SnrtChannels.HEADER_USER_AGENT
+                    effectiveReferrer = SnrtChannels.HEADER_REFERER
+                } else {
+                    targetUrl = channel.streamUrl
+                    effectiveUserAgent = userAgent
+                    effectiveReferrer = channel.referrer
+                }
+
                 FileOutputStream(outputFile).use { fos ->
-                    if (isHlsUrl(channel.streamUrl)) {
+                    if (isHlsUrl(targetUrl)) {
                         totalBytes = recordHlsLoop(
-                            playlistUrl = channel.streamUrl,
-                            userAgent = userAgent,
-                            referrer = channel.referrer,
+                            playlistUrl = targetUrl,
+                            userAgent = effectiveUserAgent,
+                            referrer = effectiveReferrer,
                             startedAt = startedAt,
                             limitMs = limitMs,
                             output = fos,

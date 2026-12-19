@@ -150,7 +150,16 @@ object ChannelLogoResolver {
         "medi1tvarabic" to "medi1tv",
         "makkahtv" to "makkah",
         "mbcmisr" to "mbcmasr",
-        "mbcegypt" to "mbcmasr"
+        "mbcegypt" to "mbcmasr",
+        "alaoula" to "alaoula",
+        "aloula" to "alaoula",
+        "arryadia" to "arryadia",
+        "athaqafia" to "athaqafia",
+        "arrabia" to "athaqafia",
+        "almaghribia" to "almaghribia",
+        "assadissa" to "assadissa",
+        "tamazight" to "tamazighttv",
+        "laayoune" to "laayounetv"
     )
 
     fun normalizeLogoUrl(rawUrl: String?): String? {

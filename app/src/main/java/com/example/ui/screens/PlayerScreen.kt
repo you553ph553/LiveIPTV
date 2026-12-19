@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -114,6 +115,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -124,6 +126,7 @@ import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.ChannelEntity
 import com.example.data.RecordingProgress
+import com.example.data.SnrtChannels
 import com.example.player.PlayerHolder
 import com.example.player.VideoQualityHelper
 import com.example.player.VideoQualityOption
@@ -137,6 +140,7 @@ import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -153,6 +157,19 @@ private val RemoteBlue = Color(0xFF60A5FA)
 private val TopHudScrim = Brush.verticalGradient(colors = listOf(Color(0xC8000000), Color.Transparent))
 private val BottomHudScrim = Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xCC000000)))
 private val LabelTextShadow = Shadow(color = Color(0xEE000000), offset = Offset(0f, 2f), blurRadius = 6f)
+
+private fun findHttpStatusCode(error: Throwable?): Int? {
+    var cursor: Throwable? = error
+    var depth = 0
+    while (cursor != null && depth < 10) {
+        if (cursor is HttpDataSource.InvalidResponseCodeException) {
+            return cursor.responseCode
+        }
+        cursor = cursor.cause
+        depth++
+    }
+    return null
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -199,6 +216,10 @@ fun PlayerScreen(
     var reconnectCount by remember { mutableIntStateOf(0) }
     var reconnectTrigger by remember { mutableIntStateOf(0) }
     var retryCounter by remember { mutableIntStateOf(0) }
+    var isResolvingSnrtToken by remember { mutableStateOf(false) }
+    var forceSnrtTokenRefresh by remember { mutableStateOf(false) }
+    var snrtTokenRetryCount by remember { mutableIntStateOf(0) }
+    var lastManifestHttpCode by remember { mutableStateOf<Int?>(null) }
     var digitsBuffer by remember { mutableStateOf("") }
     var lastZapTime by remember { mutableLongStateOf(0L) }
     var childNavigationActive by remember { mutableStateOf(false) }
@@ -276,6 +297,9 @@ fun PlayerScreen(
             activeChannelId = nextChannel.id
         }
         reconnectCount = 0
+        snrtTokenRetryCount = 0
+        forceSnrtTokenRefresh = false
+        lastManifestHttpCode = null
         playbackError = null
         infoBannerOverride = null
     }
@@ -553,17 +577,49 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (reconnectCount < 3) {
-                    reconnectCount++
-                    infoBannerOverride = "Reconnexion… ($reconnectCount/3)" to currentChannel?.name
+                val activeCh = currentChannel
+                val httpCode = findHttpStatusCode(error) ?: lastManifestHttpCode
+                val isAuthError = httpCode == 401 || httpCode == 403
+                val isSnrt = activeCh != null && SnrtChannels.isSnrtStreamUrl(activeCh.streamUrl)
+
+                if (isSnrt && isAuthError && snrtTokenRetryCount < 2) {
+                    snrtTokenRetryCount++
+                    SnrtChannels.logW(
+                        "[STEP 3/3] HTTP $httpCode on ${activeCh?.name} — invalidating token and retrying ($snrtTokenRetryCount/2)"
+                    )
+                    SnrtChannels.invalidateToken(activeCh!!.streamUrl)
+                    infoBannerOverride = "Renouvellement du jeton SNRT…" to activeCh.name
                     showZapHud = true
                     zapHudTick++
-                    reconnectTrigger++
+                    forceSnrtTokenRefresh = true
+                    retryCounter++
+                    return
+                }
+
+                if (reconnectCount < 3) {
+                    reconnectCount++
+                    infoBannerOverride = "Reconnexion… ($reconnectCount/3)" to activeCh?.name
+                    showZapHud = true
+                    zapHudTick++
+                    if (isSnrt && isAuthError) {
+                        SnrtChannels.invalidateToken(activeCh!!.streamUrl)
+                        forceSnrtTokenRefresh = true
+                        retryCounter++
+                    } else {
+                        reconnectTrigger++
+                    }
                 } else if (settings.autoPlayNextOnError && channels.size > 1) {
                     zap(1)
                 } else {
                     infoBannerOverride = null
-                    playbackError = error.localizedMessage ?: "Lecture impossible : ${error.errorCodeName}"
+                    playbackError = when {
+                        isSnrt && (httpCode == 401 || httpCode == 403) ->
+                            "Accès refusé par le serveur SNRT (HTTP $httpCode). Le jeton est peut-être expiré ou refusé depuis ce réseau."
+                        httpCode != null ->
+                            "Erreur serveur HTTP $httpCode (${error.errorCodeName})"
+                        else ->
+                            error.localizedMessage ?: "Lecture impossible : ${error.errorCodeName}"
+                    }
                 }
             }
         }
@@ -636,20 +692,47 @@ fun PlayerScreen(
         playbackError = null
         infoBannerOverride = null
         reconnectCount = 0
+        lastManifestHttpCode = null
         if (!showOverlay) {
             showZapHud = true
             zapHudTick++
         }
         onMarkWatched(ch.id)
 
-        val factory = PlayerHolder.createMediaSourceFactory(
-            userAgent = ch.userAgent ?: settings.customUserAgent,
-            referrer = ch.referrer
-        )
-        val mediaSource = factory.createMediaSource(MediaItem.fromUri(ch.streamUrl))
-        exoPlayer.setMediaSource(mediaSource)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        if (SnrtChannels.isSnrtStreamUrl(ch.streamUrl)) {
+            isResolvingSnrtToken = true
+            val shouldForce = forceSnrtTokenRefresh
+            forceSnrtTokenRefresh = false
+            val snrtChannel = SnrtChannels.findChannelForEntity(ch)
+            val resolvedResult = SnrtChannels.resolveStreamUrl(snrtChannel, forceRefresh = shouldForce)
+            isResolvingSnrtToken = false
+
+            val resolved = resolvedResult.getOrElse { err ->
+                SnrtChannels.logE("Impossible de résoudre le flux SNRT ${ch.name}: ${err.message}")
+                playbackError = err.message ?: "Impossible d'obtenir le jeton d'accès SNRT."
+                return@LaunchedEffect
+            }
+
+            val factory = PlayerHolder.createSnrtMediaSourceFactory(
+                onManifestHttpStatus = { _, code ->
+                    lastManifestHttpCode = code
+                }
+            )
+            val mediaSource = factory.createMediaSource(MediaItem.fromUri(resolved.url))
+            exoPlayer.setMediaSource(mediaSource)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        } else {
+            isResolvingSnrtToken = false
+            val factory = PlayerHolder.createMediaSourceFactory(
+                userAgent = ch.userAgent ?: settings.customUserAgent,
+                referrer = ch.referrer
+            )
+            val mediaSource = factory.createMediaSource(MediaItem.fromUri(ch.streamUrl))
+            exoPlayer.setMediaSource(mediaSource)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }
     }
 
     // Auto-hide non-interactive top zap HUD after 3 seconds
@@ -1080,6 +1163,48 @@ fun PlayerScreen(
             }
         }
 
+        // SNRT secure token resolution loading overlay
+        if (isResolvingSnrtToken && playbackError == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .testTag("player_snrt_loading"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xEE131722),
+                    border = BorderStroke(1.dp, Color(0x44FFFFFF))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = BroadcastBlue,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column {
+                            Text(
+                                text = currentChannel?.name ?: "SNRT",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Connexion au flux direct…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB8C0CC)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Playback error overlay
         if (playbackError != null) {
             Box(
@@ -1107,7 +1232,7 @@ fun PlayerScreen(
                         Text(
                             text = "Erreur de lecture",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
+                            color = TextPrimary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -1120,11 +1245,18 @@ fun PlayerScreen(
                             Button(
                                 onClick = {
                                     reconnectCount = 0
+                                    snrtTokenRetryCount = 0
+                                    currentChannel?.let {
+                                        if (SnrtChannels.isSnrtStreamUrl(it.streamUrl)) {
+                                            SnrtChannels.invalidateToken(it.streamUrl)
+                                            forceSnrtTokenRefresh = true
+                                        }
+                                    }
                                     retryCounter++
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BroadcastBlue,
-                                    contentColor = Color(0xFF0E1014)
+                                    contentColor = LocalAppColors.current.onPrimaryAction
                                 ),
                                 modifier = Modifier.testTag("player_retry_button")
                             ) {

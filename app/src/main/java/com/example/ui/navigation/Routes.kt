@@ -34,3 +34,6 @@ data object RecordingsRoute
 
 @Serializable
 data object SettingsRoute
+
+@Serializable
+data object SnrtRoute
