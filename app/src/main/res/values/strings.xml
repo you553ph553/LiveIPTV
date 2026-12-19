@@ -40,4 +40,12 @@
     <string name="update_check_action">Vérifier les mises à jour</string>
     <string name="update_install_action">Télécharger et installer</string>
     <string name="update_repo_hint">Dépôt GitHub (utilisateur/depot)</string>
+    <string name="player_quality_button">Qualité</string>
+    <string name="player_quality_title">Qualité vidéo</string>
+    <string name="player_quality_auto">Auto</string>
+    <string name="player_quality_auto_desc">Adaptation automatique selon votre connexion</string>
+    <string name="player_quality_single_title">Qualité unique</string>
+    <string name="player_quality_single_desc">Le flux de cette chaîne ne propose pas d’autres résolutions.</string>
+    <string name="player_quality_loading_desc">Analyse du flux en cours… Réessayez dans un instant.</string>
+    <string name="player_quality_close">Fermer</string>
 </resources>

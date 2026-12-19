@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -109,6 +111,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -121,9 +125,12 @@ import com.example.data.AspectMode
 import com.example.data.ChannelEntity
 import com.example.data.RecordingProgress
 import com.example.player.PlayerHolder
+import com.example.player.VideoQualityHelper
+import com.example.player.VideoQualityOption
 import com.example.service.KeepAliveService
 import com.example.ui.components.AppIcons
 import com.example.ui.components.LeanbackChannelCard
+import com.example.ui.components.PlayerQualityDialog
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceElevated
@@ -169,6 +176,7 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val rootFocusRequester = remember { FocusRequester() }
     val topBackFocusRequester = remember { FocusRequester() }
+    val qualityFocusRequester = remember { FocusRequester() }
     val recFocusRequester = remember { FocusRequester() }
     val pipFocusRequester = remember { FocusRequester() }
     val favFocusRequester = remember { FocusRequester() }
@@ -180,6 +188,12 @@ fun PlayerScreen(
     var showZapHud by remember { mutableStateOf(true) }
     var zapHudTick by remember { mutableIntStateOf(0) }
     var showChannelPicker by remember { mutableStateOf(false) }
+    var showQualityDialog by remember { mutableStateOf(false) }
+    var wasQualityDialogOpen by remember { mutableStateOf(false) }
+    var availableQualities by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
+    var selectedQualityHeight by remember { mutableStateOf<Int?>(null) }
+    var currentVideoWidth by remember { mutableIntStateOf(0) }
+    var currentVideoHeight by remember { mutableIntStateOf(0) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var infoBannerOverride by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var reconnectCount by remember { mutableIntStateOf(0) }
@@ -222,6 +236,7 @@ fun PlayerScreen(
 
     BackHandler {
         when {
+            showQualityDialog -> showQualityDialog = false
             showChannelPicker -> showChannelPicker = false
             showOverlay -> showOverlay = false
             else -> exitPlayer()
@@ -331,7 +346,7 @@ fun PlayerScreen(
             return@rememberUpdatedState true
         }
 
-        if (isInPipMode || showChannelPicker || event.action != KeyEvent.ACTION_DOWN) {
+        if (isInPipMode || showChannelPicker || showQualityDialog || event.action != KeyEvent.ACTION_DOWN) {
             return@rememberUpdatedState false
         }
         val isFirst = event.repeatCount == 0
@@ -492,7 +507,7 @@ fun PlayerScreen(
 
     // Auto-PiP when user presses Home
     LaunchedEffect(pipLeaveTrigger) {
-        if (pipLeaveTrigger > 0 && settings.pipEnabled && !childNavigationActive && !showChannelPicker) {
+        if (pipLeaveTrigger > 0 && settings.pipEnabled && !childNavigationActive && !showChannelPicker && !showQualityDialog) {
             if (exoPlayer.playWhenReady) {
                 showOverlay = false
                 enterPip()
@@ -501,12 +516,39 @@ fun PlayerScreen(
     }
 
     DisposableEffect(exoPlayer, settings.bgAudioEnabled, settings.autoPlayNextOnError) {
+        val syncTracks: (Tracks) -> Unit = { tracks ->
+            val extracted = VideoQualityHelper.extractQualities(tracks)
+            availableQualities = extracted
+            val active = extracted.firstOrNull { it.isSelected }
+            if (active != null) {
+                if (active.width > 0) currentVideoWidth = active.width
+                if (active.height > 0) currentVideoHeight = active.height
+            }
+        }
+        syncTracks(exoPlayer.currentTracks)
+        val initialSize = exoPlayer.videoSize
+        if (initialSize.width > 0 && initialSize.height > 0) {
+            currentVideoWidth = initialSize.width
+            currentVideoHeight = initialSize.height
+        }
+
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
                     infoBannerOverride = null
                     reconnectCount = 0
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                syncTracks(tracks)
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    currentVideoWidth = videoSize.width
+                    currentVideoHeight = videoSize.height
                 }
             }
 
@@ -579,6 +621,16 @@ fun PlayerScreen(
         }
     }
 
+    // Reset manual quality override when switching to a different channel
+    LaunchedEffect(currentChannel?.id) {
+        showQualityDialog = false
+        availableQualities = emptyList()
+        selectedQualityHeight = null
+        currentVideoWidth = 0
+        currentVideoHeight = 0
+        VideoQualityHelper.applyQuality(exoPlayer, null)
+    }
+
     LaunchedEffect(currentChannel?.id, retryCounter, settings.customUserAgent) {
         val ch = currentChannel ?: return@LaunchedEffect
         playbackError = null
@@ -617,8 +669,16 @@ fun PlayerScreen(
     }
 
     // Place focus on the first bottom button ONLY when the overlay opens (never on D-pad ticks!)
-    LaunchedEffect(showOverlay, showChannelPicker) {
-        if (showOverlay && !showChannelPicker) {
+    LaunchedEffect(showOverlay, showChannelPicker, showQualityDialog) {
+        if (showQualityDialog) {
+            wasQualityDialogOpen = true
+        } else if (wasQualityDialogOpen) {
+            wasQualityDialogOpen = false
+            if (showOverlay && !showChannelPicker) {
+                delay(40L)
+                runCatching { qualityFocusRequester.requestFocus() }
+            }
+        } else if (showOverlay && !showChannelPicker) {
             delay(40L)
             runCatching { recFocusRequester.requestFocus() }
         } else if (!showOverlay && !showChannelPicker) {
@@ -631,10 +691,11 @@ fun PlayerScreen(
         activeChannelId,
         showOverlay,
         showChannelPicker,
+        showQualityDialog,
         overlayInteractionTick,
         settings.overlayTimeoutSeconds
     ) {
-        if (showOverlay && !showChannelPicker) {
+        if (showOverlay && !showChannelPicker && !showQualityDialog) {
             delay(settings.overlayTimeoutSeconds * 1000L)
             showOverlay = false
         }
@@ -655,10 +716,10 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocusRequester)
-            .focusable(enabled = !showOverlay && !showChannelPicker)
+            .focusable(enabled = !showOverlay && !showChannelPicker && !showQualityDialog)
             .pointerInput(Unit) {
                 detectTapGestures {
-                    if (!showChannelPicker) {
+                    if (!showChannelPicker && !showQualityDialog) {
                         showOverlay = !showOverlay
                     }
                 }
@@ -748,7 +809,10 @@ fun PlayerScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .focusRequester(topBackFocusRequester)
-                            .focusProperties { down = recFocusRequester }
+                            .focusProperties {
+                                right = qualityFocusRequester
+                                down = recFocusRequester
+                            }
                             .testTag("player_back_button")
                     ) {
                         Icon(
@@ -774,6 +838,67 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (showOverlay) {
+                        var isQualityFocused by remember { mutableStateOf(false) }
+                        val hasMultipleQualities = availableQualities.size > 1
+                        val qualityBadgeLabel = when {
+                            selectedQualityHeight != null ->
+                                VideoQualityHelper.formatShortBadge(selectedQualityHeight!!)
+                            currentVideoHeight > 0 && hasMultipleQualities ->
+                                "Auto · ${VideoQualityHelper.formatShortBadge(currentVideoHeight)}"
+                            currentVideoHeight > 0 ->
+                                VideoQualityHelper.formatShortBadge(currentVideoHeight)
+                            else -> stringResource(R.string.player_quality_button)
+                        }
+                        val qualityBorderColor = when {
+                            isQualityFocused -> Color.White
+                            selectedQualityHeight != null || hasMultipleQualities -> BroadcastBlue
+                            else -> Color(0x66FFFFFF)
+                        }
+                        Surface(
+                            onClick = {
+                                overlayInteractionTick++
+                                showQualityDialog = true
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            color = when {
+                                isQualityFocused -> Color(0x554DA3FF)
+                                selectedQualityHeight != null -> Color(0x44142438)
+                                else -> Color(0x55000000)
+                            },
+                            border = BorderStroke(if (isQualityFocused) 2.dp else 1.dp, qualityBorderColor),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .focusRequester(qualityFocusRequester)
+                                .focusProperties {
+                                    left = topBackFocusRequester
+                                    down = pipFocusRequester
+                                }
+                                .onFocusChanged { isQualityFocused = it.isFocused }
+                                .testTag("overlay_quality_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.player_quality_title),
+                                    tint = if (selectedQualityHeight != null || hasMultipleQualities) BroadcastBlue else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = qualityBadgeLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
                     }
                     if (pipSupported()) {
                         IconButton(
@@ -1020,6 +1145,30 @@ fun PlayerScreen(
                 }
             }
         }
+    }
+
+    if (showQualityDialog) {
+        PlayerQualityDialog(
+            qualities = availableQualities,
+            selectedQualityHeight = selectedQualityHeight,
+            currentVideoWidth = currentVideoWidth,
+            currentVideoHeight = currentVideoHeight,
+            onSelectQuality = { option ->
+                VideoQualityHelper.applyQuality(exoPlayer, option)
+                selectedQualityHeight = option?.height
+                showQualityDialog = false
+                overlayInteractionTick++
+                toastText = if (option != null) {
+                    "Qualité : ${option.label}"
+                } else {
+                    "Qualité : Auto"
+                }
+            },
+            onDismiss = {
+                showQualityDialog = false
+                overlayInteractionTick++
+            }
+        )
     }
 
     if (showChannelPicker) {
