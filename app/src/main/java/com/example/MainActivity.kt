@@ -225,8 +225,6 @@ private fun LiveIptvNavHost(
                 },
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
-                onAddUrl = { url, name -> viewModel.addPlaylistFromUrl(url, name) },
-                onAddFileUri = { uri -> viewModel.addPlaylistFromUri(uri) },
                 onOpenPlaylist = { playlist ->
                     viewModel.resetChannelFilters()
                     navController.navigate(ChannelsRoute(playlistId = playlist.id))
@@ -501,12 +499,16 @@ private fun LiveIptvNavHost(
         composable<SettingsRoute> {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+            val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 settings = settings,
                 updateState = updateState,
                 recordingsPath = viewModel.recordingsFolderPath(),
+                isBusy = isBusy,
+                onAddUrl = { url, name -> viewModel.addPlaylistFromUrl(url, name) },
+                onAddFileUri = { uri -> viewModel.addPlaylistFromUri(uri) },
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
                 onNavigateHome = { navigateTopTab(PlaylistsRoute) },

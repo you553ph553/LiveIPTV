@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -29,8 +26,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -73,8 +68,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -116,8 +109,6 @@ fun PlaylistsScreen(
     onNavigateFavorites: () -> Unit,
     onNavigateRecordings: () -> Unit,
     onNavigateSettings: () -> Unit,
-    onAddUrl: (url: String, customName: String?) -> Unit,
-    onAddFileUri: (uri: Uri) -> Unit,
     onOpenPlaylist: (PlaylistEntity) -> Unit,
     onPlayChannel: (ChannelEntity) -> Unit,
     onRefreshPlaylist: (PlaylistEntity) -> Unit,
@@ -130,18 +121,9 @@ fun PlaylistsScreen(
     onOpenSnrtScreen: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
     var optionsPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var renamePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var deletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
-
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            onAddFileUri(uri)
-        }
-    }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -218,59 +200,10 @@ fun PlaylistsScreen(
                                 if (heroChannel != null) {
                                     onPlayChannel(heroChannel)
                                 } else {
-                                    showAddUrlDialog = true
+                                    onNavigateSettings()
                                 }
                             }
                         )
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Button(
-                                onClick = { showAddUrlDialog = true },
-                                enabled = !isBusy,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BroadcastBlue,
-                                    contentColor = LocalAppColors.current.onPrimaryAction
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("add_url_button")
-                            ) {
-                                Icon(AppIcons.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.add_m3u_url),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            FilledTonalButton(
-                                onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                                enabled = !isBusy,
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = CinemaSurfaceVariant,
-                                    contentColor = TextPrimary
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("add_file_button")
-                            ) {
-                                Icon(AppIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.add_m3u_file),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                     }
 
                     if (snrtChannels.isNotEmpty()) {
@@ -449,16 +382,6 @@ fun PlaylistsScreen(
                 }
             }
         }
-    }
-
-    if (showAddUrlDialog) {
-        AddUrlDialog(
-            onDismiss = { showAddUrlDialog = false },
-            onConfirm = { url, name ->
-                showAddUrlDialog = false
-                onAddUrl(url, name)
-            }
-        )
     }
 
     optionsPlaylist?.let { target ->
@@ -1055,68 +978,6 @@ private fun OptionActionRow(
             Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint)
         }
     }
-}
-
-@Composable
-private fun AddUrlDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (url: String, customName: String?) -> Unit
-) {
-    var url by rememberSaveable { mutableStateOf("") }
-    var name by rememberSaveable { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Ajouter une adresse M3U") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("URL M3U / M3U8") },
-                    placeholder = { Text("https://exemple.com/playlist.m3u") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Next
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("url_input")
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nom (optionnel)") },
-                    placeholder = { Text("Ma liste TV") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (url.isNotBlank()) onConfirm(url, name.ifBlank { null })
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("playlist_name_input")
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(url, name.ifBlank { null }) },
-                enabled = url.isNotBlank(),
-                modifier = Modifier.testTag("confirm_add_url_button")
-            ) {
-                Text(stringResource(R.string.action_add))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
 }
 
 @Composable

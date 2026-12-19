@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
@@ -32,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -46,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +60,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -65,6 +75,7 @@ import com.example.data.BufferPreset
 import com.example.data.GitHubUpdateManager
 import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
+import com.example.ui.components.AppIcons
 import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
 import com.example.ui.theme.AlertRed
@@ -119,16 +130,28 @@ fun SettingsScreen(
     onUserAgentChange: (String) -> Unit,
     onGithubRepoChange: (String) -> Unit,
     onCheckUpdates: () -> Unit,
-    onOpenUpdateDialog: () -> Unit = onCheckUpdates
+    onOpenUpdateDialog: () -> Unit = onCheckUpdates,
+    isBusy: Boolean = false,
+    onAddUrl: (url: String, customName: String?) -> Unit = { _, _ -> },
+    onAddFileUri: (uri: Uri) -> Unit = {}
 ) {
     val palette = LocalAppColors.current
     val bgBrush = remember(palette.backgroundTop, palette.background) {
         Brush.verticalGradient(colors = listOf(palette.backgroundTop, palette.background))
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showGithubRepoDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onAddFileUri(uri)
+        }
+    }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -225,6 +248,9 @@ fun SettingsScreen(
                                 settings = settings,
                                 updateState = updateState,
                                 recordingsPath = recordingsPath,
+                                isBusy = isBusy,
+                                onOpenAddUrlDialog = { showAddUrlDialog = true },
+                                onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
                                 onThemeModeChange = onThemeModeChange,
                                 onResumeLastChange = onResumeLastChange,
                                 onPipEnabledChange = onPipEnabledChange,
@@ -266,6 +292,9 @@ fun SettingsScreen(
                                 settings = settings,
                                 updateState = updateState,
                                 recordingsPath = recordingsPath,
+                                isBusy = isBusy,
+                                onOpenAddUrlDialog = { showAddUrlDialog = true },
+                                onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
                                 onThemeModeChange = onThemeModeChange,
                                 onResumeLastChange = onResumeLastChange,
                                 onPipEnabledChange = onPipEnabledChange,
@@ -294,6 +323,16 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showAddUrlDialog) {
+        SettingsAddUrlDialog(
+            onDismiss = { showAddUrlDialog = false },
+            onConfirm = { url, name ->
+                showAddUrlDialog = false
+                onAddUrl(url, name)
+            }
+        )
     }
 
     if (showUserAgentDialog) {
@@ -405,6 +444,9 @@ private fun SettingsListColumn(
     settings: AppSettings,
     updateState: UpdateUiState,
     recordingsPath: String,
+    isBusy: Boolean,
+    onOpenAddUrlDialog: () -> Unit,
+    onOpenFilePicker: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onResumeLastChange: (Boolean) -> Unit,
     onPipEnabledChange: (Boolean) -> Unit,
@@ -454,8 +496,49 @@ private fun SettingsListColumn(
         contentPadding = PaddingValues(bottom = 24.dp),
         modifier = modifier
     ) {
+        item(key = "header_playlists") {
+            SettingsSectionHeader(title = "Listes de lecture (M3U)", topPadding = 0)
+        }
+
+        if (isBusy) {
+            item(key = "playlists_busy") {
+                LinearProgressIndicator(
+                    color = BroadcastBlue,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                )
+            }
+        }
+
+        item(key = "add_m3u_url") {
+            SettingValueRow(
+                title = stringResource(R.string.add_m3u_url),
+                description = "Importez une playlist IPTV à partir d'un lien HTTP ou HTTPS.",
+                valueText = "Ajouter",
+                valueColor = BroadcastBlue,
+                leadingIcon = AppIcons.AddLink,
+                enabled = !isBusy,
+                testTag = "add_url_button",
+                onClick = onOpenAddUrlDialog
+            )
+        }
+
+        item(key = "add_m3u_file") {
+            SettingValueRow(
+                title = stringResource(R.string.add_m3u_file),
+                description = "Sélectionnez un fichier .m3u ou .m3u8 enregistré sur l'appareil.",
+                valueText = "Importer",
+                valueColor = LiveEmerald,
+                leadingIcon = AppIcons.FolderOpen,
+                enabled = !isBusy,
+                testTag = "add_file_button",
+                onClick = onOpenFilePicker
+            )
+        }
+
         item(key = "header_appearance") {
-            SettingsSectionHeader(title = "Apparence", topPadding = 0)
+            SettingsSectionHeader(title = "Apparence")
         }
 
         item(key = "theme_mode") {
@@ -767,6 +850,8 @@ private fun SettingValueRow(
     description: String,
     valueText: String,
     valueColor: Color = BroadcastBlue,
+    leadingIcon: ImageVector? = null,
+    enabled: Boolean = true,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -781,7 +866,7 @@ private fun SettingValueRow(
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
             .clip(SettingCardShape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
@@ -790,6 +875,15 @@ private fun SettingValueRow(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (enabled) valueColor else TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 if (description.isNotBlank()) {
@@ -856,4 +950,66 @@ private fun SettingSwitchRow(
             )
         }
     }
+}
+
+@Composable
+private fun SettingsAddUrlDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (url: String, customName: String?) -> Unit
+) {
+    var url by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ajouter une adresse M3U") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("URL M3U / M3U8") },
+                    placeholder = { Text("https://exemple.com/playlist.m3u") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("url_input")
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nom (optionnel)") },
+                    placeholder = { Text("Ma liste TV") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (url.isNotBlank()) onConfirm(url, name.ifBlank { null })
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("playlist_name_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(url, name.ifBlank { null }) },
+                enabled = url.isNotBlank(),
+                modifier = Modifier.testTag("confirm_add_url_button")
+            ) {
+                Text(stringResource(R.string.action_add))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
 }
