@@ -543,7 +543,6 @@ private fun LiveIptvNavHost(
                 onAutoPlayNextChange = viewModel::setAutoPlayNextOnError,
                 onOverlayTimeoutChange = viewModel::setOverlayTimeoutSeconds,
                 onUserAgentChange = viewModel::setCustomUserAgent,
-                onGithubRepoChange = viewModel::setGithubRepo,
                 onCheckUpdates = { viewModel.openUpdateDialog(forceCheck = true) },
                 onOpenUpdateDialog = { viewModel.openUpdateDialog(forceCheck = false) }
             )
@@ -551,7 +550,7 @@ private fun LiveIptvNavHost(
     }
 
     if (showGlobalUpdateDialog && !isInPipMode) {
-        val repoSlug = globalSettings.githubRepo.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+        val repoSlug = GitHubUpdateManager.DEFAULT_GITHUB_REPO
         OtaUpdateDialog(
             updateState = globalUpdateState,
             githubRepo = repoSlug,

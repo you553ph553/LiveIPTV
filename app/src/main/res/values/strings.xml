@@ -39,7 +39,6 @@
     <string name="update_section_title">Mise à jour (Update)</string>
     <string name="update_check_action">Vérifier les mises à jour</string>
     <string name="update_install_action">Télécharger et installer</string>
-    <string name="update_repo_hint">Dépôt GitHub (utilisateur/depot)</string>
     <string name="player_quality_button">Qualité</string>
     <string name="player_quality_title">Qualité vidéo</string>
     <string name="player_quality_auto">Auto</string>

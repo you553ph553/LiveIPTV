@@ -128,7 +128,6 @@ fun SettingsScreen(
     onAutoPlayNextChange: (Boolean) -> Unit,
     onOverlayTimeoutChange: (Int) -> Unit,
     onUserAgentChange: (String) -> Unit,
-    onGithubRepoChange: (String) -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenUpdateDialog: () -> Unit = onCheckUpdates,
     isBusy: Boolean = false,
@@ -142,7 +141,6 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
     var showUserAgentDialog by remember { mutableStateOf(false) }
-    var showGithubRepoDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -264,14 +262,7 @@ fun SettingsScreen(
                                 onAutoPlayNextChange = onAutoPlayNextChange,
                                 onOverlayTimeoutChange = onOverlayTimeoutChange,
                                 onOpenUserAgentDialog = { showUserAgentDialog = true },
-                                onOpenGithubRepoDialog = { showGithubRepoDialog = true },
-                                onClickCheckUpdates = {
-                                    if (settings.githubRepo.isBlank()) {
-                                        showGithubRepoDialog = true
-                                    } else {
-                                        onCheckUpdates()
-                                    }
-                                },
+                                onClickCheckUpdates = onCheckUpdates,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -308,14 +299,7 @@ fun SettingsScreen(
                                 onAutoPlayNextChange = onAutoPlayNextChange,
                                 onOverlayTimeoutChange = onOverlayTimeoutChange,
                                 onOpenUserAgentDialog = { showUserAgentDialog = true },
-                                onOpenGithubRepoDialog = { showGithubRepoDialog = true },
-                                onClickCheckUpdates = {
-                                    if (settings.githubRepo.isBlank()) {
-                                        showGithubRepoDialog = true
-                                    } else {
-                                        onCheckUpdates()
-                                    }
-                                },
+                                onClickCheckUpdates = onCheckUpdates,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -361,50 +345,6 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showUserAgentDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-
-    if (showGithubRepoDialog) {
-        var repoText by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
-        AlertDialog(
-            onDismissRequest = { showGithubRepoDialog = false },
-            title = { Text(stringResource(R.string.update_section_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Entrez votre dépôt GitHub (utilisateur/depot ou URL complète) pour vérifier les Releases.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = repoText,
-                        onValueChange = { repoText = it },
-                        label = { Text(stringResource(R.string.update_repo_hint)) },
-                        placeholder = { Text(GitHubUpdateManager.DEFAULT_GITHUB_REPO) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("github_repo_input")
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showGithubRepoDialog = false
-                        onGithubRepoChange(repoText)
-                        onOpenUpdateDialog()
-                    },
-                    modifier = Modifier.testTag("confirm_github_repo_button")
-                ) {
-                    Text(stringResource(R.string.action_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGithubRepoDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -460,7 +400,6 @@ private fun SettingsListColumn(
     onAutoPlayNextChange: (Boolean) -> Unit,
     onOverlayTimeoutChange: (Int) -> Unit,
     onOpenUserAgentDialog: () -> Unit,
-    onOpenGithubRepoDialog: () -> Unit,
     onClickCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -484,11 +423,7 @@ private fun SettingsListColumn(
     }
     val updateDescription = when (updateState) {
         is UpdateUiState.Error -> "${updateState.title} — ${updateState.message}"
-        else -> if (settings.githubRepo.isBlank()) {
-            "Appuyez pour configurer votre dépôt GitHub et installer les nouvelles versions."
-        } else {
-            "Dépôt : ${settings.githubRepo} • Version actuelle v${BuildConfig.VERSION_NAME}"
-        }
+        else -> "Version actuelle v${BuildConfig.VERSION_NAME} • Dépôt officiel fixe"
     }
 
     LazyColumn(
@@ -570,16 +505,6 @@ private fun SettingsListColumn(
                 valueColor = updateValueColor,
                 testTag = "setting_check_updates",
                 onClick = onClickCheckUpdates
-            )
-        }
-
-        item(key = "github_repo") {
-            SettingValueRow(
-                title = "Dépôt GitHub des Releases",
-                description = "Source utilisée pour vérifier et installer les mises à jour APK.",
-                valueText = settings.githubRepo.ifBlank { "Configurer" },
-                testTag = "setting_github_repo",
-                onClick = onOpenGithubRepoDialog
             )
         }
 

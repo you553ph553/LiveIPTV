@@ -28,7 +28,12 @@ class IptvRepository(
         val DEFAULT_PLAYLIST_M3U = """
             #EXTM3U
 
-            #EXTINF:-1 tvg-id="2M.ma" tvg-name="2M" group-title="Maroc",2M
+            #EXTINF:-1 tvg-id="2MMonde.ma@SD" tvg-name="2M Monde (360p)" tvg-logo="https://i.imgur.com/MvpntzA.png" http-referrer="http://www.radio2m.ma/" http-user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0" group-title="Maroc",2M Monde (360p)
+            #EXTVLCOPT:http-referrer=http://www.radio2m.ma/
+            #EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0
+            https://cdn-globecast.akamaized.net/live/eds/2m_monde/hls_video_ts_tuhawxpiemz257adfc/2m_monde.m3u8
+
+            #EXTINF:-1 tvg-id="2MMonde.ma@Plus1" tvg-name="2M Monde +1 (1080p)" tvg-logo="https://i.imgur.com/MvpntzA.png" group-title="Maroc",2M Monde +1 (1080p)
             https://d2qh3gh0k5vp3v.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-n6pess5lwbghr/2M_ES.m3u8
 
             #EXTINF:-1 tvg-id="Medi1TV.ma" tvg-name="Medi 1 TV Arabic" group-title="Maroc",Medi 1 TV Arabic

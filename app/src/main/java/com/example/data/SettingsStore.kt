@@ -50,7 +50,7 @@ data class AppSettings(
     val showLogos: Boolean = true,
     val bufferPreset: BufferPreset = BufferPreset.LOW,
     val recLimitMinutes: Int = 0,
-    val githubRepo: String = BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO },
+    val githubRepo: String = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
     val themeMode: ThemeMode = ThemeMode.DARK
 )
 
@@ -68,9 +68,8 @@ class SettingsStore(private val context: Context) {
         val SHOW_LOGOS = booleanPreferencesKey("show_logos")
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
-        val GITHUB_REPO = stringPreferencesKey("github_repo")
         val THEME_MODE = stringPreferencesKey("theme_mode")
-        val DEFAULT_PLAYLIST_SEEDED_V33 = booleanPreferencesKey("default_playlist_seeded_v34")
+        val DEFAULT_PLAYLIST_SEEDED_V35 = booleanPreferencesKey("default_playlist_seeded_v35")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -87,10 +86,6 @@ class SettingsStore(private val context: Context) {
         } ?: ThemeMode.DARK
 
         val defaultUa = "LiveIPTV/${BuildConfig.VERSION_NAME} (Android)"
-        val savedRepo = prefs[Keys.GITHUB_REPO]?.trim().orEmpty()
-        val resolvedRepo = savedRepo.ifBlank {
-            BuildConfig.GITHUB_REPO.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
-        }.let { GitHubUpdateManager.normalizeRepoSlug(it).ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO } }
 
         AppSettings(
             aspectMode = mode,
@@ -104,17 +99,17 @@ class SettingsStore(private val context: Context) {
             showLogos = prefs[Keys.SHOW_LOGOS] ?: true,
             bufferPreset = buffer,
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
-            githubRepo = resolvedRepo,
+            githubRepo = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
             themeMode = themeMode
         )
     }
 
     suspend fun isDefaultPlaylistSeeded(): Boolean {
-        return context.settingsDataStore.data.first()[Keys.DEFAULT_PLAYLIST_SEEDED_V33] == true
+        return context.settingsDataStore.data.first()[Keys.DEFAULT_PLAYLIST_SEEDED_V35] == true
     }
 
     suspend fun markDefaultPlaylistSeeded() {
-        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLIST_SEEDED_V33] = true }
+        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLIST_SEEDED_V35] = true }
     }
 
     suspend fun setAspectMode(mode: AspectMode) {
@@ -160,11 +155,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setRecLimitMinutes(minutes: Int) {
         context.settingsDataStore.edit { it[Keys.REC_LIMIT_MINUTES] = minutes.coerceAtLeast(0) }
-    }
-
-    suspend fun setGithubRepo(repo: String) {
-        val normalized = GitHubUpdateManager.normalizeRepoSlug(repo)
-        context.settingsDataStore.edit { it[Keys.GITHUB_REPO] = normalized }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

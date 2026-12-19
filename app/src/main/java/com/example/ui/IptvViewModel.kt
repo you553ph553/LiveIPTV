@@ -178,9 +178,8 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 StartupTarget.Home
             }
             GitHubUpdateManager.cleanupOldUpdates(getApplication())
-            val repoToCheck = prefs.githubRepo.trim().ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
             kotlinx.coroutines.delay(2_500L)
-            checkForUpdates(silent = true, repoOverride = repoToCheck)
+            checkForUpdates(silent = true)
         }
     }
 
@@ -283,14 +282,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates(silent: Boolean = false, repoOverride: String? = null) {
+    fun checkForUpdates(silent: Boolean = false) {
         val currentState = _updateState.value
         if (currentState is UpdateUiState.Checking || currentState is UpdateUiState.Downloading) {
             return
         }
-        val repo = (repoOverride ?: settings.value.githubRepo)
-            .trim()
-            .ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+        val repo = GitHubUpdateManager.DEFAULT_GITHUB_REPO
         viewModelScope.launch {
             if (!silent) {
                 _updateState.value = UpdateUiState.Checking
@@ -410,18 +407,6 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetUpdateState() {
         dismissUpdateDialog()
-    }
-
-    fun setGithubRepo(repo: String) {
-        viewModelScope.launch {
-            settingsStore.setGithubRepo(repo)
-            val normalized = GitHubUpdateManager.normalizeRepoSlug(repo)
-            if (normalized.isNotEmpty()) {
-                checkForUpdates(silent = false, repoOverride = normalized)
-            } else {
-                _feedbackMessage.value = "Format invalide : utilisez utilisateur/depot"
-            }
-        }
     }
 
     fun recordingsFolderPath(): String = streamRecorder.getRecordingsDir().absolutePath
