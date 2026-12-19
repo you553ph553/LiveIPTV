@@ -80,31 +80,85 @@ object PlayerHolder {
 
     /**
      * Creates a MediaSourceFactory tailored for SNRT EasyBroadcast HLS streams.
-     * Enforces mandatory headers (User-Agent: ExoPlayer, Referer: https://snrtlive.ma/)
-     * on BOTH the manifest and every segment (including redirects) while logging the
-     * exact HTTP status code returned for manifests.
+     * - Enforces mandatory headers (User-Agent: ExoPlayer, Referer: https://snrtlive.ma/)
+     *   on BOTH the manifest and every segment (including redirects).
+     * - Automatically propagates the EasyBroadcast token query parameters
+     *   (token, token_path, expires) to child playlists (chunks_dvr.m3u8) and segments,
+     *   because ExoPlayer does not inherit query parameters from the master manifest.
+     * - Handles EasyBroadcast edge quirk where Arryadia returns HTTP 403 headers
+     *   while still serving valid #EXTM3U / MPEG-TS media bytes (cdn-requestpullcode: 200).
      */
     fun createSnrtMediaSourceFactory(
+        tokenQueryString: String? = null,
         onManifestHttpStatus: ((url: String, code: Int) -> Unit)? = null
     ): DefaultMediaSourceFactory {
         val snrtClient: OkHttpClient = NetworkClient.okHttp.newBuilder()
             .addInterceptor { chain ->
                 val original = chain.request()
-                val reqBuilder = original.newBuilder()
+                var targetUrl = original.url.toString()
+
+                // Append token query params to EasyBroadcast child playlists & segments
+                if (!tokenQueryString.isNullOrBlank() &&
+                    original.url.host.contains("easybroadcast.io", ignoreCase = true) &&
+                    original.url.queryParameter("token") == null &&
+                    original.url.queryParameter("hdnts") == null
+                ) {
+                    targetUrl = SnrtChannels.appendQueryString(targetUrl, tokenQueryString)
+                }
+
+                val request = original.newBuilder()
+                    .url(targetUrl)
                     .header("User-Agent", SnrtChannels.HEADER_USER_AGENT)
                     .header("Referer", SnrtChannels.HEADER_REFERER)
-                val request = reqBuilder.build()
+                    .build()
+
                 val response = chain.proceed(request)
                 val path = request.url.encodedPath
-                if (path.endsWith(".m3u8", ignoreCase = true) || response.code == 401 || response.code == 403) {
-                    SnrtChannels.logI(
-                        "[STEP 3/3] HTTP ${response.code} for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
-                    )
-                    if (path.endsWith(".m3u8", ignoreCase = true) || response.code == 401 || response.code == 403) {
-                        onManifestHttpStatus?.invoke(request.url.toString(), response.code)
+                val isPlaylist = path.endsWith(".m3u8", ignoreCase = true)
+                val isSegment = path.endsWith(".ts", ignoreCase = true) || path.endsWith(".m4s", ignoreCase = true)
+
+                val effectiveResponse = if (
+                    response.code == 403 &&
+                    request.url.host.contains("easybroadcast.io", ignoreCase = true) &&
+                    (isPlaylist || isSegment)
+                ) {
+                    val hasValidMedia = if (isPlaylist) {
+                        runCatching {
+                            val snippet = response.peekBody(64).string().trimStart()
+                            snippet.startsWith("#EXTM3U")
+                        }.getOrDefault(false)
+                    } else {
+                        runCatching {
+                            val len = response.header("Content-Length")?.toLongOrNull()
+                            val sample = response.peekBody(192).bytes()
+                            val hasTsSync = sample.firstOrNull() == 0x47.toByte() &&
+                                (sample.size <= 188 || sample[188] == 0x47.toByte())
+                            if (path.endsWith(".ts", ignoreCase = true)) {
+                                hasTsSync && (len == null || len > 1_000L)
+                            } else {
+                                (len ?: 0L) > 1_000L && sample.isNotEmpty()
+                            }
+                        }.getOrDefault(false)
                     }
+                    if (hasValidMedia) {
+                        SnrtChannels.logW(
+                            "[STEP 3/3] EasyBroadcast returned HTTP 403 with valid ${if (isPlaylist) "#EXTM3U" else "MPEG-TS"} body — accepting stream for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
+                        )
+                        response.newBuilder().code(200).message("OK").build()
+                    } else {
+                        response
+                    }
+                } else {
+                    response
                 }
-                response
+
+                if (isPlaylist || effectiveResponse.code == 401 || effectiveResponse.code == 403) {
+                    SnrtChannels.logI(
+                        "[STEP 3/3] HTTP ${effectiveResponse.code} for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
+                    )
+                    onManifestHttpStatus?.invoke(request.url.toString(), effectiveResponse.code)
+                }
+                effectiveResponse
             }
             .build()
 

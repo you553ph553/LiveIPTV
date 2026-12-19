@@ -103,12 +103,14 @@ class StreamRecorder(
                     effectiveReferrer = channel.referrer
                 }
 
+                val tokenQuery = if (isSnrt) SnrtChannels.extractTokenQueryString(targetUrl) else null
                 FileOutputStream(outputFile).use { fos ->
                     if (isHlsUrl(targetUrl)) {
                         totalBytes = recordHlsLoop(
                             playlistUrl = targetUrl,
                             userAgent = effectiveUserAgent,
                             referrer = effectiveReferrer,
+                            tokenQueryString = tokenQuery,
                             startedAt = startedAt,
                             limitMs = limitMs,
                             output = fos,
@@ -222,6 +224,7 @@ class StreamRecorder(
         playlistUrl: String,
         userAgent: String,
         referrer: String?,
+        tokenQueryString: String? = null,
         startedAt: Long,
         limitMs: Long,
         output: FileOutputStream,
@@ -233,12 +236,12 @@ class StreamRecorder(
         val bwRegex = Regex("BANDWIDTH=(\\d+)")
 
         while (currentCoroutineContext().isActive && !overLimit(startedAt, limitMs)) {
-            val playlistText = fetchText(activeUrl, userAgent, referrer)
+            val playlistText = fetchText(appendTokenIfNeeded(activeUrl, tokenQueryString), userAgent, referrer)
             val lines = playlistText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
 
             val variant = pickBestVariantPlaylist(activeUrl, lines, bwRegex)
             if (variant != null) {
-                activeUrl = variant
+                activeUrl = appendTokenIfNeeded(variant, tokenQueryString)
                 continue
             }
 
@@ -256,7 +259,9 @@ class StreamRecorder(
                 }
             }
 
-            val segments = lines.filter { !it.startsWith("#") }.map { resolveUrl(activeUrl, it) }
+            val segments = lines.filter { !it.startsWith("#") }.map {
+                appendTokenIfNeeded(resolveUrl(activeUrl, it), tokenQueryString)
+            }
             for (segUrl in segments) {
                 if (!currentCoroutineContext().isActive || overLimit(startedAt, limitMs)) break
                 if (seenSegments.add(segUrl)) {
@@ -300,8 +305,12 @@ class StreamRecorder(
 
     private fun fetchText(url: String, userAgent: String, referrer: String?): String {
         httpClient.newCall(buildRequest(url, userAgent, referrer)).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
-            return res.body?.string().orEmpty()
+            val bodyText = res.body?.string().orEmpty()
+            val isSnrtWrappedManifest = res.code == 403 &&
+                url.contains("easybroadcast.io", ignoreCase = true) &&
+                bodyText.trimStart().startsWith("#EXTM3U")
+            if (!res.isSuccessful && !isSnrtWrappedManifest) throw IOException("HTTP ${res.code}")
+            return bodyText
         }
     }
 
@@ -312,11 +321,22 @@ class StreamRecorder(
         output: FileOutputStream
     ): Long {
         httpClient.newCall(buildRequest(url, userAgent, referrer)).execute().use { res ->
-            if (!res.isSuccessful) return 0L
             val bytes = res.body?.bytes() ?: return 0L
+            val isSnrtWrappedTs = res.code == 403 &&
+                url.contains("easybroadcast.io", ignoreCase = true) &&
+                bytes.size > 1_000 &&
+                bytes[0] == 0x47.toByte()
+            if (!res.isSuccessful && !isSnrtWrappedTs) return 0L
             output.write(bytes)
             return bytes.size.toLong()
         }
+    }
+
+    private fun appendTokenIfNeeded(url: String, tokenQueryString: String?): String {
+        if (tokenQueryString.isNullOrBlank()) return url
+        if (!url.contains("easybroadcast.io", ignoreCase = true)) return url
+        if (url.contains("token=", ignoreCase = true) || url.contains("hdnts=", ignoreCase = true)) return url
+        return SnrtChannels.appendQueryString(url, tokenQueryString)
     }
 
     private fun resolveUrl(base: String, relative: String): String {

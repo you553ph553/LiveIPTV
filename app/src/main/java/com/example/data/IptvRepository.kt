@@ -219,11 +219,28 @@ class IptvRepository(
     suspend fun ensureSnrtPlaylistSeeded(): Long = withContext(Dispatchers.IO) {
         val (channels, _) = SnrtChannels.loadChannels(context)
         val m3u = SnrtChannels.toM3u(channels)
+        val parsed = M3uParser.parse(m3u)
         val existing = dao.getPlaylistBySource(SnrtChannels.PLAYLIST_SOURCE)
         if (existing != null) {
+            val cachedChannels = dao.getFilteredChannelsLimited(
+                playlistId = existing.id,
+                groupFilter = null,
+                favoritesOnly = false,
+                query = "",
+                limit = 50
+            )
+            val hasLegacyTsCorp = existing.rawContentCache?.contains("/ts_corp/", ignoreCase = true) == true ||
+                cachedChannels.any { it.streamUrl.contains("/ts_corp/", ignoreCase = true) }
+            if (hasLegacyTsCorp && parsed.isNotEmpty()) {
+                SnrtChannels.logI("[MIGRATION] Replacing legacy ts_corp SNRT URLs with abr_corp (${parsed.size} channels)")
+                dao.replaceChannelsForPlaylist(
+                    playlistId = existing.id,
+                    channels = parsed.toEntities(existing.id, startPosition = 0),
+                    rawCache = m3u
+                )
+            }
             return@withContext existing.id
         }
-        val parsed = M3uParser.parse(m3u)
         val playlistId = dao.insertPlaylist(
             PlaylistEntity(
                 name = SnrtChannels.PLAYLIST_NAME,

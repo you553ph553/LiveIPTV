@@ -48,7 +48,7 @@ object SnrtChannels {
     const val PLAYLIST_NAME = "SNRT Maroc (Direct)"
 
     const val LOCAL_ASSET_NAME = "snrt_channels.json"
-    const val BASE_STREAM_PREFIX = "https://cdn.live.easybroadcast.io/ts_corp/"
+    const val BASE_STREAM_PREFIX = "https://cdn.live.easybroadcast.io/abr_corp/"
     const val STREAM_MANIFEST_SUFFIX = "/playlist_dvr.m3u8"
     const val TOKEN_ENDPOINT = "https://token.easybroadcast.io/all"
     const val CONFIG_ENDPOINT = "https://snrtlive.atlashoster.net/api/config"
@@ -76,7 +76,7 @@ object SnrtChannels {
         coerceInputValues = true
     }
 
-    private val STREAM_ID_REGEX = Regex("""/ts_corp/([^/?#]+)/""", RegexOption.IGNORE_CASE)
+    private val STREAM_ID_REGEX = Regex("""/(?:ts_corp|abr_corp)/([^/?#]+)/""", RegexOption.IGNORE_CASE)
     private val TOKEN_QUERY_KEY_REGEX = Regex("""(?:^|[?&])(token|sig|signature|auth|wmsauthsign|hdnts|exp|expires|key)=""", RegexOption.IGNORE_CASE)
     private val HDNTS_EXP_REGEX = Regex("""exp=(\d{9,13})""", RegexOption.IGNORE_CASE)
     private val BARE_TOKEN_REGEX = Regex("""^[A-Za-z0-9._~+/=-]{8,1024}$""")
@@ -207,7 +207,31 @@ object SnrtChannels {
         if (url.isNullOrBlank()) return false
         val lower = url.lowercase(Locale.US)
         if (lower.contains("cdn.live.easybroadcast.io/ts_corp/")) return true
+        if (lower.contains("cdn.live.easybroadcast.io/abr_corp/") &&
+            DEFAULT_CHANNELS.any { lower.contains(it.streamId.lowercase(Locale.US)) }
+        ) return true
         return DEFAULT_CHANNELS.any { lower.contains(it.streamId.lowercase(Locale.US)) }
+    }
+
+    fun normalizeStreamUrl(url: String): String {
+        val trimmed = url.trim()
+        return if (trimmed.contains("cdn.live.easybroadcast.io/ts_corp/", ignoreCase = true)) {
+            trimmed.replaceFirst("/ts_corp/", "/abr_corp/", ignoreCase = true)
+        } else {
+            trimmed
+        }
+    }
+
+    fun extractTokenQueryString(resolvedUrl: String): String? {
+        val idx = resolvedUrl.indexOf('?')
+        if (idx < 0 || idx + 1 >= resolvedUrl.length) return null
+        val hashIdx = resolvedUrl.indexOf('#', startIndex = idx)
+        val qs = if (hashIdx >= 0) {
+            resolvedUrl.substring(idx + 1, hashIdx)
+        } else {
+            resolvedUrl.substring(idx + 1)
+        }
+        return qs.takeIf { it.isNotBlank() }
     }
 
     fun extractStreamId(url: String?): String? {
@@ -218,17 +242,18 @@ object SnrtChannels {
 
     fun findChannelForEntity(channel: ChannelEntity): SnrtChannel {
         val all = cachedChannels ?: DEFAULT_CHANNELS
-        val streamId = extractStreamId(channel.streamUrl)
+        val normalizedUrl = normalizeStreamUrl(channel.streamUrl)
+        val streamId = extractStreamId(normalizedUrl)
         val matched = all.firstOrNull {
             (streamId != null && it.streamId.equals(streamId, ignoreCase = true)) ||
-                it.baseUrl.equals(channel.streamUrl, ignoreCase = true) ||
+                it.baseUrl.equals(normalizedUrl, ignoreCase = true) ||
                 it.name.equals(channel.name, ignoreCase = true)
         }
         return matched ?: SnrtChannel(
             id = streamId ?: channel.id.toString(),
             name = channel.name,
             streamId = streamId ?: channel.name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_"),
-            baseUrl = channel.streamUrl,
+            baseUrl = normalizedUrl,
             logoUrl = channel.logoUrl,
             tvgId = channel.tvgId,
             initials = defaultInitials(channel.name)
@@ -265,7 +290,9 @@ object SnrtChannels {
             val savedJson = prefs.getString(KEY_CACHED_CONFIG_JSON, null)
             val savedSource = prefs.getString(KEY_CACHED_CONFIG_SOURCE, "remote") ?: "remote"
             if (!savedJson.isNullOrBlank()) {
-                val parsed = runCatching { json.decodeFromString<List<SnrtChannel>>(savedJson) }.getOrNull()
+                val parsed = runCatching { json.decodeFromString<List<SnrtChannel>>(savedJson) }
+                    .getOrNull()
+                    ?.map { it.copy(baseUrl = normalizeStreamUrl(it.baseUrl)) }
                 if (!parsed.isNullOrEmpty()) {
                     cachedChannels = parsed
                     return parsed to savedSource
@@ -281,9 +308,10 @@ object SnrtChannels {
         val parsed = runCatching {
             val raw = context.assets.open(LOCAL_ASSET_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
             json.decodeFromString<List<SnrtChannel>>(raw)
+                .map { it.copy(baseUrl = normalizeStreamUrl(it.baseUrl)) }
                 .filter { it.name.isNotBlank() && it.baseUrl.startsWith("https://", ignoreCase = true) }
         }.onFailure { err ->
-            Log.w(TAG, "Unable to read assets/$LOCAL_ASSET_NAME, using built-in defaults: ${err.message}")
+            logW("Unable to read assets/$LOCAL_ASSET_NAME, using built-in defaults: ${err.message}")
         }.getOrNull()
         return if (!parsed.isNullOrEmpty()) parsed else DEFAULT_CHANNELS
     }
@@ -413,7 +441,9 @@ object SnrtChannels {
         var changed = false
 
         discovered.forEach { (rawName, rawUrl) ->
-            val streamUrl = rawUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+            val streamUrl = normalizeStreamUrl(
+                rawUrl.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+            )
             val matchId = extractStreamId(streamUrl)
             val normName = rawName?.let(::normalizeMatchKey).orEmpty()
 
@@ -540,9 +570,11 @@ object SnrtChannels {
      */
     fun invalidateToken(streamUrlOrKey: String) {
         val base = stripQueryParams(streamUrlOrKey)
+        val normalizedBase = normalizeStreamUrl(base)
         tokenCache.remove(streamUrlOrKey)
         tokenCache.remove(base)
-        logI("[TOKEN] Invalidated cache entry for $base")
+        tokenCache.remove(normalizedBase)
+        logI("[TOKEN] Invalidated cache entry for $normalizedBase")
     }
 
     /**

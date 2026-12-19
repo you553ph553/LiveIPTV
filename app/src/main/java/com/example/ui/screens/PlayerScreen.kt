@@ -714,6 +714,7 @@ fun PlayerScreen(
             }
 
             val factory = PlayerHolder.createSnrtMediaSourceFactory(
+                tokenQueryString = SnrtChannels.extractTokenQueryString(resolved.url),
                 onManifestHttpStatus = { _, code ->
                     lastManifestHttpCode = code
                 }
