@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -118,9 +119,12 @@ fun PlaylistsScreen(
     onClickUpdateBadge: () -> Unit = onNavigateSettings,
     snrtChannels: List<SnrtChannels.SnrtChannel> = emptyList(),
     onPlaySnrtChannel: (SnrtChannels.SnrtChannel) -> Unit = {},
-    onOpenSnrtScreen: () -> Unit = {}
+    onOpenSnrtScreen: () -> Unit = {},
+    allChannelCount: Int = 0,
+    onOpenAllChannels: () -> Unit = onNavigateChannels
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    var showSourcesDialog by remember { mutableStateOf(false) }
     var optionsPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var renamePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var deletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -325,23 +329,57 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(R.string.playlists_section),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = stringResource(R.string.remote_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
-                            )
+                    item(key = "unified_channels_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Toutes les chaînes",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Liste unique fusionnée • Défilez sans interruption entre toutes vos chaînes",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            if (playlists.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                var isManageFocused by remember { mutableStateOf(false) }
+                                Surface(
+                                    onClick = { showSourcesDialog = true },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isManageFocused) LocalAppColors.current.focusBorder else CinemaSurfaceVariant,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .onFocusChanged { isManageFocused = it.isFocused }
+                                        .testTag("manage_sources_button")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp)
+                                    ) {
+                                        Text(
+                                            text = "Sources (${playlists.size})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isManageFocused) LocalAppColors.current.onFocusPill else BroadcastBlue
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    if (playlists.isEmpty()) {
-                        item {
+                    if (playlists.isEmpty() && allChannelCount == 0) {
+                        item(key = "empty_unified_channels") {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = CinemaSurface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -370,18 +408,79 @@ fun PlaylistsScreen(
                             }
                         }
                     } else {
-                        items(playlists, key = { it.id }) { playlist ->
-                            PlaylistRowCard(
-                                playlist = playlist,
-                                onClick = { onOpenPlaylist(playlist) },
-                                onLongClick = { optionsPlaylist = playlist },
-                                onMoreClick = { optionsPlaylist = playlist }
+                        item(key = "unified_all_channels_card") {
+                            UnifiedChannelsCard(
+                                totalChannels = if (allChannelCount > 0) allChannelCount else playlists.sumOf { it.channelCount },
+                                sourceCount = playlists.size,
+                                onClick = onOpenAllChannels,
+                                onManageSources = { showSourcesDialog = true }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showSourcesDialog) {
+        AlertDialog(
+            onDismissRequest = { showSourcesDialog = false },
+            title = { Text("Gérer les sources M3U (${playlists.size})") },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.empty_playlists),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .widthIn(max = 520.dp)
+                    ) {
+                        items(playlists, key = { "src_${it.id}" }) { playlist ->
+                            PlaylistRowCard(
+                                playlist = playlist,
+                                onClick = {
+                                    showSourcesDialog = false
+                                    optionsPlaylist = playlist
+                                },
+                                onLongClick = {
+                                    showSourcesDialog = false
+                                    optionsPlaylist = playlist
+                                },
+                                onMoreClick = {
+                                    showSourcesDialog = false
+                                    optionsPlaylist = playlist
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSourcesDialog = false
+                        onNavigateSettings()
+                    },
+                    modifier = Modifier.testTag("sources_dialog_settings_button")
+                ) {
+                    Text("Ajouter dans Réglages")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSourcesDialog = false },
+                    modifier = Modifier.testTag("sources_dialog_close_button")
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     optionsPlaylist?.let { target ->
@@ -841,6 +940,109 @@ fun ChannelThumbBox(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(8.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UnifiedChannelsCard(
+    totalChannels: Int,
+    sourceCount: Int,
+    onClick: () -> Unit,
+    onManageSources: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val palette = LocalAppColors.current
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+
+    val channelUnit = if (totalChannels <= 1) "chaîne fusionnée" else "chaînes fusionnées"
+    val sourceUnit = if (sourceCount <= 1) "source" else "sources"
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
+        border = if (isFocused) focusedBorder else unfocusedBorder,
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onManageSources
+            )
+            .testTag("unified_all_channels_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isFocused) BroadcastBlue else CinemaSurfaceVariant,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.LiveTv,
+                        contentDescription = null,
+                        tint = if (isFocused) LocalAppColors.current.onPrimaryAction else BroadcastBlue
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Toutes les chaînes",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "$totalChannels $channelUnit • $sourceCount $sourceUnit réunies",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = CinemaSurfaceElevated
+            ) {
+                Text(
+                    text = "$totalChannels",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = BroadcastBlue,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            IconButton(
+                onClick = onManageSources,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("unified_card_manage_sources")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Gérer les sources",
+                    tint = TextSecondary
                 )
             }
         }

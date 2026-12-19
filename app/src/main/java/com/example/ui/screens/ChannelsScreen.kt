@@ -230,7 +230,7 @@ fun ChannelsScreen(
                                 text = if (state.favoritesOnly) {
                                     stringResource(R.string.nav_favorites)
                                 } else {
-                                    state.playlist?.name ?: "Grille des chaînes"
+                                    state.playlist?.name ?: "Toutes les chaînes"
                                 },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = TextPrimary,

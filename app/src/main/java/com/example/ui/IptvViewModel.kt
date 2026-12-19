@@ -87,7 +87,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         const val GROUP_FAVORITES = "__FAVORITES__"
         private const val INITIAL_PAGE_LIMIT = 200
         private const val PAGE_INCREMENT = 200
-        private const val MAX_PLAYER_CHANNELS = 500
+        private const val MAX_PLAYER_CHANNELS = 2_000
     }
 
     private val repository = IptvRepository(
@@ -99,6 +99,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     val playlists: StateFlow<List<PlaylistEntity>> = repository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allChannelCount: StateFlow<Int> = repository.observeAllChannelCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val favoriteChannels: StateFlow<List<ChannelEntity>> = repository.observeFavoriteChannels()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -192,6 +195,33 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             _snrtPlaylistId.value = repository.syncSnrtPlaylistChannels(result.channels)
             _snrtRefreshing.value = false
             _feedbackMessage.value = result.message
+        }
+    }
+
+    fun refreshAllPlaylists() {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            var refreshed = 0
+            val currentPlaylists = playlists.value
+            for (p in currentPlaylists) {
+                if (p.source == SnrtChannels.PLAYLIST_SOURCE) {
+                    val result = SnrtChannels.refreshConfigFromRemote(getApplication())
+                    _snrtChannels.value = result.channels
+                    _snrtConfigSource.value = result.source
+                    _snrtPlaylistId.value = repository.syncSnrtPlaylistChannels(result.channels)
+                    refreshed++
+                } else if (!p.isLocalFile && p.source.startsWith("http", ignoreCase = true)) {
+                    val res = repository.refreshPlaylist(p.id)
+                    if (res.isSuccess) refreshed++
+                }
+            }
+            _isBusy.value = false
+            _feedbackMessage.value = if (refreshed > 0) {
+                "Listes actualisées ($refreshed source${if (refreshed > 1) "s" else ""})"
+            } else {
+                "Toutes les chaînes sont à jour"
+            }
         }
     }
 
@@ -425,6 +455,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun observeChannelsState(playlistId: Long): Flow<ChannelsScreenState> {
+        val isMergedAll = playlistId <= 0L
         val filterParamsFlow = combine(
             _searchQuery,
             _selectedGroup,
@@ -434,9 +465,9 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         }.distinctUntilChanged()
 
         val groupsFlow = combine(
-            repository.observeGroupCounts(playlistId).distinctUntilChanged(),
-            repository.observePlaylistChannelCount(playlistId).distinctUntilChanged(),
-            repository.observePlaylistFavoriteCount(playlistId).distinctUntilChanged()
+            (if (isMergedAll) repository.observeAllGroupCounts() else repository.observeGroupCounts(playlistId)).distinctUntilChanged(),
+            (if (isMergedAll) repository.observeAllChannelCount() else repository.observePlaylistChannelCount(playlistId)).distinctUntilChanged(),
+            (if (isMergedAll) repository.observeAllFavoriteCount() else repository.observePlaylistFavoriteCount(playlistId)).distinctUntilChanged()
         ) { rows, totalCount, favCount ->
             val groups = buildList {
                 add(GroupSummary(name = "Favoris", count = favCount, isFavoritesCategory = true))
@@ -460,20 +491,40 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             val sqlGroup = if (favoritesOnly) null else activeGroup
             val trimmed = params.query.trim()
 
-            combine(
+            val channelsFlow = if (isMergedAll) {
+                repository.observeAllFilteredChannels(
+                    groupFilter = sqlGroup,
+                    favoritesOnly = favoritesOnly,
+                    query = trimmed,
+                    limit = params.limit
+                )
+            } else {
                 repository.observeFilteredChannels(
                     playlistId = playlistId,
                     groupFilter = sqlGroup,
                     favoritesOnly = favoritesOnly,
                     query = trimmed,
                     limit = params.limit
-                ).distinctUntilChanged(),
+                )
+            }
+            val countFlow = if (isMergedAll) {
+                repository.observeAllFilteredChannelsCount(
+                    groupFilter = sqlGroup,
+                    favoritesOnly = favoritesOnly,
+                    query = trimmed
+                )
+            } else {
                 repository.observeFilteredChannelsCount(
                     playlistId = playlistId,
                     groupFilter = sqlGroup,
                     favoritesOnly = favoritesOnly,
                     query = trimmed
-                ).distinctUntilChanged()
+                )
+            }
+
+            combine(
+                channelsFlow.distinctUntilChanged(),
+                countFlow.distinctUntilChanged()
             ) { channels, filteredCount ->
                 ChannelPagePayload(
                     channels = channels,
@@ -485,8 +536,14 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val playlistFlow: Flow<PlaylistEntity?> = if (isMergedAll) {
+            kotlinx.coroutines.flow.flowOf(null)
+        } else {
+            repository.observePlaylist(playlistId).distinctUntilChanged()
+        }
+
         return combine(
-            repository.observePlaylist(playlistId).distinctUntilChanged(),
+            playlistFlow,
             pagePayloadFlow,
             filterParamsFlow
         ) { playlist, payload, params ->
@@ -544,7 +601,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         searchQuery: String,
         favoritesOnly: Boolean
     ): List<ChannelEntity> = withContext(Dispatchers.IO) {
-        if (favoritesOnly || playlistId <= 0L) {
+        if (favoritesOnly) {
             val trimmed = searchQuery.trim()
             val favs = repository.observeFilteredFavoriteChannels(trimmed, MAX_PLAYER_CHANNELS).first()
             return@withContext favs.ifEmpty { favoriteChannels.value }
@@ -552,6 +609,24 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         val groupFavs = selectedGroup == GROUP_FAVORITES
         val sqlGroup = if (groupFavs) null else selectedGroup
         val trimmed = searchQuery.trim()
+        if (playlistId <= 0L) {
+            val merged = repository.getAllFilteredChannelsLimited(
+                groupFilter = sqlGroup,
+                favoritesOnly = groupFavs,
+                query = trimmed,
+                limit = MAX_PLAYER_CHANNELS
+            )
+            return@withContext if (merged.isNotEmpty()) {
+                merged
+            } else {
+                repository.getAllFilteredChannelsLimited(
+                    groupFilter = null,
+                    favoritesOnly = false,
+                    query = "",
+                    limit = MAX_PLAYER_CHANNELS
+                )
+            }
+        }
         val filtered = repository.getFilteredChannelsLimited(
             playlistId = playlistId,
             groupFilter = sqlGroup,
@@ -562,8 +637,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         if (filtered.isNotEmpty()) {
             filtered
         } else {
-            repository.getFilteredChannelsLimited(
-                playlistId = playlistId,
+            repository.getAllFilteredChannelsLimited(
                 groupFilter = null,
                 favoritesOnly = false,
                 query = "",

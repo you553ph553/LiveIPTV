@@ -79,6 +79,55 @@ interface IptvDao {
         limit: Int
     ): List<ChannelEntity>
 
+    @Query("SELECT groupTitle, COUNT(*) AS count FROM channels GROUP BY groupTitle ORDER BY groupTitle COLLATE NOCASE ASC")
+    fun observeAllGroupCounts(): Flow<List<GroupCountRow>>
+
+    @Query("SELECT COUNT(*) FROM channels")
+    fun observeAllChannelCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM channels WHERE isFavorite = 1")
+    fun observeAllFavoriteCount(): Flow<Int>
+
+    @Query(
+        "SELECT * FROM channels " +
+            "WHERE (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY playlistId ASC, position ASC LIMIT :limit"
+    )
+    fun observeAllFilteredChannels(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int
+    ): Flow<List<ChannelEntity>>
+
+    @Query(
+        "SELECT COUNT(*) FROM channels " +
+            "WHERE (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%')"
+    )
+    fun observeAllFilteredChannelsCount(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): Flow<Int>
+
+    @Query(
+        "SELECT * FROM channels " +
+            "WHERE (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY playlistId ASC, position ASC LIMIT :limit"
+    )
+    suspend fun getAllFilteredChannelsLimited(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int
+    ): List<ChannelEntity>
+
     @Query(
         "SELECT * FROM channels WHERE isFavorite = 1 " +
             "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +

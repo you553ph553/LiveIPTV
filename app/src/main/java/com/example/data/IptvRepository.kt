@@ -20,6 +20,7 @@ class IptvRepository(
 ) {
     companion object {
         private const val LEGACY_DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/2m"
+        const val ALL_PLAYLISTS_ID = 0L
         const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/chaines_arabes"
         const val DEFAULT_PLAYLIST_NAME = "Chaînes Arabes"
         private const val IMPORT_BATCH_SIZE = 500
@@ -133,6 +134,48 @@ class IptvRepository(
     fun observeRecentChannels(): Flow<List<ChannelEntity>> = dao.observeRecentChannels()
 
     fun observeRecordings(): Flow<List<RecordingEntity>> = dao.observeRecordings()
+
+    fun observeAllGroupCounts(): Flow<List<GroupCountRow>> = dao.observeAllGroupCounts()
+
+    fun observeAllChannelCount(): Flow<Int> = dao.observeAllChannelCount()
+
+    fun observeAllFavoriteCount(): Flow<Int> = dao.observeAllFavoriteCount()
+
+    fun observeAllFilteredChannels(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int
+    ): Flow<List<ChannelEntity>> = dao.observeAllFilteredChannels(
+        groupFilter = groupFilter,
+        favoritesOnly = favoritesOnly,
+        query = query,
+        limit = limit
+    )
+
+    fun observeAllFilteredChannelsCount(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): Flow<Int> = dao.observeAllFilteredChannelsCount(
+        groupFilter = groupFilter,
+        favoritesOnly = favoritesOnly,
+        query = query
+    )
+
+    suspend fun getAllFilteredChannelsLimited(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String,
+        limit: Int = 2_000
+    ): List<ChannelEntity> = withContext(Dispatchers.IO) {
+        dao.getAllFilteredChannelsLimited(
+            groupFilter = groupFilter,
+            favoritesOnly = favoritesOnly,
+            query = query,
+            limit = limit
+        )
+    }
 
     suspend fun getFilteredChannelsLimited(
         playlistId: Long,

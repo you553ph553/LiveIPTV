@@ -41,6 +41,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.GitHubUpdateManager
+import com.example.data.IptvRepository
 import com.example.data.UpdateUiState
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
@@ -136,7 +137,7 @@ private fun LiveIptvNavHost(
     val startDestination: Any = remember(startupTarget) {
         when (val target = startupTarget) {
             is StartupTarget.Player -> PlayerRoute(
-                playlistId = target.channel.playlistId,
+                playlistId = IptvRepository.ALL_PLAYLISTS_ID,
                 channelId = target.channel.id
             )
             else -> PlaylistsRoute
@@ -178,16 +179,8 @@ private fun LiveIptvNavHost(
     }
 
     fun navigateToChannelsGrid() {
-        val activePlaylistId = viewModel.recentChannels.value.firstOrNull()?.playlistId
-            ?: viewModel.firstChannel.value?.playlistId
-            ?: viewModel.playlists.value.firstOrNull()?.id
-            ?: 0L
         viewModel.resetChannelFilters()
-        if (activePlaylistId > 0L) {
-            navigateTopTab(ChannelsRoute(playlistId = activePlaylistId, showTopNav = true))
-        } else {
-            navigateTopTab(FavoritesRoute)
-        }
+        navigateTopTab(ChannelsRoute(playlistId = IptvRepository.ALL_PLAYLISTS_ID, showTopNav = true))
     }
 
     NavHost(
@@ -208,6 +201,7 @@ private fun LiveIptvNavHost(
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             val snrtChannels by viewModel.snrtChannels.collectAsStateWithLifecycle()
+            val allChannelCount by viewModel.allChannelCount.collectAsStateWithLifecycle()
 
             PlaylistsScreen(
                 playlists = playlists,
@@ -232,7 +226,7 @@ private fun LiveIptvNavHost(
                 onPlayChannel = { channel ->
                     navController.navigate(
                         PlayerRoute(
-                            playlistId = channel.playlistId,
+                            playlistId = IptvRepository.ALL_PLAYLISTS_ID,
                             channelId = channel.id
                         )
                     )
@@ -244,13 +238,20 @@ private fun LiveIptvNavHost(
                 onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) },
                 snrtChannels = snrtChannels,
                 onPlaySnrtChannel = { snrtChannel ->
-                    viewModel.openSnrtChannel(snrtChannel) { playlistId, channelId ->
-                        navController.navigate(PlayerRoute(playlistId = playlistId, channelId = channelId))
+                    viewModel.openSnrtChannel(snrtChannel) { _, channelId ->
+                        navController.navigate(
+                            PlayerRoute(
+                                playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                channelId = channelId
+                            )
+                        )
                     }
                 },
                 onOpenSnrtScreen = {
                     navController.navigate(SnrtRoute)
-                }
+                },
+                allChannelCount = allChannelCount,
+                onOpenAllChannels = { navigateToChannelsGrid() }
             )
         }
 
@@ -272,8 +273,13 @@ private fun LiveIptvNavHost(
                 onClearFeedback = viewModel::clearFeedback,
                 onRefreshConfig = viewModel::refreshSnrtConfig,
                 onPlayChannel = { snrtChannel ->
-                    viewModel.openSnrtChannel(snrtChannel) { playlistId, channelId ->
-                        navController.navigate(PlayerRoute(playlistId = playlistId, channelId = channelId))
+                    viewModel.openSnrtChannel(snrtChannel) { _, channelId ->
+                        navController.navigate(
+                            PlayerRoute(
+                                playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                channelId = channelId
+                            )
+                        )
                     }
                 },
                 onOpenVenolieAlAoula = {
@@ -364,7 +370,13 @@ private fun LiveIptvNavHost(
                 onSearchChange = viewModel::setSearchQuery,
                 onSelectGroup = viewModel::setSelectedGroup,
                 onLoadMore = viewModel::loadMoreChannels,
-                onRefresh = { viewModel.refreshPlaylist(route.playlistId) },
+                onRefresh = {
+                    if (route.playlistId <= 0L) {
+                        viewModel.refreshAllPlaylists()
+                    } else {
+                        viewModel.refreshPlaylist(route.playlistId)
+                    }
+                },
                 onOpenChannel = { channel ->
                     navController.navigate(
                         PlayerRoute(
