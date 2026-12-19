@@ -32,7 +32,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -43,12 +42,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,13 +53,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettings
@@ -81,7 +74,6 @@ import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.util.Locale
 
 private val RECORD_LIMIT_OPTIONS = listOf(
     0 to "Illimitée",
@@ -122,48 +114,12 @@ fun SettingsScreen(
     onUserAgentChange: (String) -> Unit,
     onGithubRepoChange: (String) -> Unit,
     onCheckUpdates: () -> Unit,
-    onDownloadAndInstallUpdate: (Context) -> Unit,
-    onOpenInstallPermission: (Context) -> Unit,
-    onRetryInstallUpdate: (Context) -> Unit,
-    onDismissUpdateDialog: () -> Unit,
-    autoOpenUpdateDialog: Boolean = false,
-    onConsumeAutoOpenUpdate: () -> Unit = {}
+    onOpenUpdateDialog: () -> Unit = onCheckUpdates
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showGithubRepoDialog by remember { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
-    val latestUpdateState by rememberUpdatedState(updateState)
-
-    LaunchedEffect(autoOpenUpdateDialog) {
-        if (autoOpenUpdateDialog) {
-            onConsumeAutoOpenUpdate()
-            showUpdateDialog = true
-            if (latestUpdateState !is UpdateUiState.Available &&
-                latestUpdateState !is UpdateUiState.Downloading &&
-                latestUpdateState !is UpdateUiState.ReadyToInstall &&
-                latestUpdateState !is UpdateUiState.NeedsInstallPermission
-            ) {
-                onCheckUpdates()
-            }
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME &&
-                latestUpdateState is UpdateUiState.NeedsInstallPermission &&
-                GitHubUpdateManager.canInstallPackages(context)
-            ) {
-                onRetryInstallUpdate(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -253,14 +209,7 @@ fun SettingsScreen(
                                     if (settings.githubRepo.isBlank()) {
                                         showGithubRepoDialog = true
                                     } else {
-                                        showUpdateDialog = true
-                                        if (updateState !is UpdateUiState.Available &&
-                                            updateState !is UpdateUiState.Downloading &&
-                                            updateState !is UpdateUiState.ReadyToInstall &&
-                                            updateState !is UpdateUiState.NeedsInstallPermission
-                                        ) {
-                                            onCheckUpdates()
-                                        }
+                                        onCheckUpdates()
                                     }
                                 },
                                 modifier = Modifier.weight(1f)
@@ -300,14 +249,7 @@ fun SettingsScreen(
                                     if (settings.githubRepo.isBlank()) {
                                         showGithubRepoDialog = true
                                     } else {
-                                        showUpdateDialog = true
-                                        if (updateState !is UpdateUiState.Available &&
-                                            updateState !is UpdateUiState.Downloading &&
-                                            updateState !is UpdateUiState.ReadyToInstall &&
-                                            updateState !is UpdateUiState.NeedsInstallPermission
-                                        ) {
-                                            onCheckUpdates()
-                                        }
+                                        onCheckUpdates()
                                     }
                                 },
                                 modifier = Modifier.weight(1f)
@@ -380,7 +322,7 @@ fun SettingsScreen(
                     onClick = {
                         showGithubRepoDialog = false
                         onGithubRepoChange(repoText)
-                        showUpdateDialog = true
+                        onOpenUpdateDialog()
                     },
                     modifier = Modifier.testTag("confirm_github_repo_button")
                 ) {
@@ -390,181 +332,6 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showGithubRepoDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-
-    if (showUpdateDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (updateState !is UpdateUiState.Downloading) {
-                    showUpdateDialog = false
-                    onDismissUpdateDialog()
-                }
-            },
-            title = { Text(stringResource(R.string.update_section_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (updateState) {
-                        UpdateUiState.Idle,
-                        UpdateUiState.Checking -> {
-                            Text("Recherche de la dernière release sur ${settings.githubRepo}…")
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = BroadcastBlue
-                            )
-                        }
-                        is UpdateUiState.UpToDate -> {
-                            Text(
-                                text = "Votre application est à jour (v${updateState.currentVersion}).\nDernière release GitHub : ${updateState.latestVersion}",
-                                color = LiveEmerald
-                            )
-                        }
-                        is UpdateUiState.Available -> {
-                            Text(
-                                text = "Nouvelle version disponible : ${updateState.release.tagName} (actuelle v${updateState.currentVersion})",
-                                color = TextPrimary
-                            )
-                            val sizeText = if (updateState.release.apkSizeBytes > 0L) {
-                                String.format(Locale.US, " (%.1f Mo)", updateState.release.apkSizeBytes / (1024f * 1024f))
-                            } else {
-                                ""
-                            }
-                            Text(
-                                text = "Fichier : ${updateState.release.apkName}$sizeText",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
-                            )
-                            if (updateState.release.notes.isNotBlank()) {
-                                Text(
-                                    text = updateState.release.notes.take(800),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary,
-                                    modifier = Modifier
-                                        .heightIn(max = 150.dp)
-                                        .verticalScroll(rememberScrollState())
-                                )
-                            }
-                        }
-                        is UpdateUiState.Downloading -> {
-                            Text("Téléchargement de ${updateState.release.tagName}…")
-                            if (updateState.totalMb > 0f) {
-                                LinearProgressIndicator(
-                                    progress = { updateState.progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = BroadcastBlue
-                                )
-                                Text(
-                                    text = String.format(
-                                        Locale.US,
-                                        "%.1f Mo / %.1f Mo (%d%%)",
-                                        updateState.downloadedMb,
-                                        updateState.totalMb,
-                                        (updateState.progress * 100).toInt()
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary
-                                )
-                            } else {
-                                LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = BroadcastBlue
-                                )
-                            }
-                        }
-                        is UpdateUiState.ReadyToInstall -> {
-                            Text(
-                                text = "APK ${updateState.release.tagName} prêt à installer.",
-                                color = LiveEmerald
-                            )
-                        }
-                        is UpdateUiState.NeedsInstallPermission -> {
-                            Text(
-                                text = "Autorisez « Installer des applis inconnues » pour Live IPTV dans les paramètres Android, puis appuyez sur Installer.",
-                                color = TextPrimary
-                            )
-                        }
-                        is UpdateUiState.Error -> {
-                            Text(
-                                text = updateState.message,
-                                color = RecordingRed
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                when (updateState) {
-                    is UpdateUiState.Available -> {
-                        Button(
-                            onClick = { onDownloadAndInstallUpdate(context) },
-                            modifier = Modifier.testTag("install_update_button")
-                        ) {
-                            Text(stringResource(R.string.update_install_action))
-                        }
-                    }
-                    is UpdateUiState.ReadyToInstall -> {
-                        Button(
-                            onClick = { onRetryInstallUpdate(context) },
-                            modifier = Modifier.testTag("launch_apk_install_button")
-                        ) {
-                            Text("Installer l'APK")
-                        }
-                    }
-                    is UpdateUiState.NeedsInstallPermission -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { onOpenInstallPermission(context) }) {
-                                Text("Autoriser")
-                            }
-                            Button(onClick = { onRetryInstallUpdate(context) }) {
-                                Text("Installer")
-                            }
-                        }
-                    }
-                    is UpdateUiState.Error -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                onClick = {
-                                    val repo = settings.githubRepo.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
-                                    GitHubUpdateManager.openUrlInBrowser(
-                                        context,
-                                        "https://github.com/$repo/releases"
-                                    )
-                                }
-                            ) {
-                                Text("GitHub")
-                            }
-                            Button(onClick = onCheckUpdates) {
-                                Text("Revérifier")
-                            }
-                        }
-                    }
-                    is UpdateUiState.UpToDate -> {
-                        Button(onClick = onCheckUpdates) {
-                            Text("Revérifier")
-                        }
-                    }
-                    else -> Unit
-                }
-            },
-            dismissButton = {
-                if (updateState !is UpdateUiState.Downloading) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (updateState is UpdateUiState.Available) {
-                            TextButton(onClick = onCheckUpdates) {
-                                Text("Revérifier")
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                showUpdateDialog = false
-                                onDismissUpdateDialog()
-                            }
-                        ) {
-                            Text(stringResource(R.string.action_cancel))
-                        }
-                    }
                 }
             }
         )

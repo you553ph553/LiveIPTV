@@ -173,12 +173,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.version.outputs.tag }}"
+          APP_CODE="${{ steps.version.outputs.app_code }}"
           APK="LiveIPTV-${TAG}.apk"
+          SHA256=$(sha256sum "$APK" | awk '{print $1}')
+          NOTES_META=$(printf 'versionCode: %s\nSHA-256: %s' "$APP_CODE" "$SHA256")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --notes "$NOTES_META"
           else
             gh release create "$TAG" "$APK" \
               --title "Live IPTV $TAG" \
+              --notes "$NOTES_META" \
               --generate-notes
           fi
 

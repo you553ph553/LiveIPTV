@@ -48,4 +48,11 @@
     <string name="player_quality_single_desc">Le flux de cette chaîne ne propose pas d’autres résolutions.</string>
     <string name="player_quality_loading_desc">Analyse du flux en cours… Réessayez dans un instant.</string>
     <string name="player_quality_close">Fermer</string>
+    <string name="update_dialog_title">Mise à jour disponible</string>
+    <string name="update_action_now">Mettre à jour</string>
+    <string name="update_action_later">Plus tard</string>
+    <string name="update_action_install">Installer</string>
+    <string name="update_action_authorize">Autoriser</string>
+    <string name="update_action_recheck">Revérifier</string>
+    <string name="update_action_close">Fermer</string>
 </resources>

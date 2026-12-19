@@ -139,4 +139,53 @@ class GitHubUpdateTest {
         assertEquals(0L, GitHubUpdateManager.parseContentRangeTotalSize("bytes 0-0/*"))
         assertEquals(0L, GitHubUpdateManager.parseContentRangeTotalSize(null))
     }
+
+    @Test
+    fun extractVersionCode_andSha256_parseReleaseMetadataAndDigest() {
+        val sampleHash = "a".repeat(64)
+        val notes = """
+            Correctifs Android TV
+            versionCode: 3405
+            SHA-256: $sampleHash
+        """.trimIndent()
+        assertEquals(3405, GitHubUpdateManager.extractVersionCode(notes))
+        assertEquals(sampleHash, GitHubUpdateManager.extractSha256(null, notes))
+        assertEquals(
+            "b".repeat(64),
+            GitHubUpdateManager.extractSha256("sha256:${"B".repeat(64)}", notes)
+        )
+    }
+
+    @Test
+    fun isRemoteUpdateAvailable_prefersVersionCodeAndFallsBackToSemanticVersion() {
+        val base = com.example.data.GitHubReleaseInfo(
+            tagName = "v3.3",
+            versionName = "3.3",
+            releaseName = "Live IPTV v3.3",
+            notes = "",
+            apkUrl = "https://github.com/you553ph553/LiveIPTV/releases/download/v3.3/LiveIPTV-v3.3.apk",
+            apkName = "LiveIPTV-v3.3.apk",
+            apkSizeBytes = 3_500_000L
+        )
+        assertTrue(GitHubUpdateManager.isRemoteUpdateAvailable(base.copy(versionCode = 3400), "3.3", 3300))
+        assertFalse(GitHubUpdateManager.isRemoteUpdateAvailable(base.copy(versionCode = 3200), "3.3", 3300))
+        assertTrue(GitHubUpdateManager.isRemoteUpdateAvailable(base.copy(versionName = "3.4", versionCode = null), "3.3", 3300))
+        assertFalse(GitHubUpdateManager.isRemoteUpdateAvailable(base.copy(versionName = "3.3", versionCode = null), "3.3", 3300))
+    }
+
+    @Test
+    fun isAllowedGithubDownloadUrl_acceptsOnlyHttpsGithubHosts() {
+        assertTrue(
+            GitHubUpdateManager.isAllowedGithubDownloadUrl(
+                "https://github.com/you553ph553/LiveIPTV/releases/download/v3.4/LiveIPTV-v3.4.apk"
+            )
+        )
+        assertTrue(
+            GitHubUpdateManager.isAllowedGithubDownloadUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/foo"
+            )
+        )
+        assertFalse(GitHubUpdateManager.isAllowedGithubDownloadUrl("http://github.com/a/b.apk"))
+        assertFalse(GitHubUpdateManager.isAllowedGithubDownloadUrl("https://evil.example.com/a.apk"))
+    }
 }

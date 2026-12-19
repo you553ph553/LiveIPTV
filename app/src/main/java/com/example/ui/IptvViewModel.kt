@@ -130,6 +130,11 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
 
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private var dismissedUpdateTag: String? = null
+
     private val _searchQuery = MutableStateFlow("")
     private val _selectedGroup = MutableStateFlow<String?>(null)
     private val _channelLimit = MutableStateFlow(INITIAL_PAGE_LIMIT)
@@ -148,10 +153,38 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 StartupTarget.Home
             }
-            if (prefs.githubRepo.isNotBlank()) {
-                kotlinx.coroutines.delay(4_000L)
-                checkForUpdates(silent = true, repoOverride = prefs.githubRepo)
+            GitHubUpdateManager.cleanupOldUpdates(getApplication())
+            val repoToCheck = prefs.githubRepo.trim().ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+            kotlinx.coroutines.delay(2_500L)
+            checkForUpdates(silent = true, repoOverride = repoToCheck)
+        }
+    }
+
+    fun openUpdateDialog(forceCheck: Boolean = false) {
+        _showUpdateDialog.value = true
+        val st = _updateState.value
+        val hasActionableUpdate = st is UpdateUiState.Available ||
+            st is UpdateUiState.Downloading ||
+            st is UpdateUiState.ReadyToInstall ||
+            st is UpdateUiState.NeedsInstallPermission
+        if (forceCheck || !hasActionableUpdate) {
+            if (!hasActionableUpdate) {
+                checkForUpdates(silent = false)
             }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val st = _updateState.value
+        if (st is UpdateUiState.Downloading) return
+        if (st is UpdateUiState.Available) {
+            dismissedUpdateTag = st.release.tagName
+        } else if (st is UpdateUiState.ReadyToInstall) {
+            dismissedUpdateTag = st.release.tagName
+        }
+        _showUpdateDialog.value = false
+        if (st !is UpdateUiState.Available && st !is UpdateUiState.ReadyToInstall && st !is UpdateUiState.NeedsInstallPermission) {
+            _updateState.value = UpdateUiState.Idle
         }
     }
 
@@ -170,10 +203,11 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             val result = GitHubUpdateManager.fetchLatestRelease(repo)
             result.onSuccess { release ->
                 val currentVer = BuildConfig.VERSION_NAME
-                if (GitHubUpdateManager.isRemoteVersionNewer(release.versionName, currentVer)) {
+                val currentCode = BuildConfig.VERSION_CODE
+                if (GitHubUpdateManager.isRemoteUpdateAvailable(release, currentVer, currentCode)) {
                     _updateState.value = UpdateUiState.Available(release, currentVer)
-                    if (silent) {
-                        _feedbackMessage.value = "Nouvelle mise à jour ${release.tagName} disponible dans Réglages"
+                    if (!silent || dismissedUpdateTag != release.tagName) {
+                        _showUpdateDialog.value = true
                     }
                 } else if (!silent) {
                     _updateState.value = UpdateUiState.UpToDate(currentVer, release.tagName)
@@ -261,9 +295,7 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetUpdateState() {
-        if (_updateState.value !is UpdateUiState.Downloading) {
-            _updateState.value = UpdateUiState.Idle
-        }
+        dismissUpdateDialog()
     }
 
     fun setGithubRepo(repo: String) {

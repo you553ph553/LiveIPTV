@@ -34,6 +34,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URLDecoder
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -45,7 +47,9 @@ data class GitHubReleaseInfo(
     val apkUrl: String,
     val apkName: String,
     val apkSizeBytes: Long,
-    val releasePageUrl: String = ""
+    val releasePageUrl: String = "",
+    val versionCode: Int? = null,
+    val sha256: String? = null
 )
 
 sealed interface UpdateUiState {
@@ -119,6 +123,44 @@ object GitHubUpdateManager {
         }
     }
 
+    private val VERSION_CODE_REGEX = Regex("""(?i)\bversion[_ -]?code\s*[:=]\s*(\d+)""")
+    private val SHA256_REGEX = Regex("""(?i)\bsha-?256\s*[:=]\s*([0-9a-f]{64})\b""")
+    private val ALLOWED_GITHUB_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
+
+    fun extractVersionCode(notes: String?): Int? {
+        if (notes.isNullOrBlank()) return null
+        return VERSION_CODE_REGEX.find(notes)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    fun extractSha256(digestField: String?, notes: String?): String? {
+        val fromDigest = digestField
+            ?.trim()
+            ?.removePrefix("sha256:")
+            ?.removePrefix("SHA256:")
+            ?.lowercase(Locale.US)
+            ?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
+        if (fromDigest != null) return fromDigest
+        if (notes.isNullOrBlank()) return null
+        return SHA256_REGEX.find(notes)?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
+    }
+
+    fun isRemoteUpdateAvailable(
+        release: GitHubReleaseInfo,
+        currentVersionName: String,
+        currentVersionCode: Int
+    ): Boolean {
+        val remoteCode = release.versionCode
+        if (remoteCode != null && remoteCode > 0 && currentVersionCode > 0) {
+            if (remoteCode > currentVersionCode) return true
+            if (remoteCode < currentVersionCode) return false
+        }
+        return isRemoteVersionNewer(release.versionName, currentVersionName)
+    }
+
     fun isRemoteVersionNewer(remoteTagOrVersion: String, currentVersion: String): Boolean {
         val remoteParts = parseVersionParts(remoteTagOrVersion)
         val currentParts = parseVersionParts(currentVersion)
@@ -180,39 +222,44 @@ object GitHubUpdateManager {
         repoSlug: String,
         onStatusCode: (Int) -> Unit = {}
     ): GitHubReleaseInfo? {
-        val listResp = fetchTextWithStatus(
-            url = "https://api.github.com/repos/$repoSlug/releases?per_page=20",
-            accept = "application/vnd.github+json",
-            extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
-        )
-        if (listResp != null) {
-            onStatusCode(listResp.first)
-            val listJson = listResp.second
-            if (!listJson.isNullOrBlank()) {
-                val parsedList = parseReleasesApiJson(listJson, repoSlug)
-                if (parsedList.isNotEmpty()) {
-                    return parsedList.maxWithOrNull { a, b ->
-                        compareVersionParts(parseVersionParts(a.tagName), parseVersionParts(b.tagName))
-                    }
-                }
-            }
-            if (listResp.first == 403 || listResp.first == 404) {
-                return null
-            }
-        }
-
         val latestResp = fetchTextWithStatus(
             url = "https://api.github.com/repos/$repoSlug/releases/latest",
             accept = "application/vnd.github+json",
             extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
-        ) ?: return null
-        onStatusCode(latestResp.first)
-        val latestJson = latestResp.second ?: return null
+        )
+        if (latestResp != null) {
+            onStatusCode(latestResp.first)
+            val latestJson = latestResp.second
+            if (!latestJson.isNullOrBlank()) {
+                val parsed = runCatching {
+                    val obj = jsonParser.parseToJsonElement(latestJson).jsonObject
+                    parseSingleReleaseApiObject(obj, repoSlug)
+                }.getOrNull()
+                if (parsed != null) return parsed
+            }
+            if (latestResp.first == 403) {
+                return null
+            }
+        }
 
-        return runCatching {
-            val obj = jsonParser.parseToJsonElement(latestJson).jsonObject
-            parseSingleReleaseApiObject(obj, repoSlug)
-        }.getOrNull()
+        val listResp = fetchTextWithStatus(
+            url = "https://api.github.com/repos/$repoSlug/releases?per_page=20",
+            accept = "application/vnd.github+json",
+            extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
+        ) ?: return null
+        onStatusCode(listResp.first)
+        val listJson = listResp.second ?: return null
+
+        val parsedList = parseReleasesApiJson(listJson, repoSlug)
+        return parsedList.maxWithOrNull { a, b ->
+            val codeA = a.versionCode
+            val codeB = b.versionCode
+            if (codeA != null && codeB != null && codeA != codeB) {
+                codeA.compareTo(codeB)
+            } else {
+                compareVersionParts(parseVersionParts(a.tagName), parseVersionParts(b.tagName))
+            }
+        }
     }
 
     internal fun parseReleasesApiJson(rawJson: String, repoSlug: String = DEFAULT_GITHUB_REPO): List<GitHubReleaseInfo> {
@@ -233,6 +280,7 @@ object GitHubUpdateManager {
         val cleanVersion = tagName.trim().removePrefix("v").removePrefix("V")
         val releaseName = releaseObj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: tagName
         val notes = releaseObj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val remoteVersionCode = extractVersionCode(notes)
         val htmlUrl = releaseObj["html_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: "https://github.com/$repoSlug/releases/tag/$tagName"
 
@@ -241,6 +289,7 @@ object GitHubUpdateManager {
             val asset = elem.jsonObject
             val name = asset["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val digest = asset["digest"]?.jsonPrimitive?.contentOrNull
             if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
                 GitHubReleaseInfo(
                     tagName = tagName,
@@ -250,7 +299,9 @@ object GitHubUpdateManager {
                     apkUrl = ensureHttpsGithubUrl(url),
                     apkName = name,
                     apkSizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L,
-                    releasePageUrl = ensureHttpsGithubUrl(htmlUrl)
+                    releasePageUrl = ensureHttpsGithubUrl(htmlUrl),
+                    versionCode = remoteVersionCode,
+                    sha256 = extractSha256(digest, notes)
                 )
             } else {
                 null
@@ -560,31 +611,69 @@ object GitHubUpdateManager {
         }.getOrDefault(false)
     }
 
+    fun cleanupOldUpdates(context: Context) {
+        val updatesDir = File(context.cacheDir, "updates")
+        if (!updatesDir.exists()) return
+        updatesDir.listFiles()?.forEach { oldFile ->
+            runCatching { oldFile.delete() }
+        }
+    }
+
+    internal fun isAllowedGithubDownloadUrl(rawUrl: String): Boolean {
+        val uri = runCatching { java.net.URI(rawUrl.trim()) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase(Locale.US) ?: return false
+        return ALLOWED_GITHUB_HOSTS.contains(host) || host.endsWith(".githubusercontent.com")
+    }
+
+    internal fun computeFileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     suspend fun downloadReleaseApk(
         context: Context,
         release: GitHubReleaseInfo,
         onProgress: (progress: Float, downloadedMb: Float, totalMb: Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            updatesDir.listFiles()?.forEach { oldFile ->
-                runCatching { oldFile.delete() }
+            val safeDownloadUrl = ensureHttpsGithubUrl(release.apkUrl)
+            if (!isAllowedGithubDownloadUrl(safeDownloadUrl)) {
+                throw IOException("URL de téléchargement non autorisée (seul GitHub HTTPS est accepté).")
             }
+
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            cleanupOldUpdates(context)
 
             val safeName = release.apkName
                 .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .trimStart('.')
                 .ifBlank { "LiveIPTV-update.apk" }
             val targetFile = File(updatesDir, safeName)
+            val baseCanonical = updatesDir.canonicalPath + File.separator
+            if (!targetFile.canonicalPath.startsWith(baseCanonical)) {
+                throw IOException("Nom de fichier APK invalide.")
+            }
 
             val downloadClient = NetworkClient.okHttp.newBuilder()
                 .readTimeout(90, TimeUnit.SECONDS)
                 .build()
 
             val request = Request.Builder()
-                .url(ensureHttpsGithubUrl(release.apkUrl))
+                .url(safeDownloadUrl)
                 .header("User-Agent", WEB_USER_AGENT)
                 .header("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
                 .build()
+
+            val digest = if (!release.sha256.isNullOrBlank()) MessageDigest.getInstance("SHA-256") else null
 
             downloadClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
@@ -607,6 +696,7 @@ object GitHubUpdateManager {
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
+                            digest?.update(buffer, 0, read)
                             copied += read
                             val now = System.currentTimeMillis()
                             if (now - lastEmit >= 120L) {
@@ -627,6 +717,14 @@ object GitHubUpdateManager {
             if (!isValidApkZipFile(targetFile)) {
                 runCatching { targetFile.delete() }
                 throw IOException("Le fichier téléchargé n'est pas un APK valide ou est incomplet.")
+            }
+            val expectedHash = release.sha256?.lowercase(Locale.US)
+            if (expectedHash != null && digest != null) {
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (actualHash != expectedHash) {
+                    runCatching { targetFile.delete() }
+                    throw IOException("Vérification SHA-256 échouée : fichier APK corrompu ou modifié.")
+                }
             }
             targetFile
         }

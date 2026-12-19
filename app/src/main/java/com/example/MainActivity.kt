@@ -27,19 +27,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.GitHubUpdateManager
 import com.example.data.UpdateUiState
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
 import com.example.ui.StartupTarget
+import com.example.ui.components.OtaUpdateDialog
 import com.example.ui.navigation.ChannelsRoute
 import com.example.ui.navigation.FavoritesRoute
 import com.example.ui.navigation.PlayerRoute
@@ -130,10 +136,27 @@ private fun LiveIptvNavHost(
         }
     }
 
-    var openUpdateDialogPending by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val globalUpdateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val showGlobalUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
+    val globalSettings by viewModel.settings.collectAsStateWithLifecycle()
     val availableUpdateTag = (globalUpdateState as? UpdateUiState.Available)?.release?.tagName
+    val latestUpdateState = androidx.compose.runtime.rememberUpdatedState(globalUpdateState)
     var screenKeyHandler by remember { mutableStateOf<((KeyEvent) -> Boolean)?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                latestUpdateState.value is UpdateUiState.NeedsInstallPermission &&
+                GitHubUpdateManager.canInstallPackages(context)
+            ) {
+                viewModel.retryInstallDownloadedApk(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(screenKeyHandler) {
         onRegisterKeyHandler(screenKeyHandler)
@@ -211,10 +234,7 @@ private fun LiveIptvNavHost(
                 onRenamePlaylist = { playlist, newName -> viewModel.renamePlaylist(playlist.id, newName) },
                 onDeletePlaylist = { playlist -> viewModel.deletePlaylist(playlist.id) },
                 updateBadgeTag = availableUpdateTag,
-                onClickUpdateBadge = {
-                    openUpdateDialogPending = true
-                    navigateTopTab(SettingsRoute)
-                }
+                onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) }
             )
         }
 
@@ -261,10 +281,7 @@ private fun LiveIptvNavHost(
                 onToggleFavorite = viewModel::toggleFavorite,
                 onStartRecording = viewModel::toggleRecording,
                 updateBadgeTag = availableUpdateTag,
-                onClickUpdateBadge = {
-                    openUpdateDialogPending = true
-                    navigateTopTab(SettingsRoute)
-                }
+                onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) }
             )
         }
 
@@ -310,10 +327,7 @@ private fun LiveIptvNavHost(
                 onToggleFavorite = viewModel::toggleFavorite,
                 onStartRecording = viewModel::toggleRecording,
                 updateBadgeTag = availableUpdateTag,
-                onClickUpdateBadge = {
-                    openUpdateDialogPending = true
-                    navigateTopTab(SettingsRoute)
-                }
+                onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) }
             )
         }
 
@@ -461,15 +475,29 @@ private fun LiveIptvNavHost(
                 onOverlayTimeoutChange = viewModel::setOverlayTimeoutSeconds,
                 onUserAgentChange = viewModel::setCustomUserAgent,
                 onGithubRepoChange = viewModel::setGithubRepo,
-                onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
-                onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
-                onOpenInstallPermission = viewModel::openInstallPermissionSettings,
-                onRetryInstallUpdate = viewModel::retryInstallDownloadedApk,
-                onDismissUpdateDialog = viewModel::resetUpdateState,
-                autoOpenUpdateDialog = openUpdateDialogPending,
-                onConsumeAutoOpenUpdate = { openUpdateDialogPending = false }
+                onCheckUpdates = { viewModel.openUpdateDialog(forceCheck = true) },
+                onOpenUpdateDialog = { viewModel.openUpdateDialog(forceCheck = false) }
             )
         }
+    }
+
+    if (showGlobalUpdateDialog && !isInPipMode) {
+        val repoSlug = globalSettings.githubRepo.ifBlank { GitHubUpdateManager.DEFAULT_GITHUB_REPO }
+        OtaUpdateDialog(
+            updateState = globalUpdateState,
+            githubRepo = repoSlug,
+            onUpdateNow = { viewModel.downloadAndInstallUpdate(context) },
+            onCheckAgain = { viewModel.checkForUpdates(silent = false) },
+            onOpenInstallPermission = { viewModel.openInstallPermissionSettings(context) },
+            onRetryInstall = { viewModel.retryInstallDownloadedApk(context) },
+            onOpenGithub = {
+                GitHubUpdateManager.openUrlInBrowser(
+                    context,
+                    "https://github.com/$repoSlug/releases"
+                )
+            },
+            onDismiss = viewModel::dismissUpdateDialog
+        )
     }
 }
 
