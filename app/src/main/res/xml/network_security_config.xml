@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Explicit cleartext permission for venolie.com (redirects between http and https) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">venolie.com</domain>
+    </domain-config>
+    <!-- Preserve compatibility with user-added HTTP IPTV playlists -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

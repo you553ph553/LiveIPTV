@@ -54,6 +54,7 @@ import com.example.ui.navigation.RecordingPlayerRoute
 import com.example.ui.navigation.RecordingsRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.SnrtRoute
+import com.example.ui.navigation.VenolieRoute
 import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
@@ -61,6 +62,7 @@ import com.example.ui.screens.RecordingPlayerScreen
 import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SnrtScreen
+import com.example.ui.screens.VenoliePlayerScreen
 import com.example.ui.theme.LiveIptvTheme
 import kotlinx.coroutines.delay
 
@@ -276,7 +278,17 @@ private fun LiveIptvNavHost(
                         navController.navigate(PlayerRoute(playlistId = playlistId, channelId = channelId))
                     }
                 },
+                onOpenVenolieAlAoula = {
+                    navController.navigate(VenolieRoute)
+                },
                 onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<VenolieRoute> {
+            VenoliePlayerScreen(
+                onBack = { navController.popBackStack() },
+                onRegisterKeyHandler = { handler -> screenKeyHandler = handler }
             )
         }
 

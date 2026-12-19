@@ -37,3 +37,6 @@ data object SettingsRoute
 
 @Serializable
 data object SnrtRoute
+
+@Serializable
+data object VenolieRoute

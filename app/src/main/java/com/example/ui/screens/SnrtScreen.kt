@@ -84,6 +84,7 @@ fun SnrtScreen(
     onClearFeedback: () -> Unit,
     onRefreshConfig: () -> Unit,
     onPlayChannel: (SnrtChannels.SnrtChannel) -> Unit,
+    onOpenVenolieAlAoula: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val palette = LocalAppColors.current
@@ -298,6 +299,41 @@ fun SnrtScreen(
                                     }
                                 )
                             }
+                        }
+                    }
+
+                    var isVenolieFocused by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = onOpenVenolieAlAoula,
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (isVenolieFocused) palette.focusBorder else LiveEmerald.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                        border = BorderStroke(
+                            if (isVenolieFocused) 2.dp else 1.dp,
+                            if (isVenolieFocused) palette.focusBorder else LiveEmerald.copy(alpha = 0.65f)
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .onFocusChanged { isVenolieFocused = it.isFocused }
+                            .testTag("snrt_venolie_al_aoula_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Lire Al Aoula via Venolie",
+                                tint = if (isVenolieFocused) palette.onFocusPill else LiveEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Al Aoula (Venolie)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isVenolieFocused) palette.onFocusPill else TextPrimary,
+                                maxLines = 1
+                            )
                         }
                     }
 
