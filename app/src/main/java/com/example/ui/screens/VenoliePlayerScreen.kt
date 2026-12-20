@@ -79,6 +79,7 @@ import androidx.media3.ui.PlayerView
 import com.example.data.SnrtChannels
 import com.example.data.VenolieStreamExtractor
 import com.example.data.VenolieStreamExtractor.StreamFormat
+import com.example.player.LivePreviewStore
 import com.example.player.PlayerHolder
 import com.example.ui.VenoliePlayerUiState
 import com.example.ui.VenoliePlayerViewModel
@@ -102,6 +103,8 @@ fun VenoliePlayerScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var lastHttpCode by remember { mutableStateOf<Int?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var isPlayerReady by remember { mutableStateOf(false) }
     val rootFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
 
@@ -212,21 +215,34 @@ fun VenoliePlayerScreen(
         }
     }
 
-    // Build ExoPlayer strictly when native playback is active
+    // Build ExoPlayer strictly when native playback is active, yielding audio focus to other apps
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var pausedByAudioFocusLoss by remember { mutableStateOf(false) }
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context)
+            .setAudioAttributes(PlayerHolder.MEDIA_AUDIO_ATTRIBUTES, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
             .apply {
                 playWhenReady = true
             }
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, lifecycleOwner) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                isPlayerReady = state == Player.STATE_READY
                 if (state == Player.STATE_READY) {
                     VenolieStreamExtractor.logI("[PLAYER] ExoPlayer STATE_READY — playback active")
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                    pausedByAudioFocusLoss = true
+                } else if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    pausedByAudioFocusLoss = false
                 }
             }
 
@@ -242,8 +258,36 @@ fun VenoliePlayerScreen(
                 }
             }
         }
+        val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    val nativeChannelName = (uiState as? VenoliePlayerUiState.NativeReady)?.channelName
+                    if (isPlayerReady && !nativeChannelName.isNullOrBlank()) {
+                        LivePreviewStore.captureFromPlayerView(
+                            context = context,
+                            playerView = playerViewRef,
+                            channelName = nativeChannelName,
+                            force = true
+                        )
+                    }
+                    exoPlayer.pause()
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (exoPlayer.playbackState != Player.STATE_IDLE &&
+                        !pausedByAudioFocusLoss &&
+                        !PlayerHolder.isOtherAudioPlaying(context)
+                    ) {
+                        exoPlayer.playWhenReady = true
+                    }
+                }
+                else -> Unit
+            }
+        }
         exoPlayer.addListener(listener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
@@ -293,6 +337,20 @@ fun VenoliePlayerScreen(
     LaunchedEffect(uiState is VenoliePlayerUiState.Error) {
         if (uiState is VenoliePlayerUiState.Error) {
             runCatching { retryFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(isPlayerReady, nativeState?.channelName) {
+        val chName = nativeState?.channelName ?: return@LaunchedEffect
+        if (!isPlayerReady) return@LaunchedEffect
+        delay(2_200L)
+        if (exoPlayer.playWhenReady) {
+            LivePreviewStore.captureFromPlayerView(
+                context = context,
+                playerView = playerViewRef,
+                channelName = chName,
+                force = false
+            )
         }
     }
 
@@ -357,9 +415,10 @@ fun VenoliePlayerScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                        }
+                        }.also { playerViewRef = it }
                     },
                     update = { view ->
+                        playerViewRef = view
                         view.player = exoPlayer
                         view.resizeMode = if (state.resizeModeFit) {
                             AspectRatioFrameLayout.RESIZE_MODE_FIT

@@ -1,33 +1,24 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -69,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,13 +67,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
@@ -91,19 +79,24 @@ import com.example.data.ChannelEntity
 import com.example.data.ChannelLogoResolver
 import com.example.data.PlaylistEntity
 import com.example.data.SnrtChannels
+import com.example.player.LivePreviewStore
 import com.example.ui.components.AppIcons
+import com.example.ui.components.LauncherAmbientHero
+import com.example.ui.components.LauncherChannelCard
+import com.example.ui.components.LauncherSeeAllCard
+import com.example.ui.components.LauncherSnrtLogoTile
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.FavoriteGold
-import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 private val ThumbBoxShape = RoundedCornerShape(12.dp)
-private val HeroShape = RoundedCornerShape(26.dp)
-private val HomeCardShape = RoundedCornerShape(18.dp)
+
+private sealed interface HeroFocusSelection {
+    data class Entity(val channel: ChannelEntity) : HeroFocusSelection
+    data class Snrt(val channel: SnrtChannels.SnrtChannel) : HeroFocusSelection
+}
 
 @Composable
 fun PlaylistsScreen(
@@ -111,6 +104,7 @@ fun PlaylistsScreen(
     favoriteChannels: List<ChannelEntity>,
     recentChannels: List<ChannelEntity>,
     firstChannel: ChannelEntity?,
+    homeChannelsPreview: List<ChannelEntity> = emptyList(),
     showLogos: Boolean,
     isBusy: Boolean,
     feedbackMessage: String?,
@@ -132,12 +126,16 @@ fun PlaylistsScreen(
     allChannelCount: Int = 0,
     onOpenAllChannels: () -> Unit = onNavigateChannels
 ) {
+    val context = LocalContext.current
     val palette = LocalAppColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
+
     var showSourcesDialog by remember { mutableStateOf(false) }
     var optionsPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var renamePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var deletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var focusedHero by remember { mutableStateOf<HeroFocusSelection?>(null) }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -146,19 +144,94 @@ fun PlaylistsScreen(
         }
     }
 
-    val heroChannel = recentChannels.firstOrNull()
+    val defaultEntity = recentChannels.firstOrNull()
         ?: favoriteChannels.firstOrNull()
         ?: firstChannel
-    val heroKicker = when {
-        recentChannels.isNotEmpty() -> "REPRENDRE LA LECTURE"
-        favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORITE"
-        heroChannel != null -> "EN DIRECT MAINTENANT"
-        else -> "BIENVENUE"
-    }
+        ?: homeChannelsPreview.firstOrNull()
+
     val totalCount = if (allChannelCount > 0) allChannelCount else playlists.sumOf { it.channelCount }
 
+    val heroTitle: String
+    val heroSubtitle: String
+    val heroKicker: String
+    val heroLogoUrl: String?
+    val heroLogoName: String?
+    val heroLogoGroup: String?
+    val heroLogoTvgId: String?
+    val heroHasChannel: Boolean
+    val heroPreviewFile = when (val sel = focusedHero) {
+        is HeroFocusSelection.Entity -> {
+            LivePreviewStore.getPreviewFile(context, sel.channel.id, sel.channel.name)
+                ?: if (sel.channel.id == defaultEntity?.id) LivePreviewStore.getLastPreviewFile(context) else null
+        }
+        is HeroFocusSelection.Snrt -> {
+            LivePreviewStore.getPreviewFile(context, null, sel.channel.name)
+        }
+        null -> {
+            if (defaultEntity != null) {
+                LivePreviewStore.getPreviewFile(context, defaultEntity.id, defaultEntity.name)
+                    ?: LivePreviewStore.getLastPreviewFile(context)
+            } else {
+                LivePreviewStore.getLastPreviewFile(context)
+            }
+        }
+    }
+
+    // Read previewVersion so Compose re-evaluates preview existence on fresh captures
+    val resolvedPreviewFile = remember(heroPreviewFile?.absolutePath, heroPreviewFile?.lastModified(), previewVersion) {
+        heroPreviewFile?.takeIf { it.exists() }
+    }
+
+    when (val sel = focusedHero) {
+        is HeroFocusSelection.Entity -> {
+            heroHasChannel = true
+            heroTitle = sel.channel.name
+            heroSubtitle = buildString {
+                append(sel.channel.groupTitle)
+                if (totalCount > 0) append("  •  $totalCount chaînes")
+            }
+            heroKicker = if (sel.channel.id == recentChannels.firstOrNull()?.id) "REPRENDRE LA LECTURE" else "EN DIRECT"
+            heroLogoUrl = sel.channel.logoUrl
+            heroLogoName = sel.channel.name
+            heroLogoGroup = sel.channel.groupTitle
+            heroLogoTvgId = sel.channel.tvgId
+        }
+        is HeroFocusSelection.Snrt -> {
+            heroHasChannel = true
+            heroTitle = sel.channel.name
+            heroSubtitle = "${sel.channel.groupTitle}  •  Flux direct HLS"
+            heroKicker = "BOUQUET MAROC"
+            heroLogoUrl = sel.channel.logoUrl
+            heroLogoName = sel.channel.name
+            heroLogoGroup = sel.channel.groupTitle
+            heroLogoTvgId = sel.channel.tvgId
+        }
+        null -> {
+            heroHasChannel = defaultEntity != null
+            heroTitle = defaultEntity?.name ?: "Bienvenue sur Live IPTV"
+            heroSubtitle = if (defaultEntity != null) {
+                buildString {
+                    append(defaultEntity.groupTitle)
+                    if (totalCount > 0) append("  •  $totalCount chaînes disponibles")
+                }
+            } else {
+                "Importez votre première liste M3U depuis les Réglages."
+            }
+            heroKicker = when {
+                recentChannels.isNotEmpty() -> "DERNIÈRE CHAÎNE"
+                favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORITE"
+                defaultEntity != null -> "EN DIRECT MAINTENANT"
+                else -> "BIENVENUE"
+            }
+            heroLogoUrl = defaultEntity?.logoUrl
+            heroLogoName = defaultEntity?.name
+            heroLogoGroup = defaultEntity?.groupTitle
+            heroLogoTvgId = defaultEntity?.tvgId
+        }
+    }
+
     val homeBgBrush = remember(palette.backgroundTop, palette.background) {
-        Brush.verticalGradient(colors = listOf(palette.backgroundTop, palette.background))
+        Brush.verticalGradient(colors = listOf(palette.background, palette.backgroundTop, palette.background))
     }
 
     Scaffold(
@@ -180,54 +253,68 @@ fun PlaylistsScreen(
                 .background(homeBgBrush)
                 .padding(innerPadding)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 1260.dp)
-                    .padding(top = 14.dp)
-            ) {
-                if (isBusy) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = palette.broadcastBlue
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 24.dp, bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 1280.dp),
+                    contentPadding = PaddingValues(bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(26.dp)
                 ) {
-                    item(key = "hero_showcase") {
-                        HeroBannerCard(
-                            kicker = heroKicker,
-                            channel = heroChannel,
-                            totalChannels = totalCount,
-                            showLogos = showLogos,
-                            onOpenGrid = onOpenAllChannels,
-                            onAction = {
-                                if (heroChannel != null) {
-                                    onPlayChannel(heroChannel)
-                                } else {
-                                    onNavigateSettings()
-                                }
+                    // 1. Full-bleed Ambient Live Preview Hero (Google TV Launcher style)
+                    item(key = "launcher_hero") {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            LauncherAmbientHero(
+                                kicker = heroKicker,
+                                title = heroTitle,
+                                subtitle = heroSubtitle,
+                                logoUrl = heroLogoUrl,
+                                logoChannelName = heroLogoName,
+                                logoGroup = heroLogoGroup,
+                                logoTvgId = heroLogoTvgId,
+                                previewFile = resolvedPreviewFile,
+                                previewVersion = previewVersion,
+                                hasChannel = heroHasChannel,
+                                showLogos = showLogos,
+                                hasRealSnapshot = resolvedPreviewFile != null,
+                                onPrimaryAction = {
+                                    when (val sel = focusedHero) {
+                                        is HeroFocusSelection.Entity -> onPlayChannel(sel.channel)
+                                        is HeroFocusSelection.Snrt -> onPlaySnrtChannel(sel.channel)
+                                        null -> {
+                                            if (defaultEntity != null) onPlayChannel(defaultEntity)
+                                            else onNavigateSettings()
+                                        }
+                                    }
+                                },
+                                onOpenAllChannels = onOpenAllChannels
+                            )
+
+                            if (isBusy) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.TopCenter),
+                                    color = palette.broadcastBlue
+                                )
                             }
-                        )
+                        }
                     }
 
+                    // 2. Maroc Logo-First App Row
                     if (snrtChannels.isNotEmpty()) {
                         item(key = "snrt_section") {
                             val primarySnrt = remember(snrtChannels) {
                                 snrtChannels.filter { !it.optional }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .offset(y = (-12).dp)
+                                    .padding(start = 18.dp, end = 24.dp)
+                            ) {
                                 HomeSectionHeader(
                                     title = "Maroc",
-                                    subtitle = "Bouquet national en direct",
                                     accentDotColor = palette.liveEmerald,
                                     actionLabel = "Tout voir",
                                     actionTestTag = "open_snrt_screen_button",
@@ -235,12 +322,17 @@ fun PlaylistsScreen(
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 4.dp)
+                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
                                     items(primarySnrt, key = { "snrt_${it.id}" }) { ch ->
-                                        HomeSnrtChannelCard(
+                                        val snap = remember(ch.name, previewVersion) {
+                                            LivePreviewStore.getPreviewFile(context, null, ch.name)
+                                        }
+                                        LauncherSnrtLogoTile(
                                             channel = ch,
                                             showLogos = showLogos,
+                                            hasSnapshot = snap != null,
+                                            onFocused = { focusedHero = HeroFocusSelection.Snrt(ch) },
                                             onClick = { onPlaySnrtChannel(ch) }
                                         )
                                     }
@@ -249,9 +341,49 @@ fun PlaylistsScreen(
                         }
                     }
 
+                    // 3. Recently Watched ("Continue Watching" with real captured live frames!)
+                    if (recentChannels.isNotEmpty()) {
+                        item(key = "recent_section") {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                            ) {
+                                HomeSectionHeader(
+                                    title = stringResource(R.string.recent_section),
+                                    subtitle = "Aperçu figé de votre dernière session en direct",
+                                    accentDotColor = palette.broadcastBlue
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
+                                ) {
+                                    items(recentChannels, key = { "rec_${it.id}" }) { ch ->
+                                        val snap = remember(ch.id, ch.name, previewVersion) {
+                                            LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
+                                        }
+                                        LauncherChannelCard(
+                                            channel = ch,
+                                            showLogos = showLogos,
+                                            previewFile = snap,
+                                            previewVersion = previewVersion,
+                                            preferSnapshot = true,
+                                            cardWidthDp = 244,
+                                            onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
+                                            onClick = { onPlayChannel(ch) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Favorites Row
                     if (favoriteChannels.isNotEmpty()) {
                         item(key = "favorites_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -270,22 +402,28 @@ fun PlaylistsScreen(
                                             )
                                         }
                                     }
-                                    Column {
-                                        Text(
-                                            text = stringResource(R.string.favorites_section),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = palette.textPrimary
-                                        )
-                                    }
+                                    Text(
+                                        text = stringResource(R.string.favorites_section),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = palette.textPrimary
+                                    )
                                 }
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 4.dp)
+                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
                                     items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
-                                        HomeChannelCard(
+                                        val snap = remember(ch.id, ch.name, previewVersion) {
+                                            LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
+                                        }
+                                        LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
+                                            previewFile = snap,
+                                            previewVersion = previewVersion,
+                                            preferSnapshot = false,
+                                            cardWidthDp = 208,
+                                            onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
                                         )
                                     }
@@ -294,42 +432,22 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    if (recentChannels.isNotEmpty()) {
-                        item(key = "recent_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                HomeSectionHeader(
-                                    title = stringResource(R.string.recent_section),
-                                    subtitle = "Reprenez là où vous vous êtes arrêté",
-                                    accentDotColor = palette.broadcastBlue
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 4.dp)
-                                ) {
-                                    items(recentChannels, key = { "rec_${it.id}" }) { ch ->
-                                        HomeChannelCard(
-                                            channel = ch,
-                                            showLogos = showLogos,
-                                            onClick = { onPlayChannel(ch) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
+                    // 5. All Channels Unified Launcher Row
                     item(key = "unified_channels_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                        ) {
                             HomeSectionHeader(
                                 title = "Toutes les chaînes",
-                                subtitle = "Liste unique fusionnée • Zapping continu sans interruption",
+                                subtitle = if (totalCount > 0) "$totalCount chaînes fusionnées • Zapping continu" else null,
                                 accentDotColor = palette.accentIndigo,
                                 actionLabel = if (playlists.isNotEmpty()) "Sources (${playlists.size})" else null,
                                 actionTestTag = "manage_sources_button",
                                 onAction = if (playlists.isNotEmpty()) ({ showSourcesDialog = true }) else null
                             )
 
-                            if (playlists.isEmpty() && allChannelCount == 0) {
+                            if (playlists.isEmpty() && allChannelCount == 0 && homeChannelsPreview.isEmpty()) {
                                 Surface(
                                     color = palette.surface,
                                     border = BorderStroke(1.dp, palette.outlineSubtle),
@@ -370,12 +488,32 @@ fun PlaylistsScreen(
                                     }
                                 }
                             } else {
-                                UnifiedChannelsCard(
-                                    totalChannels = totalCount,
-                                    sourceCount = playlists.size,
-                                    onClick = onOpenAllChannels,
-                                    onManageSources = { showSourcesDialog = true }
-                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
+                                ) {
+                                    items(homeChannelsPreview, key = { "all_${it.id}" }) { ch ->
+                                        val snap = remember(ch.id, ch.name, previewVersion) {
+                                            LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
+                                        }
+                                        LauncherChannelCard(
+                                            channel = ch,
+                                            showLogos = showLogos,
+                                            previewFile = snap,
+                                            previewVersion = previewVersion,
+                                            preferSnapshot = false,
+                                            cardWidthDp = 198,
+                                            onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
+                                            onClick = { onPlayChannel(ch) }
+                                        )
+                                    }
+                                    item(key = "see_all_tile") {
+                                        LauncherSeeAllCard(
+                                            totalCount = totalCount,
+                                            onClick = onOpenAllChannels
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -571,7 +709,7 @@ private fun HomeSectionHeader(
                 if (accentDotColor != null) {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .background(accentDotColor, CircleShape)
                     )
                 }
@@ -590,7 +728,7 @@ private fun HomeSectionHeader(
                     color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = if (accentDotColor != null) 18.dp else 0.dp)
+                    modifier = Modifier.padding(start = if (accentDotColor != null) 17.dp else 0.dp)
                 )
             }
         }
@@ -599,7 +737,7 @@ private fun HomeSectionHeader(
             Spacer(modifier = Modifier.width(12.dp))
             var isFocused by remember { mutableStateOf(false) }
             val scale by animateFloatAsState(
-                targetValue = if (isFocused) 1.04f else 1f,
+                targetValue = if (isFocused) 1.05f else 1f,
                 animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
                 label = "section_action_scale"
             )
@@ -632,531 +770,6 @@ private fun HomeSectionHeader(
                         maxLines = 1
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroBannerCard(
-    kicker: String,
-    channel: ChannelEntity?,
-    totalChannels: Int,
-    showLogos: Boolean,
-    onOpenGrid: () -> Unit,
-    onAction: () -> Unit
-) {
-    val palette = LocalAppColors.current
-    var btnFocused by remember { mutableStateOf(false) }
-    var gridBtnFocused by remember { mutableStateOf(false) }
-
-    val primaryScale by animateFloatAsState(
-        targetValue = if (btnFocused) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
-        label = "hero_primary_scale"
-    )
-    val secondaryScale by animateFloatAsState(
-        targetValue = if (gridBtnFocused) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
-        label = "hero_secondary_scale"
-    )
-
-    // Always use dark cinema gradient over the generated aurora artwork for editorial legibility.
-    val vignetteScrim = remember {
-        Brush.horizontalGradient(
-            0.0f to Color(0xEC050811),
-            0.46f to Color(0xCC060C19),
-            0.78f to Color(0x52091224),
-            1.0f to Color(0x1A091224)
-        )
-    }
-    val bottomScrim = remember {
-        Brush.verticalGradient(
-            0.0f to Color.Transparent,
-            0.65f to Color(0x20050811),
-            1.0f to Color(0x88050811)
-        )
-    }
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (palette.isDark) 20.dp else 14.dp,
-                shape = HeroShape,
-                ambientColor = palette.heroGlow.copy(alpha = 0.30f),
-                spotColor = Color.Black.copy(alpha = 0.45f)
-            )
-            .clip(HeroShape)
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.20f),
-                        palette.broadcastBlue.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.08f)
-                    )
-                ),
-                shape = HeroShape
-            )
-    ) {
-        val isCompact = maxWidth < 580.dp
-
-        Image(
-            painter = painterResource(id = R.drawable.img_hero_backdrop_1797761958183),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize()
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(vignetteScrim)
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(bottomScrim)
-        )
-
-        if (isCompact) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                HeroKickerPill(
-                    kicker = kicker,
-                    isLive = channel != null
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    if (channel != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp, 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x880B1220))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
-                        ) {
-                            ChannelThumbBox(
-                                logoUrl = if (showLogos) channel.logoUrl else null,
-                                channelName = if (showLogos) channel.name else null,
-                                channelGroup = if (showLogos) channel.groupTitle else null,
-                                tvgId = if (showLogos) channel.tvgId else null,
-                                containerColor = Color.Transparent,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = channel?.name ?: "Live IPTV",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (channel != null) {
-                                "${channel.groupTitle}${if (totalChannels > 0) " • $totalChannels chaînes" else ""}"
-                            } else {
-                                "Ajoutez votre première liste M3U dans les Réglages"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFD0DCF0),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = onAction,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (btnFocused) Color(0xFF56A8FF) else Color.White,
-                            contentColor = Color(0xFF060B14)
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .graphicsLayer {
-                                scaleX = primaryScale
-                                scaleY = primaryScale
-                            }
-                            .onFocusChanged { btnFocused = it.isFocused }
-                            .testTag("hero_action_button")
-                    ) {
-                        Icon(
-                            imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (channel != null) {
-                        Surface(
-                            onClick = onOpenGrid,
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (gridBtnFocused) Color.White else Color(0x38FFFFFF),
-                            border = BorderStroke(
-                                if (gridBtnFocused) 2.dp else 1.dp,
-                                if (gridBtnFocused) Color.White else Color.White.copy(alpha = 0.24f)
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .graphicsLayer {
-                                    scaleX = secondaryScale
-                                    scaleY = secondaryScale
-                                }
-                                .onFocusChanged { gridBtnFocused = it.isFocused }
-                                .testTag("hero_grid_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Tv,
-                                    contentDescription = null,
-                                    tint = if (gridBtnFocused) Color(0xFF060B14) else Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Grille",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (gridBtnFocused) Color(0xFF060B14) else Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 212.dp)
-                    .padding(horizontal = 32.dp, vertical = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HeroKickerPill(
-                        kicker = kicker,
-                        isLive = channel != null
-                    )
-
-                    Text(
-                        text = channel?.name ?: "Bienvenue sur Live IPTV",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Text(
-                        text = if (channel != null) {
-                            buildString {
-                                append(channel.groupTitle)
-                                if (totalChannels > 0) {
-                                    append("  •  $totalChannels chaînes disponibles")
-                                }
-                            }
-                        } else {
-                            "Importez votre première liste M3U par URL ou depuis un fichier."
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFFD0DCF0),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Button(
-                            onClick = onAction,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (btnFocused) Color(0xFF56A8FF) else Color.White,
-                                contentColor = Color(0xFF060B14)
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(50.dp)
-                                .graphicsLayer {
-                                    scaleX = primaryScale
-                                    scaleY = primaryScale
-                                }
-                                .onFocusChanged { btnFocused = it.isFocused }
-                                .testTag("hero_action_button")
-                        ) {
-                            Icon(
-                                imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        if (channel != null) {
-                            Surface(
-                                onClick = onOpenGrid,
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (gridBtnFocused) Color.White else Color(0x30FFFFFF),
-                                border = BorderStroke(
-                                    if (gridBtnFocused) 2.dp else 1.dp,
-                                    if (gridBtnFocused) Color.White else Color.White.copy(alpha = 0.24f)
-                                ),
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .graphicsLayer {
-                                        scaleX = secondaryScale
-                                        scaleY = secondaryScale
-                                    }
-                                    .onFocusChanged { gridBtnFocused = it.isFocused }
-                                    .testTag("hero_grid_button")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Tv,
-                                        contentDescription = null,
-                                        tint = if (gridBtnFocused) Color(0xFF060B14) else Color.White,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Grille TV",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (gridBtnFocused) Color(0xFF060B14) else Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (channel != null) {
-                    Spacer(modifier = Modifier.width(24.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(178.dp, 108.dp)
-                            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0x9E080F1E))
-                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(20.dp))
-                    ) {
-                        ChannelThumbBox(
-                            logoUrl = if (showLogos) channel.logoUrl else null,
-                            channelName = if (showLogos) channel.name else null,
-                            channelGroup = if (showLogos) channel.groupTitle else null,
-                            tvgId = if (showLogos) channel.tvgId else null,
-                            containerColor = Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(12.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroKickerPill(
-    kicker: String,
-    isLive: Boolean
-) {
-    val dotColor = if (isLive) Color(0xFF34D399) else Color(0xFF56A8FF)
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = Color(0x66060C18),
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.42f))
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .background(dotColor, CircleShape)
-            )
-            Text(
-                text = kicker,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                color = dotColor
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeChannelCard(
-    channel: ChannelEntity,
-    showLogos: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = LocalAppColors.current
-    var isFocused by remember { mutableStateOf(false) }
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.045f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
-        label = "home_channel_scale"
-    )
-    val stageBrush = remember(isFocused, palette.stageFocusedCenter, palette.stageFocusedEdge, palette.stageIdleTop, palette.stageIdleBottom) {
-        if (isFocused) {
-            Brush.radialGradient(colors = listOf(palette.stageFocusedCenter, palette.stageFocusedEdge))
-        } else {
-            Brush.verticalGradient(colors = listOf(palette.stageIdleTop, palette.stageIdleBottom))
-        }
-    }
-
-    Surface(
-        shape = HomeCardShape,
-        color = if (isFocused) palette.surfaceElevated else palette.surface,
-        border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.85f)
-        ),
-        modifier = Modifier
-            .width(214.dp)
-            .zIndex(if (isFocused) 2f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(
-                elevation = if (isFocused) 18.dp else if (palette.isDark) 0.dp else 4.dp,
-                shape = HomeCardShape,
-                ambientColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f),
-                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(HomeCardShape)
-            .clickable(onClick = onClick)
-            .testTag("home_channel_card_${channel.id}")
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(stageBrush)
-            ) {
-                ChannelThumbBox(
-                    logoUrl = if (showLogos) channel.logoUrl else null,
-                    channelName = if (showLogos) channel.name else null,
-                    channelGroup = if (showLogos) channel.groupTitle else null,
-                    tvgId = if (showLogos) channel.tvgId else null,
-                    containerColor = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-
-                if (channel.isFavorite) {
-                    Surface(
-                        shape = CircleShape,
-                        color = palette.badgeScrim,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = "Favori",
-                            tint = Color(0xFFFBBF24),
-                            modifier = Modifier
-                                .padding(5.dp)
-                                .size(12.dp)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isFocused,
-                        enter = fadeIn() + scaleIn(initialScale = 0.72f),
-                        exit = fadeOut() + scaleOut(targetScale = 0.72f)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = palette.broadcastBlue,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = palette.onPrimaryAction,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = channel.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = channel.groupTitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
@@ -1223,9 +836,9 @@ fun ChannelThumbBox(
                 val request = remember(activeUrl) {
                     ImageRequest.Builder(context)
                         .data(activeUrl)
-                        .size(160, 96)
+                        .size(280, 168)
                         .allowHardware(true)
-                        .crossfade(false)
+                        .crossfade(true)
                         .build()
                 }
                 AsyncImage(
@@ -1250,138 +863,7 @@ fun ChannelThumbBox(
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(8.dp)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun UnifiedChannelsCard(
-    totalChannels: Int,
-    sourceCount: Int,
-    onClick: () -> Unit,
-    onManageSources: () -> Unit
-) {
-    val palette = LocalAppColors.current
-    var isFocused by remember { mutableStateOf(false) }
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.015f else 1f,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
-        label = "unified_card_scale"
-    )
-    val channelUnit = if (totalChannels <= 1) "chaîne fusionnée" else "chaînes fusionnées"
-    val sourceUnit = if (sourceCount <= 1) "source" else "sources"
-
-    val cardBrush = remember(isFocused, palette.surface, palette.surfaceElevated, palette.broadcastBlueDeep, palette.isDark) {
-        if (isFocused) {
-            Brush.horizontalGradient(
-                colors = listOf(palette.broadcastBlueDeep, palette.surfaceElevated)
-            )
-        } else {
-            Brush.horizontalGradient(
-                colors = listOf(
-                    palette.surface,
-                    if (palette.isDark) palette.surfaceVariant else palette.surfaceElevated.copy(alpha = 0.45f)
-                )
-            )
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color.Transparent,
-        border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = 0.8f)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(22.dp))
-            .background(cardBrush)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onManageSources
-            )
-            .testTag("unified_all_channels_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (isFocused) palette.broadcastBlue else palette.broadcastBlue.copy(alpha = 0.14f),
-                modifier = Modifier.size(54.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = AppIcons.LiveTv,
-                        contentDescription = null,
-                        tint = if (isFocused) palette.onPrimaryAction else palette.broadcastBlue,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(18.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = "Ouvrir la grille complète",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "$totalChannels $channelUnit • $sourceCount $sourceUnit réunies",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.20f else 0.14f)
-            ) {
-                Text(
-                    text = "$totalChannels",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.broadcastBlue,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            IconButton(
-                onClick = onManageSources,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("unified_card_manage_sources")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Gérer les sources",
-                    tint = palette.textSecondary
+                        .padding(6.dp)
                 )
             }
         }
@@ -1565,111 +1047,4 @@ private fun RenamePlaylistDialog(
             }
         }
     )
-}
-
-@Composable
-private fun HomeSnrtChannelCard(
-    channel: SnrtChannels.SnrtChannel,
-    showLogos: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = LocalAppColors.current
-    var isFocused by remember { mutableStateOf(false) }
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
-        label = "home_snrt_scale"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = HomeCardShape,
-        color = if (isFocused) palette.surfaceElevated else palette.surface,
-        border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.85f)
-        ),
-        modifier = Modifier
-            .width(178.dp)
-            .zIndex(if (isFocused) 2f else 0f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(
-                elevation = if (isFocused) 18.dp else if (palette.isDark) 0.dp else 4.dp,
-                shape = HomeCardShape,
-                ambientColor = if (isFocused) palette.liveEmerald.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.14f),
-                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.14f)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .testTag("home_snrt_${channel.id}")
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(92.dp)
-            ) {
-                SnrtChannelBadge(
-                    channel = channel,
-                    showLogos = showLogos,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = palette.badgeScrim,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(Color(0xFF34D399), CircleShape)
-                        )
-                        Text(
-                            text = "LIVE",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = channel.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (isFocused) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = palette.broadcastBlue,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-    }
 }

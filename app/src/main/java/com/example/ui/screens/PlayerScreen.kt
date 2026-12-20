@@ -127,6 +127,7 @@ import com.example.data.AspectMode
 import com.example.data.ChannelEntity
 import com.example.data.RecordingProgress
 import com.example.data.SnrtChannels
+import com.example.player.LivePreviewStore
 import com.example.player.PlayerHolder
 import com.example.player.VideoQualityHelper
 import com.example.player.VideoQualityOption
@@ -227,6 +228,8 @@ fun PlayerScreen(
     var ignoreNextOkKeyUp by remember { mutableStateOf(false) }
     var forceBgAudioOnStop by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var isPlayerReady by remember { mutableStateOf(false) }
 
     val currentIndex = remember(channels, activeChannelId) {
         val idx = channels.indexOfFirst { it.id == activeChannelId }
@@ -234,6 +237,20 @@ fun PlayerScreen(
     }
     val currentChannel = channels.getOrNull(currentIndex)
     val isCurrentFavorite = currentChannel != null && favoriteChannelIds.contains(currentChannel.id)
+
+    fun captureCurrentFrame(force: Boolean = false) {
+        val ch = currentChannel ?: return
+        if (!isPlayerReady || playbackError != null) return
+        LivePreviewStore.captureFromPlayerView(
+            context = context,
+            playerView = playerViewRef,
+            channelId = ch.id,
+            channelName = ch.name,
+            videoWidth = currentVideoWidth,
+            videoHeight = currentVideoHeight,
+            force = force
+        )
+    }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -250,6 +267,7 @@ fun PlayerScreen(
     }
 
     fun exitPlayer() {
+        captureCurrentFrame(force = true)
         childNavigationActive = true
         PlayerHolder.release(context)
         onBack()
@@ -293,8 +311,10 @@ fun PlayerScreen(
         val normalized = ((target % channels.size) + channels.size) % channels.size
         val nextChannel = channels.getOrNull(normalized) ?: return
         if (nextChannel.id != activeChannelId) {
+            captureCurrentFrame(force = true)
             prevChannelId = activeChannelId
             activeChannelId = nextChannel.id
+            isPlayerReady = false
         }
         reconnectCount = 0
         snrtTokenRetryCount = 0
@@ -302,6 +322,7 @@ fun PlayerScreen(
         lastManifestHttpCode = null
         playbackError = null
         infoBannerOverride = null
+        PlayerHolder.clearPauseFlags()
     }
 
     fun zap(delta: Int) {
@@ -344,6 +365,11 @@ fun PlayerScreen(
     fun triggerPipOrBgAudio() {
         showOverlay = false
         showZapHud = false
+        if (!exoPlayer.playWhenReady || PlayerHolder.pausedByAudioFocusLoss || PlayerHolder.pausedByUser) {
+            toastText = "Lecture en pause"
+            return
+        }
+        captureCurrentFrame(force = true)
         if (enterPip()) return
         forceBgAudioOnStop = true
         PlayerHolder.keepAlive = true
@@ -434,6 +460,18 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_MEDIA_PLAY -> true
                         KeyEvent.KEYCODE_MEDIA_PAUSE -> false
                         else -> !exoPlayer.playWhenReady
+                    }
+                    if (play) {
+                        PlayerHolder.clearPauseFlags()
+                    } else {
+                        PlayerHolder.pausedByUser = true
+                        PlayerHolder.keepAlive = false
+                        forceBgAudioOnStop = false
+                        KeepAliveService.update(
+                            context = context,
+                            isRecording = KeepAliveService.isRecordingActive,
+                            isBgAudio = false
+                        )
                     }
                     exoPlayer.playWhenReady = play
                     infoBannerOverride = (if (play) "Lecture" else "Pause") to currentChannel?.name
@@ -529,10 +567,10 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-PiP when user presses Home
+    // Auto-PiP when user presses Home (only when actively playing with audio focus)
     LaunchedEffect(pipLeaveTrigger) {
         if (pipLeaveTrigger > 0 && settings.pipEnabled && !childNavigationActive && !showChannelPicker && !showQualityDialog) {
-            if (exoPlayer.playWhenReady) {
+            if (exoPlayer.playWhenReady && !PlayerHolder.pausedByAudioFocusLoss && !PlayerHolder.pausedByUser) {
                 showOverlay = false
                 enterPip()
             }
@@ -558,10 +596,18 @@ fun PlayerScreen(
 
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                isPlayerReady = playbackState == Player.STATE_READY
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
                     infoBannerOverride = null
                     reconnectCount = 0
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                    forceBgAudioOnStop = false
+                    infoBannerOverride = "En pause — autre audio actif" to currentChannel?.name
                 }
             }
 
@@ -636,23 +682,44 @@ fun PlayerScreen(
                         isRecording = KeepAliveService.isRecordingActive,
                         isBgAudio = false
                     )
-                    if (exoPlayer.playbackState != Player.STATE_IDLE) {
-                        exoPlayer.playWhenReady = true
-                    }
-                }
-                Lifecycle.Event.ON_STOP -> {
                     val activity = context as? Activity
                     val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                         (activity?.isInPictureInPictureMode == true)
+                    val otherAudioActive = PlayerHolder.isOtherAudioPlaying(context)
+                    if (exoPlayer.playbackState != Player.STATE_IDLE &&
+                        !PlayerHolder.pausedByUser &&
+                        !inPip &&
+                        !otherAudioActive
+                    ) {
+                        PlayerHolder.clearPauseFlags()
+                        exoPlayer.playWhenReady = true
+                    } else if (PlayerHolder.pausedByAudioFocusLoss || (otherAudioActive && !exoPlayer.playWhenReady)) {
+                        infoBannerOverride = "En pause — autre audio actif" to currentChannel?.name
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    captureCurrentFrame(force = true)
+                    val activity = context as? Activity
+                    val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                        (activity?.isInPictureInPictureMode == true)
+                    val shouldKeepBgAudio = (settings.bgAudioEnabled || forceBgAudioOnStop) &&
+                        exoPlayer.playWhenReady &&
+                        !PlayerHolder.pausedByAudioFocusLoss &&
+                        !PlayerHolder.pausedByUser
                     when {
                         inPip && activity?.isFinishing == true -> {
                             PlayerHolder.release(context)
                         }
-                        inPip -> Unit
+                        inPip -> {
+                            if (PlayerHolder.pausedByAudioFocusLoss || !exoPlayer.playWhenReady) {
+                                exoPlayer.pause()
+                                PlayerHolder.keepAlive = false
+                            }
+                        }
                         childNavigationActive -> {
                             exoPlayer.pause()
                         }
-                        settings.bgAudioEnabled || forceBgAudioOnStop -> {
+                        shouldKeepBgAudio -> {
                             PlayerHolder.keepAlive = true
                             PlayerHolder.setVideoTrackEnabled(false)
                             KeepAliveService.update(
@@ -662,7 +729,14 @@ fun PlayerScreen(
                             )
                         }
                         else -> {
+                            PlayerHolder.keepAlive = false
+                            forceBgAudioOnStop = false
                             exoPlayer.pause()
+                            KeepAliveService.update(
+                                context = context,
+                                isRecording = KeepAliveService.isRecordingActive,
+                                isBgAudio = false
+                            )
                         }
                     }
                 }
@@ -684,7 +758,18 @@ fun PlayerScreen(
         selectedQualityHeight = null
         currentVideoWidth = 0
         currentVideoHeight = 0
+        isPlayerReady = false
         VideoQualityHelper.applyQuality(exoPlayer, null)
+    }
+
+    LaunchedEffect(currentChannel?.id, isPlayerReady, currentVideoWidth, currentVideoHeight) {
+        if (!isPlayerReady || playbackError != null || currentVideoWidth <= 0 || currentVideoHeight <= 0) {
+            return@LaunchedEffect
+        }
+        delay(2_200L)
+        if (exoPlayer.playWhenReady && playbackError == null) {
+            captureCurrentFrame(force = false)
+        }
     }
 
     LaunchedEffect(currentChannel?.id, retryCounter, settings.customUserAgent) {
@@ -821,9 +906,10 @@ fun PlayerScreen(
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     keepScreenOn = settings.keepScreenOn
-                }
+                }.also { playerViewRef = it }
             },
             update = { view ->
+                playerViewRef = view
                 if (view.player !== exoPlayer) view.player = exoPlayer
                 view.resizeMode = resizeMode
                 view.keepScreenOn = settings.keepScreenOn

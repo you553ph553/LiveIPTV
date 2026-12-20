@@ -1,8 +1,11 @@
 package com.example.player
 
 import android.content.Context
+import android.media.AudioManager
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -19,18 +22,44 @@ import okhttp3.OkHttpClient
 /**
  * Shared single-screen ExoPlayer holder so playback survives backgrounding
  * (background audio mode) and Picture-in-Picture transitions cleanly.
+ * Automatically yields audio focus and stops background playback whenever
+ * another video or audio app takes the foreground.
  */
 @OptIn(UnstableApi::class)
 object PlayerHolder {
+
+    val MEDIA_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
 
     var player: ExoPlayer? = null
         private set
 
     private var currentBufferPreset: BufferPreset? = null
     private var currentHeadersKey: String? = null
+    private var internalFocusListener: Player.Listener? = null
 
     @Volatile
     var keepAlive: Boolean = false
+
+    @Volatile
+    var pausedByAudioFocusLoss: Boolean = false
+
+    @Volatile
+    var pausedByUser: Boolean = false
+
+    fun clearPauseFlags() {
+        pausedByAudioFocusLoss = false
+        pausedByUser = false
+    }
+
+    fun isOtherAudioPlaying(context: Context): Boolean {
+        val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return false
+        val currentPlaying = player?.isPlaying == true
+        return !currentPlaying && am.isMusicActive
+    }
 
     fun getOrCreate(
         context: Context,
@@ -65,8 +94,32 @@ object PlayerHolder {
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setRenderersFactory(DefaultRenderersFactory(app).setEnableDecoderFallback(true))
+            .setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
         built.setWakeMode(C.WAKE_MODE_NETWORK)
+
+        val focusListener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                when {
+                    !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> {
+                        pausedByAudioFocusLoss = true
+                        keepAlive = false
+                        KeepAliveService.update(
+                            context = app,
+                            isRecording = KeepAliveService.isRecordingActive,
+                            isBgAudio = false
+                        )
+                    }
+                    playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> {
+                        pausedByAudioFocusLoss = false
+                        pausedByUser = false
+                    }
+                }
+            }
+        }
+        built.addListener(focusListener)
+        internalFocusListener = focusListener
 
         player = built
         currentBufferPreset = bufferPreset
@@ -186,11 +239,17 @@ object PlayerHolder {
     }
 
     fun release(context: Context? = null) {
+        internalFocusListener?.let { listener ->
+            player?.removeListener(listener)
+        }
+        internalFocusListener = null
         player?.release()
         player = null
         currentBufferPreset = null
         currentHeadersKey = null
         keepAlive = false
+        pausedByAudioFocusLoss = false
+        pausedByUser = false
         if (context != null) {
             KeepAliveService.update(
                 context = context,

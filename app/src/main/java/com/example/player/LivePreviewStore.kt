@@ -1,0 +1,352 @@
+package com.example.player
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.TextureView
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Captures and persists real still-frame JPEG previews directly from live video
+ * playback surfaces (SurfaceView via PixelCopy on API 24+, TextureView fallback).
+ *
+ * Previews are stored per channel ID, per normalized channel name (so bouquet cards
+ * share the same snapshot), and as `last_preview.jpg` for the Android TV launcher hero.
+ */
+object LivePreviewStore {
+
+    private const val TAG = "LivePreviewStore"
+    private const val DIR_NAME = "live_previews"
+    private const val PREFS_NAME = "live_preview_prefs"
+    private const val KEY_LAST_CHANNEL_ID = "last_preview_channel_id"
+    private const val KEY_LAST_CHANNEL_NAME = "last_preview_channel_name"
+    private const val KEY_LAST_UPDATED_AT = "last_preview_updated_at"
+    private const val LAST_FILE_NAME = "last_preview.jpg"
+
+    private const val MAX_WIDTH = 960
+    private const val MAX_HEIGHT = 540
+    private const val JPEG_QUALITY = 84
+    private const val MIN_FILE_BYTES = 2_048L
+    private const val MIN_CAPTURE_INTERVAL_MS = 1_200L
+
+    private val _previewVersion = MutableStateFlow(0L)
+    val previewVersion: StateFlow<Long> = _previewVersion.asStateFlow()
+
+    private val lastCaptureTimeByKey = ConcurrentHashMap<String, Long>()
+    private val captureInFlight = AtomicBoolean(false)
+
+    @Volatile
+    private var workerThread: HandlerThread? = null
+
+    @Volatile
+    private var workerHandler: Handler? = null
+
+    private fun getWorkerHandler(): Handler {
+        workerHandler?.let { return it }
+        return synchronized(this) {
+            workerHandler?.let { return@synchronized it }
+            val thread = HandlerThread("LivePreviewCapture").apply { start() }
+            val handler = Handler(thread.looper)
+            workerThread = thread
+            workerHandler = handler
+            handler
+        }
+    }
+
+    private fun previewDir(context: Context): File =
+        File(context.applicationContext.filesDir, DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+
+    fun normalizeNameKey(channelName: String?): String? {
+        if (channelName.isNullOrBlank()) return null
+        val slug = channelName
+            .lowercase(Locale.ROOT)
+            .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
+            .replace(Regex("""\b(hd|fhd|uhd|4k|sd|hevc|vip|live|ar|fr|en)\b"""), " ")
+            .filter { it.isLetterOrDigit() }
+        return slug.takeIf { it.isNotEmpty() }
+    }
+
+    private fun channelFile(context: Context, channelId: Long): File =
+        File(previewDir(context), "ch_$channelId.jpg")
+
+    private fun nameFile(context: Context, nameKey: String): File =
+        File(previewDir(context), "name_$nameKey.jpg")
+
+    private fun lastFile(context: Context): File =
+        File(previewDir(context), LAST_FILE_NAME)
+
+    fun getLastPreviewChannelId(context: Context): Long? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val id = prefs.getLong(KEY_LAST_CHANNEL_ID, -1L)
+        return id.takeIf { it > 0L }
+    }
+
+    fun getLastPreviewChannelName(context: Context): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LAST_CHANNEL_NAME, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun getPreviewFile(
+        context: Context,
+        channelId: Long? = null,
+        channelName: String? = null
+    ): File? {
+        if (channelId != null && channelId > 0L) {
+            val f = channelFile(context, channelId)
+            if (f.exists() && f.length() >= MIN_FILE_BYTES) return f
+        }
+        val key = normalizeNameKey(channelName)
+        if (key != null) {
+            val f = nameFile(context, key)
+            if (f.exists() && f.length() >= MIN_FILE_BYTES) return f
+        }
+        return null
+    }
+
+    fun getLastPreviewFile(context: Context): File? {
+        val f = lastFile(context)
+        return f.takeIf { it.exists() && it.length() >= MIN_FILE_BYTES }
+    }
+
+    /**
+     * Captures the currently displayed video frame from [playerView] asynchronously.
+     * Safe to call from the main thread; silently skips black/blank frames and throttles
+     * duplicate captures unless [force] is true.
+     */
+    fun captureFromPlayerView(
+        context: Context,
+        playerView: PlayerView?,
+        channelId: Long? = null,
+        channelName: String? = null,
+        videoWidth: Int = 0,
+        videoHeight: Int = 0,
+        force: Boolean = false,
+        onSaved: ((File) -> Unit)? = null
+    ) {
+        val view = playerView ?: return
+        val appContext = context.applicationContext
+        val surfaceView = view.videoSurfaceView ?: return
+
+        val throttleKey = buildString {
+            append(channelId ?: -1L)
+            append(':')
+            append(normalizeNameKey(channelName).orEmpty())
+        }
+        val now = System.currentTimeMillis()
+        val prev = lastCaptureTimeByKey[throttleKey] ?: 0L
+        if (!force && now - prev < MIN_CAPTURE_INTERVAL_MS) return
+        if (!captureInFlight.compareAndSet(false, true)) return
+
+        val srcW = if (videoWidth > 0) videoWidth else surfaceView.width
+        val srcH = if (videoHeight > 0) videoHeight else surfaceView.height
+        if (srcW < 64 || srcH < 64) {
+            captureInFlight.set(false)
+            return
+        }
+
+        val scale = minOf(
+            1f,
+            MAX_WIDTH.toFloat() / srcW.toFloat(),
+            MAX_HEIGHT.toFloat() / srcH.toFloat()
+        )
+        val targetW = max(160, (srcW * scale).roundToInt())
+        val targetH = max(90, (srcH * scale).roundToInt())
+
+        when (surfaceView) {
+            is SurfaceView -> {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !surfaceView.holder.surface.isValid) {
+                    captureInFlight.set(false)
+                    return
+                }
+                val bitmap = runCatching {
+                    Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                }.getOrNull()
+                if (bitmap == null) {
+                    captureInFlight.set(false)
+                    return
+                }
+                val handler = getWorkerHandler()
+                val requested = runCatching {
+                    PixelCopy.request(
+                        surfaceView,
+                        bitmap,
+                        { copyResult ->
+                            try {
+                                if (copyResult == PixelCopy.SUCCESS) {
+                                    saveBitmapIfValid(
+                                        context = appContext,
+                                        bitmap = bitmap,
+                                        channelId = channelId,
+                                        channelName = channelName,
+                                        throttleKey = throttleKey,
+                                        onSaved = onSaved
+                                    )
+                                } else {
+                                    Log.d(TAG, "PixelCopy skipped with status=$copyResult")
+                                }
+                            } finally {
+                                if (!bitmap.isRecycled) bitmap.recycle()
+                                captureInFlight.set(false)
+                            }
+                        },
+                        handler
+                    )
+                    true
+                }.getOrDefault(false)
+                if (!requested) {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                    captureInFlight.set(false)
+                }
+            }
+            is TextureView -> {
+                if (!surfaceView.isAvailable) {
+                    captureInFlight.set(false)
+                    return
+                }
+                val bitmap = runCatching { surfaceView.getBitmap(targetW, targetH) }.getOrNull()
+                if (bitmap == null) {
+                    captureInFlight.set(false)
+                    return
+                }
+                getWorkerHandler().post {
+                    try {
+                        saveBitmapIfValid(
+                            context = appContext,
+                            bitmap = bitmap,
+                            channelId = channelId,
+                            channelName = channelName,
+                            throttleKey = throttleKey,
+                            onSaved = onSaved
+                        )
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                        captureInFlight.set(false)
+                    }
+                }
+            }
+            else -> {
+                captureInFlight.set(false)
+            }
+        }
+    }
+
+    private fun saveBitmapIfValid(
+        context: Context,
+        bitmap: Bitmap,
+        channelId: Long?,
+        channelName: String?,
+        throttleKey: String,
+        onSaved: ((File) -> Unit)?
+    ) {
+        if (isMostlyBlankFrame(bitmap)) {
+            Log.d(TAG, "Skipping blank/solid frame for $channelName")
+            return
+        }
+
+        val dir = previewDir(context)
+        val tmpFile = File(dir, "tmp_${System.nanoTime()}.jpg")
+        val wroteOk = runCatching {
+            FileOutputStream(tmpFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.flush()
+            }
+            tmpFile.exists() && tmpFile.length() >= MIN_FILE_BYTES
+        }.getOrDefault(false)
+
+        if (!wroteOk) {
+            tmpFile.delete()
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        var primarySaved: File? = null
+
+        val lastTarget = lastFile(context)
+        runCatching {
+            tmpFile.copyTo(lastTarget, overwrite = true)
+            primarySaved = lastTarget
+        }
+
+        if (channelId != null && channelId > 0L) {
+            val chTarget = channelFile(context, channelId)
+            runCatching {
+                tmpFile.copyTo(chTarget, overwrite = true)
+                primarySaved = chTarget
+            }
+        }
+
+        val nameKey = normalizeNameKey(channelName)
+        if (nameKey != null) {
+            val nameTarget = nameFile(context, nameKey)
+            runCatching {
+                tmpFile.copyTo(nameTarget, overwrite = true)
+                if (primarySaved == null) primarySaved = nameTarget
+            }
+        }
+
+        tmpFile.delete()
+
+        val saved = primarySaved ?: return
+        lastCaptureTimeByKey[throttleKey] = now
+
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .apply {
+                if (channelId != null && channelId > 0L) {
+                    putLong(KEY_LAST_CHANNEL_ID, channelId)
+                }
+                if (!channelName.isNullOrBlank()) {
+                    putString(KEY_LAST_CHANNEL_NAME, channelName)
+                }
+                putLong(KEY_LAST_UPDATED_AT, now)
+            }
+            .apply()
+
+        _previewVersion.value = now
+        onSaved?.invoke(saved)
+    }
+
+    private fun isMostlyBlankFrame(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 16 || h < 16) return true
+        val steps = 5
+        var sum = 0.0
+        var minLum = 255.0
+        var maxLum = 0.0
+        var count = 0
+        for (ix in 0 until steps) {
+            val x = ((ix + 0.5f) * w / steps).toInt().coerceIn(0, w - 1)
+            for (iy in 0 until steps) {
+                val y = ((iy + 0.5f) * h / steps).toInt().coerceIn(0, h - 1)
+                val px = bitmap.getPixel(x, y)
+                val lum = 0.299 * Color.red(px) + 0.587 * Color.green(px) + 0.114 * Color.blue(px)
+                sum += lum
+                if (lum < minLum) minLum = lum
+                if (lum > maxLum) maxLum = lum
+                count++
+            }
+        }
+        val avg = sum / count.coerceAtLeast(1)
+        val range = maxLum - minLum
+        return (avg < 8.5 && range < 14.0) || (avg > 248.0 && range < 4.0)
+    }
+}

@@ -112,6 +112,13 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     val firstChannel: StateFlow<ChannelEntity?> = repository.observeFirstChannel()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val homeChannelsPreview: StateFlow<List<ChannelEntity>> = repository.observeAllFilteredChannels(
+        groupFilter = null,
+        favoritesOnly = false,
+        query = "",
+        limit = 24
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val hasChannels: StateFlow<Boolean> = repository.observeHasChannels()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 

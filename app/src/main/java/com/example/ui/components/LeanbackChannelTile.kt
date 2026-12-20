@@ -53,7 +53,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.data.ChannelEntity
+import com.example.player.LivePreviewStore
 import com.example.ui.screens.ChannelThumbBox
 import com.example.ui.theme.LocalAppColors
 
@@ -78,7 +83,12 @@ fun LeanbackChannelCard(
     onQuickFavorite: (() -> Unit)? = null,
     onQuickRecord: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val palette = LocalAppColors.current
+    val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
+    val previewFile = remember(channel.id, channel.name, previewVersion) {
+        LivePreviewStore.getPreviewFile(context, channel.id, channel.name)
+    }
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
@@ -166,23 +176,69 @@ fun LeanbackChannelCard(
             .testTag("channel_card_${channel.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Full-bleed 16:9 cinema stage
+            // Full-bleed 16:9 cinema stage with real live frame preview when available
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .background(stageBrush)
             ) {
-                ChannelThumbBox(
-                    logoUrl = if (showLogos) channel.logoUrl else null,
-                    channelName = if (showLogos) channel.name else null,
-                    channelGroup = if (showLogos) channel.groupTitle else null,
-                    tvgId = if (showLogos) channel.tvgId else null,
-                    containerColor = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                if (previewFile != null && previewFile.exists()) {
+                    val previewReq = rememberPreviewImageRequest(previewFile, previewVersion)
+                    AsyncImage(
+                        model = previewReq,
+                        contentDescription = channel.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.16f))
+                    )
+                    if (showLogos) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xF5FFFFFF),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .size(width = 56.dp, height = 32.dp)
+                        ) {
+                            ChannelThumbBox(
+                                logoUrl = channel.logoUrl,
+                                channelName = channel.name,
+                                channelGroup = channel.groupTitle,
+                                tvgId = channel.tvgId,
+                                containerColor = Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(3.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xF5F8FAFC))
+                    ) {
+                        ChannelThumbBox(
+                            logoUrl = if (showLogos) channel.logoUrl else null,
+                            channelName = if (showLogos) channel.name else null,
+                            channelGroup = if (showLogos) channel.groupTitle else null,
+                            tvgId = if (showLogos) channel.tvgId else null,
+                            containerColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
 
                 // Soft bottom vignette for crisp contrast with badges
                 Box(

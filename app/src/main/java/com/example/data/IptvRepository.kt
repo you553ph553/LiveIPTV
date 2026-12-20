@@ -284,8 +284,13 @@ class IptvRepository(
                 cachedChannels.any { it.streamUrl.contains("/ts_corp/", ignoreCase = true) }
             val hasLegacyGroupName = existing.rawContentCache?.contains("group-title=\"SNRT Maroc\"", ignoreCase = true) == true ||
                 cachedChannels.any { it.groupTitle.equals("SNRT Maroc", ignoreCase = true) }
-            if ((hasLegacyTsCorp || hasLegacyGroupName) && parsed.isNotEmpty()) {
-                SnrtChannels.logI("[MIGRATION] Refreshing Maroc playlist (${parsed.size} channels, ts_corp=$hasLegacyTsCorp, legacyGroup=$hasLegacyGroupName)")
+            val hasMissingDefaultLogos = channels.any { def ->
+                !def.logoUrl.isNullOrBlank() && cachedChannels.any { c ->
+                    c.name.equals(def.name, ignoreCase = true) && c.logoUrl.isNullOrBlank()
+                }
+            }
+            if ((hasLegacyTsCorp || hasLegacyGroupName || hasMissingDefaultLogos) && parsed.isNotEmpty()) {
+                SnrtChannels.logI("[MIGRATION] Refreshing Maroc playlist (${parsed.size} channels, ts_corp=$hasLegacyTsCorp, legacyGroup=$hasLegacyGroupName, logos=$hasMissingDefaultLogos)")
                 dao.replaceChannelsForPlaylist(
                     playlistId = existing.id,
                     channels = parsed.toEntities(existing.id, startPosition = 0),

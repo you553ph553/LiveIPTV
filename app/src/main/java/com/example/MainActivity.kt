@@ -202,12 +202,14 @@ private fun LiveIptvNavHost(
 
             val snrtChannels by viewModel.snrtChannels.collectAsStateWithLifecycle()
             val allChannelCount by viewModel.allChannelCount.collectAsStateWithLifecycle()
+            val homeChannelsPreview by viewModel.homeChannelsPreview.collectAsStateWithLifecycle()
 
             PlaylistsScreen(
                 playlists = playlists,
                 favoriteChannels = favoriteChannels,
                 recentChannels = recentChannels,
                 firstChannel = firstChannel,
+                homeChannelsPreview = homeChannelsPreview,
                 showLogos = settings.showLogos,
                 isBusy = isBusy,
                 feedbackMessage = feedbackMessage,

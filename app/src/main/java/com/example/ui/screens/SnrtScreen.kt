@@ -439,7 +439,7 @@ fun SnrtChannelBadge(
         modifier = modifier
             .background(
                 Brush.linearGradient(
-                    colors = listOf(accentColor, accentColor.copy(alpha = 0.65f), Color(0xFF0A101C))
+                    colors = listOf(accentColor, accentColor.copy(alpha = 0.72f), Color(0xFF0E1626))
                 )
             )
     ) {
@@ -455,41 +455,51 @@ fun SnrtChannelBadge(
             val request = remember(currentLogoUrl) {
                 ImageRequest.Builder(context)
                     .data(currentLogoUrl)
-                    .crossfade(false)
-                    .size(200, 128)
+                    .crossfade(true)
+                    .size(280, 168)
                     .allowHardware(true)
                     .build()
             }
-            AsyncImage(
-                model = request,
-                contentDescription = channel.name,
-                contentScale = ContentScale.Fit,
-                onSuccess = {
-                    imageLoaded = true
-                    ChannelLogoResolver.rememberWorkingLogo(
-                        context = context,
-                        channelName = channel.name,
-                        url = currentLogoUrl,
-                        tvgId = channel.tvgId
-                    )
-                },
-                onError = {
-                    imageLoaded = false
-                    ChannelLogoResolver.markFailed(
-                        context = context,
-                        channelName = channel.name,
-                        url = currentLogoUrl,
-                        tvgId = channel.tvgId
-                    )
-                    if (candidateIdx + 1 < candidates.size) {
-                        candidateIdx++
-                    }
-                },
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (imageLoaded) Color(0xFF0A101B) else Color.Transparent)
-                    .padding(12.dp)
-            )
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (imageLoaded) Color(0xF5F8FAFC) else Color.Transparent
+                    )
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = channel.name,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = {
+                        imageLoaded = true
+                        ChannelLogoResolver.rememberWorkingLogo(
+                            context = context,
+                            channelName = channel.name,
+                            url = currentLogoUrl,
+                            tvgId = channel.tvgId
+                        )
+                    },
+                    onError = {
+                        imageLoaded = false
+                        ChannelLogoResolver.markFailed(
+                            context = context,
+                            channelName = channel.name,
+                            url = currentLogoUrl,
+                            tvgId = channel.tvgId
+                        )
+                        if (candidateIdx + 1 < candidates.size) {
+                            candidateIdx++
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
         }
     }
 }

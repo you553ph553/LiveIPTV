@@ -357,7 +357,7 @@ object ChannelLogoResolver {
         }
 
         // 4. Search engines fallback (Google Images, Bing Images, DuckDuckGo)
-        if (collected.size < 2) {
+        if (collected.size < 3) {
             val encodedQuery = URLEncoder.encode("$queryBase tv channel logo", "UTF-8")
 
             fetchText(
@@ -371,7 +371,7 @@ object ChannelLogoResolver {
                 collected.addAll(parseGoogleImagesHtml(html))
             }
 
-            if (collected.size < 2) {
+            if (collected.size < 3) {
                 fetchText(
                     url = "https://www.google.com/search?q=$encodedQuery&tbm=isch&udm=2&hl=fr&safe=active",
                     extraHeaders = mapOf(
@@ -383,7 +383,7 @@ object ChannelLogoResolver {
                 }
             }
 
-            if (collected.size < 2) {
+            if (collected.size < 3) {
                 fetchText(
                     url = "https://www.bing.com/images/search?q=$encodedQuery&form=HDRSC2&first=1",
                     extraHeaders = mapOf("Referer" to "https://www.bing.com/")
@@ -392,7 +392,7 @@ object ChannelLogoResolver {
                 }
             }
 
-            if (collected.size < 2) {
+            if (collected.size < 3) {
                 fetchDuckDuckGoImages(encodedQuery).forEach { collected += it }
             }
         }

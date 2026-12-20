@@ -113,6 +113,15 @@ private const val JS_RESUME_PLAYBACK = """
 })();
 """
 
+private const val JS_PAUSE_PLAYBACK = """
+(function() {
+  var videos = document.querySelectorAll('video');
+  for (var i = 0; i < videos.length; i++) {
+    try { videos[i].pause(); } catch (e) {}
+  }
+})();
+"""
+
 private const val JS_FIND_IFRAME_OR_MEDIA = """
 (function() {
   var iframe = document.querySelector('#PlayerBox, iframe[src*="easybroadcast"], iframe.player-iframe');
@@ -152,10 +161,14 @@ fun VenolieWebViewFallback(
                 Lifecycle.Event.ON_RESUME -> {
                     wv.onResume()
                     wv.resumeTimers()
-                    wv.evaluateJavascript(JS_RESUME_PLAYBACK, null)
-                    wv.evaluateJavascript(JS_ISOLATE_AND_PLAY, null)
+                    if (!com.example.player.PlayerHolder.isOtherAudioPlaying(wv.context)) {
+                        wv.evaluateJavascript(JS_RESUME_PLAYBACK, null)
+                        wv.evaluateJavascript(JS_ISOLATE_AND_PLAY, null)
+                    }
                 }
-                Lifecycle.Event.ON_PAUSE -> {
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> {
+                    wv.evaluateJavascript(JS_PAUSE_PLAYBACK, null)
                     wv.onPause()
                 }
                 else -> Unit
