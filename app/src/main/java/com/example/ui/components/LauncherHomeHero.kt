@@ -54,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -137,7 +139,8 @@ fun LauncherAmbientHero(
     hasRealSnapshot: Boolean,
     onPrimaryAction: () -> Unit,
     onOpenAllChannels: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    primaryFocusRequester: FocusRequester? = null
 ) {
     val palette = LocalAppColors.current
     var btnFocused by remember { mutableStateOf(false) }
@@ -228,7 +231,7 @@ fun LauncherAmbientHero(
     ) {
         val isCompact = maxWidth < 600.dp
 
-        // Crossfaded real live-stream still frame or aurora fallback
+        // Crossfaded real live-stream still frame, branded channel stage, or empty-state wallpaper
         Crossfade(
             targetState = snapshotKey,
             animationSpec = tween(durationMillis = 520),
@@ -243,6 +246,66 @@ fun LauncherAmbientHero(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (hasChannel) {
+                // Branded channel stage (no generic aurora wallpaper for real channels)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                0.0f to Color(0xFF070C17),
+                                0.45f to animatedAccent.copy(alpha = 0.28f),
+                                1.0f to animatedAccent.copy(alpha = 0.56f)
+                            )
+                        )
+                ) {
+                    // Subtle broadcast halo behind the channel emblem on the right
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = if (isCompact) 12.dp else 64.dp)
+                            .size(if (isCompact) 190.dp else 280.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.20f),
+                                        animatedAccent.copy(alpha = 0.16f),
+                                        Color.Transparent
+                                    )
+                                ),
+                                CircleShape
+                            )
+                    )
+                    if (showLogos) {
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = Color(0xF2FFFFFF),
+                            shadowElevation = 20.dp,
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.72f)),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(
+                                    end = if (isCompact) 24.dp else 68.dp,
+                                    bottom = if (isCompact) 58.dp else 18.dp
+                                )
+                                .size(
+                                    width = if (isCompact) 142.dp else 236.dp,
+                                    height = if (isCompact) 86.dp else 138.dp
+                                )
+                        ) {
+                            ChannelThumbBox(
+                                logoUrl = logoUrl,
+                                channelName = logoChannelName,
+                                channelGroup = logoGroup,
+                                tvgId = logoTvgId,
+                                containerColor = Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
             } else {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_backdrop_1797761958183),
@@ -502,6 +565,10 @@ fun LauncherAmbientHero(
                             scaleX = primaryScale
                             scaleY = primaryScale
                         }
+                        .then(
+                            if (primaryFocusRequester != null) Modifier.focusRequester(primaryFocusRequester)
+                            else Modifier
+                        )
                         .onFocusChanged { btnFocused = it.isFocused }
                         .testTag("hero_action_button")
                 ) {
@@ -647,6 +714,8 @@ fun LauncherMarocTile(
     entry: MarocBouquetEntry,
     showLogos: Boolean,
     hasSnapshot: Boolean,
+    previewFile: File? = null,
+    previewVersion: Long = 0L,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -698,18 +767,62 @@ fun LauncherMarocTile(
                 }
                 .testTag("home_snrt_${entry.id}")
         ) {
+            val showRealPreview = previewFile != null && previewFile.exists()
+            val previewRequest = rememberPreviewImageRequest(previewFile, previewVersion)
             Box(modifier = Modifier.fillMaxSize()) {
-                BrandChannelBadge(
-                    idKey = entry.id,
-                    name = entry.name,
-                    initials = entry.initials,
-                    accentColorHex = entry.accentColor,
-                    logoUrl = entry.logoUrl,
-                    tvgId = entry.tvgId,
-                    groupTitle = entry.groupTitle,
-                    showLogos = showLogos,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (showRealPreview && previewRequest != null) {
+                    AsyncImage(
+                        model = previewRequest,
+                        contentDescription = entry.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.48f to Color(0x28060B14),
+                                    1.0f to Color(0xCC050912)
+                                )
+                            )
+                    )
+                    if (showLogos) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = Color(0xF2FFFFFF),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(7.dp)
+                                .size(width = 56.dp, height = 32.dp)
+                        ) {
+                            ChannelThumbBox(
+                                logoUrl = entry.logoUrl,
+                                channelName = entry.name,
+                                channelGroup = entry.groupTitle,
+                                tvgId = entry.tvgId,
+                                containerColor = Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                } else {
+                    BrandChannelBadge(
+                        idKey = entry.id,
+                        name = entry.name,
+                        initials = entry.initials,
+                        accentColorHex = entry.accentColor,
+                        logoUrl = entry.logoUrl,
+                        tvgId = entry.tvgId,
+                        groupTitle = entry.groupTitle,
+                        showLogos = showLogos,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
                 // Top-left live / quality pill
                 Surface(

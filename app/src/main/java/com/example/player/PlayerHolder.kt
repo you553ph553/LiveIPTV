@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import android.media.AudioManager
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,8 +12,11 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import java.nio.ByteBuffer
 import com.example.data.BufferPreset
 import com.example.data.NetworkClient
 import com.example.data.SnrtChannels
@@ -93,7 +97,7 @@ object PlayerHolder {
         val built = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
-            .setRenderersFactory(DefaultRenderersFactory(app).setEnableDecoderFallback(true))
+            .setRenderersFactory(createRenderersFactory(app))
             .setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -125,6 +129,24 @@ object PlayerHolder {
         currentBufferPreset = bufferPreset
         currentHeadersKey = headersKey
         return built
+    }
+
+    fun createRenderersFactory(context: Context): DefaultRenderersFactory {
+        val app = context.applicationContext
+        return object : DefaultRenderersFactory(app) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink? {
+                val delegate = super.buildAudioSink(
+                    context,
+                    enableFloatOutput,
+                    enableAudioTrackPlaybackParams
+                ) ?: return null
+                return LiveSafeAudioSink(delegate)
+            }
+        }.setEnableDecoderFallback(true)
     }
 
     fun createMediaSourceFactory(userAgent: String, referrer: String?): DefaultMediaSourceFactory {
@@ -256,6 +278,99 @@ object PlayerHolder {
                 isRecording = KeepAliveService.isRecordingActive,
                 isBgAudio = false
             )
+        }
+    }
+
+    /**
+     * Wraps [AudioSink] so unannounced audio PTS jumps emitted by live IPTV/HLS encoders
+     * resync cleanly without flooding `E/MediaCodecAudioRenderer: Audio sink error`.
+     */
+    private class LiveSafeAudioSink(delegate: AudioSink) : ForwardingAudioSink(delegate) {
+        private var lastDiscontinuityLogMs: Long = 0L
+
+        override fun setListener(listener: AudioSink.Listener) {
+            super.setListener(object : AudioSink.Listener {
+                override fun onPositionDiscontinuity() {
+                    listener.onPositionDiscontinuity()
+                }
+
+                override fun onPositionAdvancing(playoutStartSystemTimeMs: Long) {
+                    listener.onPositionAdvancing(playoutStartSystemTimeMs)
+                }
+
+                override fun onUnderrun(
+                    bufferSize: Int,
+                    bufferSizeMs: Long,
+                    elapsedSinceLastFeedMs: Long
+                ) {
+                    listener.onUnderrun(bufferSize, bufferSizeMs, elapsedSinceLastFeedMs)
+                }
+
+                override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) {
+                    listener.onSkipSilenceEnabledChanged(skipSilenceEnabled)
+                }
+
+                override fun onOffloadBufferEmptying() {
+                    listener.onOffloadBufferEmptying()
+                }
+
+                override fun onOffloadBufferFull() {
+                    listener.onOffloadBufferFull()
+                }
+
+                override fun onAudioSinkError(audioSinkError: Exception) {
+                    if (audioSinkError is AudioSink.UnexpectedDiscontinuityException) {
+                        logDiscontinuityQuietly(audioSinkError)
+                        return
+                    }
+                    listener.onAudioSinkError(audioSinkError)
+                }
+
+                override fun onAudioCapabilitiesChanged() {
+                    listener.onAudioCapabilitiesChanged()
+                }
+
+                override fun onAudioTrackInitialized(audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    listener.onAudioTrackInitialized(audioTrackConfig)
+                }
+
+                override fun onAudioTrackReleased(audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    listener.onAudioTrackReleased(audioTrackConfig)
+                }
+
+                override fun onSilenceSkipped() {
+                    listener.onSilenceSkipped()
+                }
+            })
+        }
+
+        override fun handleBuffer(
+            buffer: ByteBuffer,
+            presentationTimeUs: Long,
+            encodedAccessUnitCount: Int
+        ): Boolean {
+            return try {
+                super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            } catch (e: AudioSink.UnexpectedDiscontinuityException) {
+                logDiscontinuityQuietly(e)
+                super.handleDiscontinuity()
+                try {
+                    super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+                } catch (_: AudioSink.UnexpectedDiscontinuityException) {
+                    true
+                }
+            }
+        }
+
+        private fun logDiscontinuityQuietly(error: AudioSink.UnexpectedDiscontinuityException) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastDiscontinuityLogMs >= 30_000L) {
+                lastDiscontinuityLogMs = now
+                Log.d(
+                    "LiveSafeAudioSink",
+                    "Resynced live audio timestamp discontinuity (${error.actualPresentationTimeUs - error.expectedPresentationTimeUs}us)"
+                )
+            }
         }
     }
 }

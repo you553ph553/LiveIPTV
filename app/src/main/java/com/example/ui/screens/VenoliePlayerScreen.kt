@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
@@ -76,6 +77,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.R
 import com.example.data.SnrtChannels
 import com.example.data.VenolieStreamExtractor
 import com.example.data.VenolieStreamExtractor.StreamFormat
@@ -220,6 +222,7 @@ fun VenoliePlayerScreen(
     var pausedByAudioFocusLoss by remember { mutableStateOf(false) }
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context)
+            .setRenderersFactory(PlayerHolder.createRenderersFactory(context))
             .setAudioAttributes(PlayerHolder.MEDIA_AUDIO_ATTRIBUTES, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -343,14 +346,28 @@ fun VenoliePlayerScreen(
     LaunchedEffect(isPlayerReady, nativeState?.channelName) {
         val chName = nativeState?.channelName ?: return@LaunchedEffect
         if (!isPlayerReady) return@LaunchedEffect
-        delay(2_200L)
-        if (exoPlayer.playWhenReady) {
-            LivePreviewStore.captureFromPlayerView(
-                context = context,
-                playerView = playerViewRef,
-                channelName = chName,
-                force = false
-            )
+        val intervalsMs = longArrayOf(1_200L, 2_500L, 6_000L)
+        for (waitMs in intervalsMs) {
+            delay(waitMs)
+            if (exoPlayer.playWhenReady) {
+                LivePreviewStore.captureFromPlayerView(
+                    context = context,
+                    playerView = playerViewRef,
+                    channelName = chName,
+                    force = true
+                )
+            }
+        }
+        while (true) {
+            delay(12_000L)
+            if (exoPlayer.playWhenReady) {
+                LivePreviewStore.captureFromPlayerView(
+                    context = context,
+                    playerView = playerViewRef,
+                    channelName = chName,
+                    force = false
+                )
+            }
         }
     }
 
@@ -402,7 +419,7 @@ fun VenoliePlayerScreen(
                         .fillMaxSize()
                         .testTag("venolie_exo_player_view"),
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        (LayoutInflater.from(ctx).inflate(R.layout.view_exo_texture_player, null, false) as PlayerView).apply {
                             player = exoPlayer
                             useController = false
                             keepScreenOn = true

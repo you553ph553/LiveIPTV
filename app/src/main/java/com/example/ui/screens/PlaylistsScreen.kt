@@ -61,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -95,6 +97,7 @@ import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 
 private val ThumbBoxShape = RoundedCornerShape(12.dp)
 
@@ -143,6 +146,13 @@ fun PlaylistsScreen(
     var renamePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var deletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var focusedHero by remember { mutableStateOf<HeroFocusSelection?>(null) }
+    val heroPlayFocusRequester = remember { FocusRequester() }
+
+    // Keep initial/return focus on the main hero play button so the left rail stays collapsed.
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { heroPlayFocusRequester.requestFocus() }
+    }
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -396,7 +406,8 @@ fun PlaylistsScreen(
                                         }
                                     }
                                 },
-                                onOpenAllChannels = onOpenAllChannels
+                                onOpenAllChannels = onOpenAllChannels,
+                                primaryFocusRequester = heroPlayFocusRequester
                             )
 
                             if (isBusy) {
@@ -449,6 +460,8 @@ fun PlaylistsScreen(
                                             entry = entry,
                                             showLogos = showLogos,
                                             hasSnapshot = snap != null,
+                                            previewFile = snap,
+                                            previewVersion = previewVersion,
                                             onFocused = { focusedHero = HeroFocusSelection.Maroc(entry) },
                                             onClick = {
                                                 if (marocBouquet.isNotEmpty()) {

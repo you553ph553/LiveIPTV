@@ -1,8 +1,10 @@
 package com.example.player
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -23,11 +25,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Captures and persists real still-frame JPEG previews directly from live video
- * playback surfaces (SurfaceView via PixelCopy on API 24+, TextureView fallback).
+ * Captures and persists real still-frame JPEG previews directly from live video playback.
  *
- * Previews are stored per channel ID, per normalized channel name (so bouquet cards
- * share the same snapshot), and as `last_preview.jpg` for the Android TV launcher hero.
+ * Primary path: synchronous [TextureView.getBitmap] (instant, immune to release/stop races
+ * and hardware overlay restrictions on TV boxes & emulators), encoding JPEG off the main thread.
+ * Fallback path: [PixelCopy.request] on [SurfaceView] (API 24+) with window-level retry.
  */
 object LivePreviewStore {
 
@@ -41,9 +43,9 @@ object LivePreviewStore {
 
     private const val MAX_WIDTH = 960
     private const val MAX_HEIGHT = 540
-    private const val JPEG_QUALITY = 84
-    private const val MIN_FILE_BYTES = 2_048L
-    private const val MIN_CAPTURE_INTERVAL_MS = 1_200L
+    private const val JPEG_QUALITY = 85
+    private const val MIN_FILE_BYTES = 1_536L
+    private const val MIN_CAPTURE_INTERVAL_MS = 1_000L
 
     private val _previewVersion = MutableStateFlow(0L)
     val previewVersion: StateFlow<Long> = _previewVersion.asStateFlow()
@@ -127,9 +129,9 @@ object LivePreviewStore {
     }
 
     /**
-     * Captures the currently displayed video frame from [playerView] asynchronously.
-     * Safe to call from the main thread; silently skips black/blank frames and throttles
-     * duplicate captures unless [force] is true.
+     * Captures the currently displayed video frame from [playerView].
+     * For [TextureView] (preferred), the bitmap is grabbed synchronously before the player
+     * can release or swap surfaces, then compressed & persisted asynchronously.
      */
     fun captureFromPlayerView(
         context: Context,
@@ -143,7 +145,10 @@ object LivePreviewStore {
     ) {
         val view = playerView ?: return
         val appContext = context.applicationContext
-        val surfaceView = view.videoSurfaceView ?: return
+        val surfaceView = view.videoSurfaceView ?: run {
+            Log.d(TAG, "No videoSurfaceView on PlayerView for $channelName")
+            return
+        }
 
         val throttleKey = buildString {
             append(channelId ?: -1L)
@@ -153,12 +158,21 @@ object LivePreviewStore {
         val now = System.currentTimeMillis()
         val prev = lastCaptureTimeByKey[throttleKey] ?: 0L
         if (!force && now - prev < MIN_CAPTURE_INTERVAL_MS) return
-        if (!captureInFlight.compareAndSet(false, true)) return
 
-        val srcW = if (videoWidth > 0) videoWidth else surfaceView.width
-        val srcH = if (videoHeight > 0) videoHeight else surfaceView.height
+        val srcW = when {
+            videoWidth > 0 -> videoWidth
+            surfaceView.width > 0 -> surfaceView.width
+            view.width > 0 -> view.width
+            else -> 0
+        }
+        val srcH = when {
+            videoHeight > 0 -> videoHeight
+            surfaceView.height > 0 -> surfaceView.height
+            view.height > 0 -> view.height
+            else -> 0
+        }
         if (srcW < 64 || srcH < 64) {
-            captureInFlight.set(false)
+            Log.d(TAG, "Skipping capture due to tiny video size ${srcW}x$srcH for $channelName")
             return
         }
 
@@ -171,59 +185,19 @@ object LivePreviewStore {
         val targetH = max(90, (srcH * scale).roundToInt())
 
         when (surfaceView) {
-            is SurfaceView -> {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !surfaceView.holder.surface.isValid) {
-                    captureInFlight.set(false)
-                    return
-                }
-                val bitmap = runCatching {
-                    Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                }.getOrNull()
-                if (bitmap == null) {
-                    captureInFlight.set(false)
-                    return
-                }
-                val handler = getWorkerHandler()
-                val requested = runCatching {
-                    PixelCopy.request(
-                        surfaceView,
-                        bitmap,
-                        { copyResult ->
-                            try {
-                                if (copyResult == PixelCopy.SUCCESS) {
-                                    saveBitmapIfValid(
-                                        context = appContext,
-                                        bitmap = bitmap,
-                                        channelId = channelId,
-                                        channelName = channelName,
-                                        throttleKey = throttleKey,
-                                        onSaved = onSaved
-                                    )
-                                } else {
-                                    Log.d(TAG, "PixelCopy skipped with status=$copyResult")
-                                }
-                            } finally {
-                                if (!bitmap.isRecycled) bitmap.recycle()
-                                captureInFlight.set(false)
-                            }
-                        },
-                        handler
-                    )
-                    true
-                }.getOrDefault(false)
-                if (!requested) {
-                    if (!bitmap.isRecycled) bitmap.recycle()
-                    captureInFlight.set(false)
-                }
-            }
             is TextureView -> {
                 if (!surfaceView.isAvailable) {
-                    captureInFlight.set(false)
+                    Log.d(TAG, "TextureView not available for $channelName")
                     return
                 }
+                // Grab bitmap synchronously while the texture is guaranteed live (even during exit!)
                 val bitmap = runCatching { surfaceView.getBitmap(targetW, targetH) }.getOrNull()
                 if (bitmap == null) {
-                    captureInFlight.set(false)
+                    Log.w(TAG, "TextureView.getBitmap returned null for $channelName")
+                    return
+                }
+                if (!force && !captureInFlight.compareAndSet(false, true)) {
+                    if (!bitmap.isRecycled) bitmap.recycle()
                     return
                 }
                 getWorkerHandler().post {
@@ -242,9 +216,125 @@ object LivePreviewStore {
                     }
                 }
             }
-            else -> {
-                captureInFlight.set(false)
+            is SurfaceView -> {
+                if (!captureInFlight.compareAndSet(false, true)) return
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !surfaceView.holder.surface.isValid) {
+                    captureInFlight.set(false)
+                    return
+                }
+                val bitmap = runCatching {
+                    Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                }.getOrNull()
+                if (bitmap == null) {
+                    captureInFlight.set(false)
+                    return
+                }
+                val handler = getWorkerHandler()
+                val requested = runCatching {
+                    PixelCopy.request(
+                        surfaceView,
+                        bitmap,
+                        { copyResult ->
+                            if (copyResult == PixelCopy.SUCCESS && !isMostlyBlankFrame(bitmap)) {
+                                try {
+                                    saveBitmapIfValid(
+                                        context = appContext,
+                                        bitmap = bitmap,
+                                        channelId = channelId,
+                                        channelName = channelName,
+                                        throttleKey = throttleKey,
+                                        onSaved = onSaved
+                                    )
+                                } finally {
+                                    if (!bitmap.isRecycled) bitmap.recycle()
+                                    captureInFlight.set(false)
+                                }
+                            } else {
+                                Log.d(TAG, "SurfaceView PixelCopy status=$copyResult, trying window fallback for $channelName")
+                                tryWindowFallback(
+                                    activity = context as? Activity,
+                                    appContext = appContext,
+                                    view = surfaceView,
+                                    bitmap = bitmap,
+                                    channelId = channelId,
+                                    channelName = channelName,
+                                    throttleKey = throttleKey,
+                                    handler = handler,
+                                    onSaved = onSaved
+                                )
+                            }
+                        },
+                        handler
+                    )
+                    true
+                }.getOrDefault(false)
+                if (!requested) {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                    captureInFlight.set(false)
+                }
             }
+            else -> {
+                Log.d(TAG, "Unsupported videoSurfaceView type: ${surfaceView.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun tryWindowFallback(
+        activity: Activity?,
+        appContext: Context,
+        view: android.view.View,
+        bitmap: Bitmap,
+        channelId: Long?,
+        channelName: String?,
+        throttleKey: String,
+        handler: Handler,
+        onSaved: ((File) -> Unit)?
+    ) {
+        val window = activity?.window
+        if (window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            captureInFlight.set(false)
+            return
+        }
+        val location = IntArray(2)
+        view.getLocationInWindow(location)
+        val rect = Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+        if (rect.width() < 64 || rect.height() < 64) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            captureInFlight.set(false)
+            return
+        }
+        val requested = runCatching {
+            PixelCopy.request(
+                window,
+                rect,
+                bitmap,
+                { res ->
+                    try {
+                        if (res == PixelCopy.SUCCESS) {
+                            saveBitmapIfValid(
+                                context = appContext,
+                                bitmap = bitmap,
+                                channelId = channelId,
+                                channelName = channelName,
+                                throttleKey = throttleKey,
+                                onSaved = onSaved
+                            )
+                        } else {
+                            Log.w(TAG, "Window PixelCopy fallback failed status=$res for $channelName")
+                        }
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                        captureInFlight.set(false)
+                    }
+                },
+                handler
+            )
+            true
+        }.getOrDefault(false)
+        if (!requested) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            captureInFlight.set(false)
         }
     }
 
@@ -257,7 +347,7 @@ object LivePreviewStore {
         onSaved: ((File) -> Unit)?
     ) {
         if (isMostlyBlankFrame(bitmap)) {
-            Log.d(TAG, "Skipping blank/solid frame for $channelName")
+            Log.d(TAG, "Skipping solid/blank frame for $channelName")
             return
         }
 
@@ -320,6 +410,7 @@ object LivePreviewStore {
             }
             .apply()
 
+        Log.i(TAG, "Saved live preview (${saved.length()}B) for $channelName (id=$channelId)")
         _previewVersion.value = now
         onSaved?.invoke(saved)
     }
@@ -328,7 +419,7 @@ object LivePreviewStore {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 16 || h < 16) return true
-        val steps = 5
+        val steps = 6
         var sum = 0.0
         var minLum = 255.0
         var maxLum = 0.0
@@ -347,6 +438,7 @@ object LivePreviewStore {
         }
         val avg = sum / count.coerceAtLeast(1)
         val range = maxLum - minLum
-        return (avg < 8.5 && range < 14.0) || (avg > 248.0 && range < 4.0)
+        // Discard only truly dead solid-black or pure-white flash frames
+        return (avg < 3.5 && range < 6.0) || (avg > 250.0 && range < 3.0)
     }
 }

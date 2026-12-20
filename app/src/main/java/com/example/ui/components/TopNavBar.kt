@@ -112,9 +112,17 @@ fun TvSideNavScaffold(
     val palette = LocalAppColors.current
     val railHoverSource = remember { MutableInteractionSource() }
     val isRailHovered by railHoverSource.collectIsHoveredAsState()
-    var isRailFocused by remember { mutableStateOf(false) }
+    var railOpenedByFocus by remember { mutableStateOf(false) }
+    var allowFocusExpand by remember { mutableStateOf(false) }
 
-    val isExpanded = isRailFocused || isRailHovered
+    LaunchedEffect(activeTab) {
+        allowFocusExpand = false
+        railOpenedByFocus = false
+        delay(500L)
+        allowFocusExpand = true
+    }
+
+    val isExpanded = isRailHovered || railOpenedByFocus
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompact = maxWidth < 540.dp
@@ -182,7 +190,11 @@ fun TvSideNavScaffold(
                 .zIndex(10f)
                 .hoverable(railHoverSource)
                 .onFocusChanged { focusState ->
-                    isRailFocused = focusState.hasFocus
+                    railOpenedByFocus = if (focusState.hasFocus) {
+                        allowFocusExpand
+                    } else {
+                        false
+                    }
                 }
         )
     }

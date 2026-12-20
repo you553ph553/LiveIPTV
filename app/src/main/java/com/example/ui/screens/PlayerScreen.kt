@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -766,9 +767,18 @@ fun PlayerScreen(
         if (!isPlayerReady || playbackError != null || currentVideoWidth <= 0 || currentVideoHeight <= 0) {
             return@LaunchedEffect
         }
-        delay(2_200L)
-        if (exoPlayer.playWhenReady && playbackError == null) {
-            captureCurrentFrame(force = false)
+        val intervalsMs = longArrayOf(1_200L, 2_500L, 6_000L)
+        for (waitMs in intervalsMs) {
+            delay(waitMs)
+            if (exoPlayer.playWhenReady && playbackError == null) {
+                captureCurrentFrame(force = true)
+            }
+        }
+        while (true) {
+            delay(12_000L)
+            if (exoPlayer.playWhenReady && playbackError == null) {
+                captureCurrentFrame(force = false)
+            }
         }
     }
 
@@ -896,7 +906,7 @@ fun PlayerScreen(
     ) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                (LayoutInflater.from(ctx).inflate(R.layout.view_exo_texture_player, null, false) as PlayerView).apply {
                     player = exoPlayer
                     this.resizeMode = resizeMode
                     setKeepContentOnPlayerReset(true)
@@ -1837,6 +1847,7 @@ fun RecordingPlayerScreen(
             .setBackBuffer(0, false)
             .build()
         ExoPlayer.Builder(context)
+            .setRenderersFactory(PlayerHolder.createRenderersFactory(context))
             .setLoadControl(loadControl)
             .build()
             .apply {
