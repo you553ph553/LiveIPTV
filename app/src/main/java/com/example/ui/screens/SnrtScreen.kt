@@ -158,7 +158,7 @@ fun SnrtScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "SNRT Maroc",
+                                text = "Maroc",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
@@ -571,7 +571,7 @@ private fun SnrtChannelCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "HLS direct • SNRT",
+                        text = "HLS direct • Maroc",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                         maxLines = 1

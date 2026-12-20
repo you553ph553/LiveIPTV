@@ -231,7 +231,7 @@ fun PlaylistsScreen(
                                                 .background(LiveEmerald, CircleShape)
                                         )
                                         Text(
-                                            text = "SNRT Maroc — Direct",
+                                            text = "Maroc",
                                             style = MaterialTheme.typography.titleLarge,
                                             color = TextPrimary
                                         )

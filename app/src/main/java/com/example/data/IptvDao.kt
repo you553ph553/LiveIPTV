@@ -12,6 +12,23 @@ data class GroupCountRow(
     val count: Int
 )
 
+private const val DEFAULT_CHANNEL_PRIORITY_ORDER =
+    "CASE " +
+        "WHEN LOWER(name) = 'al aoula' OR tvgId LIKE 'AlAoula%' OR streamUrl LIKE '%73_aloula%' THEN 0 " +
+        "WHEN LOWER(name) = '2m' OR LOWER(name) LIKE '2m (%' OR tvgId LIKE '2M.ma%' THEN 1 " +
+        "WHEN tvgId = '2MMonde.ma@SD' OR LOWER(name) LIKE '2m monde (360%' THEN 2 " +
+        "WHEN tvgId = '2MMonde.ma@Plus1' OR LOWER(name) LIKE '2m monde +1%' THEN 3 " +
+        "WHEN LOWER(name) LIKE '2m monde%' OR tvgId LIKE '2MMonde%' THEN 4 " +
+        "WHEN LOWER(name) = 'arryadia' OR tvgId LIKE 'Arryadia%' OR streamUrl LIKE '%73_arryadia%' THEN 5 " +
+        "WHEN LOWER(name) = 'athaqafia' OR tvgId LIKE 'Athaqafia%' OR streamUrl LIKE '%73_arrabia%' THEN 6 " +
+        "WHEN LOWER(name) = 'al maghribia' OR tvgId LIKE 'AlMaghribia%' OR streamUrl LIKE '%73_almaghribia%' THEN 7 " +
+        "WHEN LOWER(name) = 'assadissa' OR tvgId LIKE 'Assadissa%' OR streamUrl LIKE '%73_assadissa%' THEN 8 " +
+        "WHEN LOWER(name) = 'tamazight' OR tvgId LIKE 'Tamazight%' OR streamUrl LIKE '%73_tamazight%' THEN 9 " +
+        "WHEN LOWER(name) = 'laayoune' OR tvgId LIKE 'Laayoune%' OR streamUrl LIKE '%73_laayoune%' THEN 10 " +
+        "WHEN groupTitle IN ('Maroc', 'SNRT Maroc') THEN 11 " +
+        "ELSE 100 " +
+        "END ASC, playlistId ASC, position ASC"
+
 @Dao
 interface IptvDao {
 
@@ -79,7 +96,11 @@ interface IptvDao {
         limit: Int
     ): List<ChannelEntity>
 
-    @Query("SELECT groupTitle, COUNT(*) AS count FROM channels GROUP BY groupTitle ORDER BY groupTitle COLLATE NOCASE ASC")
+    @Query(
+        "SELECT groupTitle, COUNT(*) AS count FROM channels " +
+            "GROUP BY groupTitle " +
+            "ORDER BY CASE WHEN groupTitle IN ('Maroc', 'SNRT Maroc') THEN 0 ELSE 1 END ASC, groupTitle COLLATE NOCASE ASC"
+    )
     fun observeAllGroupCounts(): Flow<List<GroupCountRow>>
 
     @Query("SELECT COUNT(*) FROM channels")
@@ -93,7 +114,7 @@ interface IptvDao {
             "WHERE (:favoritesOnly = 0 OR isFavorite = 1) " +
             "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
             "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
-            "ORDER BY playlistId ASC, position ASC LIMIT :limit"
+            "ORDER BY $DEFAULT_CHANNEL_PRIORITY_ORDER LIMIT :limit"
     )
     fun observeAllFilteredChannels(
         groupFilter: String?,
@@ -119,7 +140,7 @@ interface IptvDao {
             "WHERE (:favoritesOnly = 0 OR isFavorite = 1) " +
             "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
             "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
-            "ORDER BY playlistId ASC, position ASC LIMIT :limit"
+            "ORDER BY $DEFAULT_CHANNEL_PRIORITY_ORDER LIMIT :limit"
     )
     suspend fun getAllFilteredChannelsLimited(
         groupFilter: String?,
@@ -141,10 +162,10 @@ interface IptvDao {
     )
     fun observeFilteredFavoriteChannelsCount(query: String): Flow<Int>
 
-    @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
+    @Query("SELECT * FROM channels ORDER BY $DEFAULT_CHANNEL_PRIORITY_ORDER LIMIT 1")
     fun observeFirstChannel(): Flow<ChannelEntity?>
 
-    @Query("SELECT * FROM channels ORDER BY playlistId ASC, position ASC LIMIT 1")
+    @Query("SELECT * FROM channels ORDER BY $DEFAULT_CHANNEL_PRIORITY_ORDER LIMIT 1")
     suspend fun getFirstChannel(): ChannelEntity?
 
     @Query("SELECT EXISTS(SELECT 1 FROM channels)")

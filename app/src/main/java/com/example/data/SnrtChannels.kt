@@ -43,9 +43,9 @@ import java.util.concurrent.ConcurrentHashMap
 object SnrtChannels {
 
     const val TAG = "SnrtChannels"
-    const val GROUP_NAME = "SNRT Maroc"
+    const val GROUP_NAME = "Maroc"
     const val PLAYLIST_SOURCE = "liveiptv://default/snrt_maroc"
-    const val PLAYLIST_NAME = "SNRT Maroc (Direct)"
+    const val PLAYLIST_NAME = "Maroc"
 
     const val LOCAL_ASSET_NAME = "snrt_channels.json"
     const val BASE_STREAM_PREFIX = "https://cdn.live.easybroadcast.io/abr_corp/"
