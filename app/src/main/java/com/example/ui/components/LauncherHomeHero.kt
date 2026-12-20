@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -12,7 +13,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,7 +43,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +58,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -68,14 +74,29 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelEntity
-import com.example.data.SnrtChannels
+import com.example.data.MarocBouquetEntry
+import com.example.ui.screens.BrandChannelBadge
 import com.example.ui.screens.ChannelThumbBox
-import com.example.ui.screens.SnrtChannelBadge
 import com.example.ui.theme.LocalAppColors
+import kotlinx.coroutines.delay
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val LauncherTileShape = RoundedCornerShape(18.dp)
 private val LauncherLogoTileShape = RoundedCornerShape(20.dp)
+
+@Immutable
+data class QuickJumpPill(
+    val id: String,
+    val label: String,
+    val badge: String? = null,
+    val icon: ImageVector,
+    val accent: Color,
+    val testTag: String,
+    val onClick: () -> Unit
+)
 
 @Composable
 fun rememberPreviewImageRequest(previewFile: File?, previewVersion: Long): ImageRequest? {
@@ -95,14 +116,16 @@ fun rememberPreviewImageRequest(previewFile: File?, previewVersion: Long): Image
 
 /**
  * Full-bleed Google TV / Android TV Launcher ambient hero backdrop.
- * Renders the real captured live stream frame for the focused or last watched channel,
- * crossfading gracefully and blending seamlessly into the page background below.
+ * Features a floating top wordmark + live clock bar, animated channel-colored ambient glow,
+ * and crossfaded real captured live stream frame for the focused or last watched channel.
  */
 @Composable
 fun LauncherAmbientHero(
     kicker: String,
+    qualityTag: String?,
     title: String,
     subtitle: String,
+    accentColor: Color,
     logoUrl: String?,
     logoChannelName: String?,
     logoGroup: String?,
@@ -119,7 +142,29 @@ fun LauncherAmbientHero(
     val palette = LocalAppColors.current
     var btnFocused by remember { mutableStateOf(false) }
     var gridBtnFocused by remember { mutableStateOf(false) }
+    var clockTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            clockTickMs = System.currentTimeMillis()
+        }
+    }
+
+    val timeLabel = remember(clockTickMs / 60_000L) {
+        SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(clockTickMs))
+    }
+    val dateLabel = remember(clockTickMs / 3_600_000L) {
+        SimpleDateFormat("EEE d MMM", Locale.FRANCE)
+            .format(Date(clockTickMs))
+            .replaceFirstChar { it.titlecase(Locale.FRANCE) }
+    }
+
+    val animatedAccent by animateColorAsState(
+        targetValue = accentColor,
+        animationSpec = tween(durationMillis = 520),
+        label = "hero_ambient_accent"
+    )
     val primaryScale by animateFloatAsState(
         targetValue = if (btnFocused) 1.05f else 1f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
@@ -140,28 +185,45 @@ fun LauncherAmbientHero(
     }
 
     val leftScrim = remember(palette.background, palette.isDark) {
-        val solid = if (palette.isDark) palette.background else Color(0xFF0A1120)
+        val solid = if (palette.isDark) palette.background else Color(0xFF09101E)
         Brush.horizontalGradient(
-            0.0f to solid.copy(alpha = if (palette.isDark) 0.96f else 0.88f),
-            0.40f to solid.copy(alpha = if (palette.isDark) 0.82f else 0.68f),
-            0.70f to solid.copy(alpha = 0.28f),
+            0.0f to solid.copy(alpha = if (palette.isDark) 0.96f else 0.90f),
+            0.40f to solid.copy(alpha = if (palette.isDark) 0.80f else 0.66f),
+            0.72f to solid.copy(alpha = 0.24f),
             1.0f to Color.Transparent
+        )
+    }
+
+    val topScrim = remember {
+        Brush.verticalGradient(
+            0.0f to Color(0xA6050912),
+            0.42f to Color.Transparent
         )
     }
 
     val bottomFade = remember(palette.background) {
         Brush.verticalGradient(
-            0.0f to Color.Black.copy(alpha = 0.22f),
-            0.48f to Color.Transparent,
-            0.78f to palette.background.copy(alpha = 0.68f),
+            0.0f to Color.Transparent,
+            0.52f to Color.Transparent,
+            0.80f to palette.background.copy(alpha = 0.72f),
             1.0f to palette.background
+        )
+    }
+
+    val accentGlow = remember(animatedAccent) {
+        Brush.radialGradient(
+            colors = listOf(
+                animatedAccent.copy(alpha = 0.34f),
+                animatedAccent.copy(alpha = 0.09f),
+                Color.Transparent
+            )
         )
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(292.dp)
+            .height(332.dp)
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
     ) {
         val isCompact = maxWidth < 600.dp
@@ -169,7 +231,7 @@ fun LauncherAmbientHero(
         // Crossfaded real live-stream still frame or aurora fallback
         Crossfade(
             targetState = snapshotKey,
-            animationSpec = tween(durationMillis = 480),
+            animationSpec = tween(durationMillis = 520),
             label = "hero_snapshot_crossfade",
             modifier = Modifier.fillMaxSize()
         ) { key ->
@@ -191,7 +253,12 @@ fun LauncherAmbientHero(
             }
         }
 
-        // Smooth ambient fade scrims (Google TV style)
+        // Dynamic ambient brand tint matching the focused channel
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(accentGlow)
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -200,8 +267,96 @@ fun LauncherAmbientHero(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(topScrim)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
                 .background(bottomFade)
         )
+
+        // Floating ambient top bar (Google TV style wordmark + live clock)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(
+                    start = if (isCompact) 20.dp else 28.dp,
+                    end = if (isCompact) 20.dp else 32.dp,
+                    top = 18.dp
+                )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = animatedAccent.copy(alpha = 0.88f),
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = AppIcons.LiveTv,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Live IPTV",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                if (!isCompact) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0x66060D1B),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(Color(0xFF34D399), CircleShape)
+                            )
+                            Text(
+                                text = "DIRECT",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.9.sp,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                if (!isCompact) {
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                }
+            }
+        }
 
         // Foreground editorial block
         Column(
@@ -211,21 +366,21 @@ fun LauncherAmbientHero(
                 .padding(
                     start = if (isCompact) 20.dp else 28.dp,
                     end = if (isCompact) 20.dp else 32.dp,
-                    top = 20.dp,
-                    bottom = 30.dp
+                    top = 64.dp,
+                    bottom = 34.dp
                 )
         ) {
-            // Top subtle status pill
+            // Status + quality metadata pills
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0x99060D1B),
+                    color = Color(0xAA060D1B),
                     border = BorderStroke(
                         1.dp,
-                        if (hasRealSnapshot) Color(0x8834D399) else Color(0x6656A8FF)
+                        if (hasRealSnapshot) Color(0x9934D399) else animatedAccent.copy(alpha = 0.70f)
                     )
                 ) {
                     Row(
@@ -237,7 +392,7 @@ fun LauncherAmbientHero(
                             modifier = Modifier
                                 .size(7.dp)
                                 .background(
-                                    if (hasRealSnapshot) Color(0xFF34D399) else Color(0xFF56A8FF),
+                                    if (hasRealSnapshot) Color(0xFF34D399) else animatedAccent,
                                     CircleShape
                                 )
                         )
@@ -247,6 +402,22 @@ fun LauncherAmbientHero(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
                             color = Color.White
+                        )
+                    }
+                }
+
+                if (!qualityTag.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0x88101828),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                    ) {
+                        Text(
+                            text = qualityTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = 0.94f),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -262,13 +433,13 @@ fun LauncherAmbientHero(
             ) {
                 if (hasChannel && showLogos) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xF5F8FAFC),
-                        shadowElevation = 10.dp,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xF8FFFFFF),
+                        shadowElevation = 14.dp,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
                         modifier = Modifier.size(
-                            width = if (isCompact) 72.dp else 94.dp,
-                            height = if (isCompact) 48.dp else 58.dp
+                            width = if (isCompact) 78.dp else 104.dp,
+                            height = if (isCompact) 50.dp else 64.dp
                         )
                     ) {
                         ChannelThumbBox(
@@ -285,7 +456,7 @@ fun LauncherAmbientHero(
                 }
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
@@ -303,14 +474,14 @@ fun LauncherAmbientHero(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFE0E8F5),
+                        color = Color(0xFFE4ECF8),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Action pills (clean Google TV layout)
             Row(
@@ -320,11 +491,11 @@ fun LauncherAmbientHero(
                 Button(
                     onClick = onPrimaryAction,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (btnFocused) Color(0xFF56A8FF) else Color.White,
-                        contentColor = Color(0xFF060B14)
+                        containerColor = if (btnFocused) animatedAccent else Color.White,
+                        contentColor = if (btnFocused) Color.White else Color(0xFF060B14)
                     ),
                     shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 26.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .graphicsLayer {
@@ -351,10 +522,10 @@ fun LauncherAmbientHero(
                     Surface(
                         onClick = onOpenAllChannels,
                         shape = RoundedCornerShape(999.dp),
-                        color = if (gridBtnFocused) Color.White else Color(0x52121A2A),
+                        color = if (gridBtnFocused) Color.White else Color(0x5E121B2C),
                         border = BorderStroke(
                             if (gridBtnFocused) 2.dp else 1.dp,
-                            if (gridBtnFocused) Color.White else Color.White.copy(alpha = 0.28f)
+                            if (gridBtnFocused) Color.White else Color.White.copy(alpha = 0.30f)
                         ),
                         modifier = Modifier
                             .height(48.dp)
@@ -392,12 +563,88 @@ fun LauncherAmbientHero(
 }
 
 /**
- * Logo-first Android TV app-row tile for the Maroc bouquet.
- * Highlights the real channel logo cleanly on a frosted pearl plate over its brand gradient.
+ * Sleek horizontal quick-jump category pill strip directly below the hero.
  */
 @Composable
-fun LauncherSnrtLogoTile(
-    channel: SnrtChannels.SnrtChannel,
+fun LauncherQuickPillsRow(
+    pills: List<QuickJumpPill>,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalAppColors.current
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+        modifier = modifier
+    ) {
+        items(pills, key = { it.id }) { pill ->
+            var isFocused by remember { mutableStateOf(false) }
+            val scale by animateFloatAsState(
+                targetValue = if (isFocused) 1.05f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                label = "quick_pill_scale"
+            )
+            Surface(
+                onClick = pill.onClick,
+                shape = RoundedCornerShape(999.dp),
+                color = if (isFocused) pill.accent else palette.surface.copy(alpha = if (palette.isDark) 0.88f else 0.96f),
+                border = BorderStroke(
+                    if (isFocused) 2.dp else 1.dp,
+                    if (isFocused) Color.White.copy(alpha = 0.85f) else palette.outlineSubtle.copy(alpha = 0.75f)
+                ),
+                shadowElevation = if (isFocused) 10.dp else if (palette.isDark) 0.dp else 2.dp,
+                modifier = Modifier
+                    .height(48.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .testTag(pill.testTag)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    Icon(
+                        imageVector = pill.icon,
+                        contentDescription = null,
+                        tint = if (isFocused) Color.White else pill.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = pill.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isFocused) Color.White else palette.textPrimary,
+                        maxLines = 1
+                    )
+                    if (!pill.badge.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isFocused) Color.White.copy(alpha = 0.24f) else pill.accent.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = pill.badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isFocused) Color.White else pill.accent,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Logo-first Android TV app-row tile for the unified Maroc bouquet (SNRT + 2M variants).
+ */
+@Composable
+fun LauncherMarocTile(
+    entry: MarocBouquetEntry,
     showLogos: Boolean,
     hasSnapshot: Boolean,
     onFocused: () -> Unit,
@@ -406,17 +653,22 @@ fun LauncherSnrtLogoTile(
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
+    val accent = remember(entry.accentColor) {
+        runCatching { Color(android.graphics.Color.parseColor(entry.accentColor)) }
+            .getOrDefault(Color(0xFF1E60D5))
+    }
+
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.07f else 1f,
+        targetValue = if (isFocused) 1.075f else 1f,
         animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
-        label = "launcher_snrt_tile_scale"
+        label = "launcher_maroc_tile_scale"
     )
 
     Column(
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .width(172.dp)
+            .width(178.dp)
             .zIndex(if (isFocused) 3f else 0f)
     ) {
         Surface(
@@ -435,25 +687,31 @@ fun LauncherSnrtLogoTile(
                     scaleY = scale
                 }
                 .shadow(
-                    elevation = if (isFocused) 22.dp else if (palette.isDark) 6.dp else 4.dp,
+                    elevation = if (isFocused) 24.dp else if (palette.isDark) 6.dp else 4.dp,
                     shape = LauncherLogoTileShape,
-                    ambientColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.16f),
-                    spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.16f)
+                    ambientColor = if (isFocused) accent.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.16f),
+                    spotColor = if (isFocused) accent.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.16f)
                 )
                 .onFocusChanged {
                     isFocused = it.isFocused
                     if (it.isFocused) onFocused()
                 }
-                .testTag("home_snrt_${channel.id}")
+                .testTag("home_snrt_${entry.id}")
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                SnrtChannelBadge(
-                    channel = channel,
+                BrandChannelBadge(
+                    idKey = entry.id,
+                    name = entry.name,
+                    initials = entry.initials,
+                    accentColorHex = entry.accentColor,
+                    logoUrl = entry.logoUrl,
+                    tvgId = entry.tvgId,
+                    groupTitle = entry.groupTitle,
                     showLogos = showLogos,
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Crisp live dot badge
+                // Top-left live / quality pill
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = palette.badgeScrim,
@@ -469,10 +727,13 @@ fun LauncherSnrtLogoTile(
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
-                                .background(Color(0xFF34D399), CircleShape)
+                                .background(
+                                    if (hasSnapshot) Color(0xFF34D399) else accent,
+                                    CircleShape
+                                )
                         )
                         Text(
-                            text = if (hasSnapshot) "APERÇU" else "LIVE",
+                            text = if (hasSnapshot) "APERÇU" else entry.qualityTag,
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
@@ -491,7 +752,7 @@ fun LauncherSnrtLogoTile(
                 .padding(horizontal = 4.dp)
         ) {
             Text(
-                text = channel.name,
+                text = entry.name,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
                 color = if (isFocused) palette.textPrimary else palette.textSecondary,
@@ -503,7 +764,7 @@ fun LauncherSnrtLogoTile(
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = palette.broadcastBlue,
+                    tint = accent,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -514,7 +775,7 @@ fun LauncherSnrtLogoTile(
 /**
  * Android TV "Continue Watching" / channel card.
  * When [previewFile] exists and [preferSnapshot] is true, displays the real captured
- * live video frame with the channel logo badge overlaid in the bottom-left corner.
+ * live video frame with a sleek bottom live accent bar and overlaid logo badge.
  */
 @Composable
 fun LauncherChannelCard(
@@ -523,6 +784,7 @@ fun LauncherChannelCard(
     previewFile: File?,
     previewVersion: Long,
     preferSnapshot: Boolean = false,
+    channelNumber: Int? = null,
     cardWidthDp: Int = 228,
     onFocused: () -> Unit,
     onClick: () -> Unit
@@ -568,10 +830,10 @@ fun LauncherChannelCard(
                     scaleY = scale
                 }
                 .shadow(
-                    elevation = if (isFocused) 22.dp else if (palette.isDark) 4.dp else 4.dp,
+                    elevation = if (isFocused) 22.dp else 4.dp,
                     shape = LauncherTileShape,
-                    ambientColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f),
-                    spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f)
+                    ambientColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.44f) else Color.Black.copy(alpha = 0.14f),
+                    spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.44f) else Color.Black.copy(alpha = 0.14f)
                 )
                 .onFocusChanged {
                     isFocused = it.isFocused
@@ -598,11 +860,23 @@ fun LauncherChannelCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp)
+                            .height(60.dp)
                             .align(Alignment.BottomCenter)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color(0xCC060C18))
+                                    listOf(Color.Transparent, Color(0xD8060C18))
+                                )
+                            )
+                    )
+                    // Sleek emerald live edge bar at bottom
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF34D399), Color(0xFF38BDF8))
                                 )
                             )
                     )
@@ -610,12 +884,12 @@ fun LauncherChannelCard(
                     if (showLogos) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xF5FFFFFF),
-                            shadowElevation = 6.dp,
+                            color = Color(0xF8FFFFFF),
+                            shadowElevation = 8.dp,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(10.dp)
-                                .size(width = 58.dp, height = 34.dp)
+                                .padding(start = 10.dp, bottom = 10.dp)
+                                .size(width = 62.dp, height = 36.dp)
                         ) {
                             ChannelThumbBox(
                                 logoUrl = channel.logoUrl,
@@ -632,7 +906,7 @@ fun LauncherChannelCard(
                     // Top-left live snapshot indicator
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xAA070E1C),
+                        color = Color(0xB8070E1C),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
@@ -664,7 +938,7 @@ fun LauncherChannelCard(
                             .fillMaxSize()
                             .padding(14.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xF5F8FAFC))
+                            .background(Color(0xF7FFFFFF))
                     ) {
                         ChannelThumbBox(
                             logoUrl = if (showLogos) channel.logoUrl else null,
@@ -676,6 +950,24 @@ fun LauncherChannelCard(
                                 .fillMaxSize()
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
+                    }
+                    if (channelNumber != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.badgeScrim,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = "%02d".format(channelNumber),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
 
@@ -764,7 +1056,7 @@ fun LauncherSeeAllCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1f,
+        targetValue = if (isFocused) 1.055f else 1f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "launcher_see_all_scale"
     )

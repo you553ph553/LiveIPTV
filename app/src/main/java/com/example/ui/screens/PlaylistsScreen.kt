@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,14 +78,18 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.data.ChannelLogoResolver
+import com.example.data.MarocBouquetBuilder
+import com.example.data.MarocBouquetEntry
 import com.example.data.PlaylistEntity
 import com.example.data.SnrtChannels
 import com.example.player.LivePreviewStore
 import com.example.ui.components.AppIcons
 import com.example.ui.components.LauncherAmbientHero
 import com.example.ui.components.LauncherChannelCard
+import com.example.ui.components.LauncherMarocTile
+import com.example.ui.components.LauncherQuickPillsRow
 import com.example.ui.components.LauncherSeeAllCard
-import com.example.ui.components.LauncherSnrtLogoTile
+import com.example.ui.components.QuickJumpPill
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.LocalAppColors
@@ -95,7 +100,7 @@ private val ThumbBoxShape = RoundedCornerShape(12.dp)
 
 private sealed interface HeroFocusSelection {
     data class Entity(val channel: ChannelEntity) : HeroFocusSelection
-    data class Snrt(val channel: SnrtChannels.SnrtChannel) : HeroFocusSelection
+    data class Maroc(val entry: MarocBouquetEntry) : HeroFocusSelection
 }
 
 @Composable
@@ -121,6 +126,8 @@ fun PlaylistsScreen(
     updateBadgeTag: String? = null,
     onClickUpdateBadge: () -> Unit = onNavigateSettings,
     snrtChannels: List<SnrtChannels.SnrtChannel> = emptyList(),
+    marocBouquet: List<MarocBouquetEntry> = emptyList(),
+    onPlayMarocEntry: (MarocBouquetEntry) -> Unit = {},
     onPlaySnrtChannel: (SnrtChannels.SnrtChannel) -> Unit = {},
     onOpenSnrtScreen: () -> Unit = {},
     allChannelCount: Int = 0,
@@ -149,11 +156,21 @@ fun PlaylistsScreen(
         ?: firstChannel
         ?: homeChannelsPreview.firstOrNull()
 
+    val resolvedMarocBouquet = remember(marocBouquet, snrtChannels) {
+        if (marocBouquet.isNotEmpty()) marocBouquet
+        else MarocBouquetBuilder.build(snrtChannels, emptyList())
+    }
+    val primaryMarocBouquet = remember(resolvedMarocBouquet) {
+        resolvedMarocBouquet.filter { !it.optional }
+    }
+
     val totalCount = if (allChannelCount > 0) allChannelCount else playlists.sumOf { it.channelCount }
 
     val heroTitle: String
     val heroSubtitle: String
     val heroKicker: String
+    val heroQualityTag: String?
+    val heroAccentHex: String
     val heroLogoUrl: String?
     val heroLogoName: String?
     val heroLogoGroup: String?
@@ -164,8 +181,8 @@ fun PlaylistsScreen(
             LivePreviewStore.getPreviewFile(context, sel.channel.id, sel.channel.name)
                 ?: if (sel.channel.id == defaultEntity?.id) LivePreviewStore.getLastPreviewFile(context) else null
         }
-        is HeroFocusSelection.Snrt -> {
-            LivePreviewStore.getPreviewFile(context, null, sel.channel.name)
+        is HeroFocusSelection.Maroc -> {
+            LivePreviewStore.getPreviewFile(context, sel.entry.entityId, sel.entry.name)
         }
         null -> {
             if (defaultEntity != null) {
@@ -191,20 +208,24 @@ fun PlaylistsScreen(
                 if (totalCount > 0) append("  •  $totalCount chaînes")
             }
             heroKicker = if (sel.channel.id == recentChannels.firstOrNull()?.id) "REPRENDRE LA LECTURE" else "EN DIRECT"
+            heroQualityTag = MarocBouquetBuilder.qualityTagForName(sel.channel.name, defaultTag = "LIVE")
+            heroAccentHex = MarocBouquetBuilder.accentForChannel(sel.channel.name, "#3B82F6")
             heroLogoUrl = sel.channel.logoUrl
             heroLogoName = sel.channel.name
             heroLogoGroup = sel.channel.groupTitle
             heroLogoTvgId = sel.channel.tvgId
         }
-        is HeroFocusSelection.Snrt -> {
+        is HeroFocusSelection.Maroc -> {
             heroHasChannel = true
-            heroTitle = sel.channel.name
-            heroSubtitle = "${sel.channel.groupTitle}  •  Flux direct HLS"
+            heroTitle = sel.entry.name
+            heroSubtitle = "${sel.entry.groupTitle}  •  Bouquet national en direct"
             heroKicker = "BOUQUET MAROC"
-            heroLogoUrl = sel.channel.logoUrl
-            heroLogoName = sel.channel.name
-            heroLogoGroup = sel.channel.groupTitle
-            heroLogoTvgId = sel.channel.tvgId
+            heroQualityTag = sel.entry.qualityTag
+            heroAccentHex = sel.entry.accentColor
+            heroLogoUrl = sel.entry.logoUrl
+            heroLogoName = sel.entry.name
+            heroLogoGroup = sel.entry.groupTitle
+            heroLogoTvgId = sel.entry.tvgId
         }
         null -> {
             heroHasChannel = defaultEntity != null
@@ -223,10 +244,93 @@ fun PlaylistsScreen(
                 defaultEntity != null -> "EN DIRECT MAINTENANT"
                 else -> "BIENVENUE"
             }
+            heroQualityTag = defaultEntity?.let {
+                MarocBouquetBuilder.qualityTagForName(it.name, defaultTag = "LIVE")
+            }
+            heroAccentHex = defaultEntity?.let {
+                MarocBouquetBuilder.accentForChannel(it.name, "#3B82F6")
+            } ?: "#3B82F6"
             heroLogoUrl = defaultEntity?.logoUrl
             heroLogoName = defaultEntity?.name
             heroLogoGroup = defaultEntity?.groupTitle
             heroLogoTvgId = defaultEntity?.tvgId
+        }
+    }
+
+    val heroAccentColor = remember(heroAccentHex) {
+        runCatching { Color(android.graphics.Color.parseColor(heroAccentHex)) }
+            .getOrDefault(Color(0xFF3B82F6))
+    }
+
+    val quickPills = remember(
+        primaryMarocBouquet.size,
+        totalCount,
+        favoriteChannels.size,
+        playlists.size,
+        palette.liveEmerald,
+        palette.broadcastBlue,
+        palette.favoriteGold,
+        palette.accentIndigo
+    ) {
+        buildList {
+            if (primaryMarocBouquet.isNotEmpty()) {
+                add(
+                    QuickJumpPill(
+                        id = "pill_maroc",
+                        label = "Maroc",
+                        badge = "${primaryMarocBouquet.size}",
+                        icon = AppIcons.LiveTv,
+                        accent = palette.liveEmerald,
+                        testTag = "home_pill_maroc",
+                        onClick = onOpenSnrtScreen
+                    )
+                )
+            }
+            add(
+                QuickJumpPill(
+                    id = "pill_all",
+                    label = "Toutes",
+                    badge = if (totalCount > 0) "$totalCount" else null,
+                    icon = AppIcons.Tv,
+                    accent = palette.broadcastBlue,
+                    testTag = "home_pill_all",
+                    onClick = onOpenAllChannels
+                )
+            )
+            add(
+                QuickJumpPill(
+                    id = "pill_favs",
+                    label = "Favoris",
+                    badge = if (favoriteChannels.isNotEmpty()) "${favoriteChannels.size}" else null,
+                    icon = Icons.Rounded.Star,
+                    accent = palette.favoriteGold,
+                    testTag = "home_pill_favorites",
+                    onClick = onNavigateFavorites
+                )
+            )
+            add(
+                QuickJumpPill(
+                    id = "pill_rec",
+                    label = "Enregistrements",
+                    icon = AppIcons.VideoLibrary,
+                    accent = palette.accentIndigo,
+                    testTag = "home_pill_recordings",
+                    onClick = onNavigateRecordings
+                )
+            )
+            if (playlists.isNotEmpty()) {
+                add(
+                    QuickJumpPill(
+                        id = "pill_sources",
+                        label = "Sources",
+                        badge = "${playlists.size}",
+                        icon = AppIcons.PlaylistPlay,
+                        accent = Color(0xFF0EA5E9),
+                        testTag = "home_pill_sources",
+                        onClick = { showSourcesDialog = true }
+                    )
+                )
+            }
         }
     }
 
@@ -266,8 +370,10 @@ fun PlaylistsScreen(
                         Box(modifier = Modifier.fillMaxWidth()) {
                             LauncherAmbientHero(
                                 kicker = heroKicker,
+                                qualityTag = heroQualityTag,
                                 title = heroTitle,
                                 subtitle = heroSubtitle,
+                                accentColor = heroAccentColor,
                                 logoUrl = heroLogoUrl,
                                 logoChannelName = heroLogoName,
                                 logoGroup = heroLogoGroup,
@@ -280,7 +386,10 @@ fun PlaylistsScreen(
                                 onPrimaryAction = {
                                     when (val sel = focusedHero) {
                                         is HeroFocusSelection.Entity -> onPlayChannel(sel.channel)
-                                        is HeroFocusSelection.Snrt -> onPlaySnrtChannel(sel.channel)
+                                        is HeroFocusSelection.Maroc -> {
+                                            if (marocBouquet.isNotEmpty()) onPlayMarocEntry(sel.entry)
+                                            else sel.entry.snrtChannel?.let(onPlaySnrtChannel)
+                                        }
                                         null -> {
                                             if (defaultEntity != null) onPlayChannel(defaultEntity)
                                             else onNavigateSettings()
@@ -301,20 +410,28 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    // 2. Maroc Logo-First App Row
-                    if (snrtChannels.isNotEmpty()) {
+                    // 1b. Quick-Jump Category Pill Strip
+                    item(key = "quick_pills") {
+                        LauncherQuickPillsRow(
+                            pills = quickPills,
+                            modifier = Modifier
+                                .offset(y = (-14).dp)
+                                .padding(start = 18.dp, end = 24.dp)
+                        )
+                    }
+
+                    // 2. Unified Maroc Bouquet Row (Al Aoula -> 2M -> 2M Monde -> Arryadia -> ...)
+                    if (primaryMarocBouquet.isNotEmpty()) {
                         item(key = "snrt_section") {
-                            val primarySnrt = remember(snrtChannels) {
-                                snrtChannels.filter { !it.optional }
-                            }
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier
-                                    .offset(y = (-12).dp)
+                                    .offset(y = (-10).dp)
                                     .padding(start = 18.dp, end = 24.dp)
                             ) {
                                 HomeSectionHeader(
                                     title = "Maroc",
+                                    subtitle = "Al Aoula, 2M, Arryadia et chaînes nationales en direct",
                                     accentDotColor = palette.liveEmerald,
                                     actionLabel = "Tout voir",
                                     actionTestTag = "open_snrt_screen_button",
@@ -324,16 +441,22 @@ fun PlaylistsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
-                                    items(primarySnrt, key = { "snrt_${it.id}" }) { ch ->
-                                        val snap = remember(ch.name, previewVersion) {
-                                            LivePreviewStore.getPreviewFile(context, null, ch.name)
+                                    items(primaryMarocBouquet, key = { it.id }) { entry ->
+                                        val snap = remember(entry.entityId, entry.name, previewVersion) {
+                                            LivePreviewStore.getPreviewFile(context, entry.entityId, entry.name)
                                         }
-                                        LauncherSnrtLogoTile(
-                                            channel = ch,
+                                        LauncherMarocTile(
+                                            entry = entry,
                                             showLogos = showLogos,
                                             hasSnapshot = snap != null,
-                                            onFocused = { focusedHero = HeroFocusSelection.Snrt(ch) },
-                                            onClick = { onPlaySnrtChannel(ch) }
+                                            onFocused = { focusedHero = HeroFocusSelection.Maroc(entry) },
+                                            onClick = {
+                                                if (marocBouquet.isNotEmpty()) {
+                                                    onPlayMarocEntry(entry)
+                                                } else {
+                                                    entry.snrtChannel?.let(onPlaySnrtChannel)
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -492,7 +615,7 @@ fun PlaylistsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
-                                    items(homeChannelsPreview, key = { "all_${it.id}" }) { ch ->
+                                    itemsIndexed(homeChannelsPreview, key = { _, ch -> "all_${ch.id}" }) { idx, ch ->
                                         val snap = remember(ch.id, ch.name, previewVersion) {
                                             LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
                                         }
@@ -502,7 +625,8 @@ fun PlaylistsScreen(
                                             previewFile = snap,
                                             previewVersion = previewVersion,
                                             preferSnapshot = false,
-                                            cardWidthDp = 198,
+                                            channelNumber = idx + 1,
+                                            cardWidthDp = 202,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
                                         )

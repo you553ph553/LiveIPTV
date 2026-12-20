@@ -15,6 +15,8 @@ import com.example.data.GitHubUpdateManager
 import com.example.data.InstallLaunchStatus
 import com.example.data.IptvDatabase
 import com.example.data.IptvRepository
+import com.example.data.MarocBouquetBuilder
+import com.example.data.MarocBouquetEntry
 import com.example.data.PlaylistEntity
 import com.example.data.RecordingEntity
 import com.example.data.RecordingProgress
@@ -149,6 +151,24 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _snrtChannels = MutableStateFlow<List<SnrtChannels.SnrtChannel>>(SnrtChannels.DEFAULT_CHANNELS)
     val snrtChannels: StateFlow<List<SnrtChannels.SnrtChannel>> = _snrtChannels.asStateFlow()
+
+    private val marocDbChannels: Flow<List<ChannelEntity>> = repository.observeAllFilteredChannels(
+        groupFilter = SnrtChannels.GROUP_NAME,
+        favoritesOnly = false,
+        query = "",
+        limit = 80
+    )
+
+    val marocBouquet: StateFlow<List<MarocBouquetEntry>> = combine(
+        _snrtChannels,
+        marocDbChannels
+    ) { snrtList, dbList ->
+        MarocBouquetBuilder.build(snrtList, dbList)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        MarocBouquetBuilder.build(SnrtChannels.DEFAULT_CHANNELS, emptyList())
+    )
 
     private val _snrtConfigSource = MutableStateFlow("local")
     val snrtConfigSource: StateFlow<String> = _snrtConfigSource.asStateFlow()

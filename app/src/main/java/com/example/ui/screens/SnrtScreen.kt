@@ -74,14 +74,20 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.ChannelLogoResolver
+import com.example.data.MarocBouquetBuilder
+import com.example.data.MarocBouquetEntry
 import com.example.data.SnrtChannels
+import com.example.player.LivePreviewStore
+import com.example.ui.components.rememberPreviewImageRequest
 import com.example.ui.theme.LocalAppColors
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val SnrtCardShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun SnrtScreen(
     channels: List<SnrtChannels.SnrtChannel>,
+    bouquetEntries: List<MarocBouquetEntry> = emptyList(),
     configSource: String,
     isRefreshing: Boolean,
     showLogos: Boolean,
@@ -89,6 +95,7 @@ fun SnrtScreen(
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
     onRefreshConfig: () -> Unit,
+    onPlayMarocEntry: (MarocBouquetEntry) -> Unit = {},
     onPlayChannel: (SnrtChannels.SnrtChannel) -> Unit,
     onOpenVenolieAlAoula: () -> Unit = {},
     onBack: () -> Unit
@@ -101,10 +108,14 @@ fun SnrtScreen(
     var showOptional by remember { mutableStateOf(false) }
     val firstCardFocus = remember { FocusRequester() }
 
-    val primaryCount = remember(channels) { channels.count { !it.optional } }
-    val optionalCount = remember(channels) { channels.count { it.optional } }
-    val visibleChannels = remember(channels, showOptional) {
-        if (showOptional) channels else channels.filter { !it.optional }
+    val resolvedEntries = remember(bouquetEntries, channels) {
+        if (bouquetEntries.isNotEmpty()) bouquetEntries
+        else MarocBouquetBuilder.build(channels, emptyList())
+    }
+    val primaryCount = remember(resolvedEntries) { resolvedEntries.count { !it.optional } }
+    val optionalCount = remember(resolvedEntries) { resolvedEntries.count { it.optional } }
+    val visibleChannels = remember(resolvedEntries, showOptional) {
+        if (showOptional) resolvedEntries else resolvedEntries.filter { !it.optional }
     }
 
     LaunchedEffect(feedbackMessage) {
@@ -371,11 +382,17 @@ fun SnrtScreen(
                     itemsIndexed(
                         items = visibleChannels,
                         key = { _, ch -> ch.id }
-                    ) { index, channel ->
-                        SnrtChannelCard(
-                            channel = channel,
+                    ) { index, entry ->
+                        MarocBouquetCard(
+                            entry = entry,
                             showLogos = showLogos,
-                            onClick = { onPlayChannel(channel) },
+                            onClick = {
+                                if (bouquetEntries.isNotEmpty()) {
+                                    onPlayMarocEntry(entry)
+                                } else {
+                                    entry.snrtChannel?.let(onPlayChannel)
+                                }
+                            },
                             modifier = if (index == 0) {
                                 Modifier.focusRequester(firstCardFocus)
                             } else {
@@ -395,16 +412,41 @@ fun SnrtChannelBadge(
     showLogos: Boolean,
     modifier: Modifier = Modifier
 ) {
+    BrandChannelBadge(
+        idKey = channel.id,
+        name = channel.name,
+        initials = channel.initials,
+        accentColorHex = channel.accentColor,
+        logoUrl = channel.logoUrl,
+        tvgId = channel.tvgId,
+        groupTitle = channel.groupTitle,
+        showLogos = showLogos,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun BrandChannelBadge(
+    idKey: String,
+    name: String,
+    initials: String,
+    accentColorHex: String,
+    logoUrl: String?,
+    tvgId: String?,
+    groupTitle: String,
+    showLogos: Boolean,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
-    val accentColor = remember(channel.accentColor) {
-        runCatching { Color(android.graphics.Color.parseColor(channel.accentColor)) }
+    val accentColor = remember(accentColorHex) {
+        runCatching { Color(android.graphics.Color.parseColor(accentColorHex)) }
             .getOrDefault(Color(0xFF1E60D5))
     }
-    var candidates by remember(channel.id, channel.logoUrl, showLogos) {
+    var candidates by remember(idKey, logoUrl, showLogos) {
         val initial = if (showLogos) {
             buildList {
-                ChannelLogoResolver.normalizeLogoUrl(channel.logoUrl)?.let(::add)
-                ChannelLogoResolver.getCachedLogo(context, channel.name, channel.tvgId)?.let { cached ->
+                ChannelLogoResolver.normalizeLogoUrl(logoUrl)?.let(::add)
+                ChannelLogoResolver.getCachedLogo(context, name, tvgId)?.let { cached ->
                     if (!contains(cached)) add(cached)
                 }
             }
@@ -413,16 +455,16 @@ fun SnrtChannelBadge(
         }
         mutableStateOf<List<String>>(initial)
     }
-    var candidateIdx by remember(channel.id, channel.logoUrl, showLogos) { mutableStateOf(0) }
-    var imageLoaded by remember(channel.id, channel.logoUrl, showLogos) { mutableStateOf(false) }
+    var candidateIdx by remember(idKey, logoUrl, showLogos) { mutableStateOf(0) }
+    var imageLoaded by remember(idKey, logoUrl, showLogos) { mutableStateOf(false) }
 
-    LaunchedEffect(channel.id, channel.logoUrl, showLogos) {
+    LaunchedEffect(idKey, logoUrl, showLogos) {
         if (!showLogos) return@LaunchedEffect
         val resolved = ChannelLogoResolver.resolveLogoCandidates(
             context = context,
-            channelName = channel.name,
-            channelGroup = channel.groupTitle,
-            tvgId = channel.tvgId
+            channelName = name,
+            channelGroup = groupTitle,
+            tvgId = tvgId
         )
         if (resolved.isNotEmpty()) {
             val merged = (candidates + resolved).distinct()
@@ -445,7 +487,7 @@ fun SnrtChannelBadge(
     ) {
         if (!imageLoaded) {
             Text(
-                text = channel.initials,
+                text = initials,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White
@@ -467,29 +509,29 @@ fun SnrtChannelBadge(
                     .padding(10.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
-                        if (imageLoaded) Color(0xF5F8FAFC) else Color.Transparent
+                        if (imageLoaded) Color(0xF7FFFFFF) else Color.Transparent
                     )
             ) {
                 AsyncImage(
                     model = request,
-                    contentDescription = channel.name,
+                    contentDescription = name,
                     contentScale = ContentScale.Fit,
                     onSuccess = {
                         imageLoaded = true
                         ChannelLogoResolver.rememberWorkingLogo(
                             context = context,
-                            channelName = channel.name,
+                            channelName = name,
                             url = currentLogoUrl,
-                            tvgId = channel.tvgId
+                            tvgId = tvgId
                         )
                     },
                     onError = {
                         imageLoaded = false
                         ChannelLogoResolver.markFailed(
                             context = context,
-                            channelName = channel.name,
+                            channelName = name,
                             url = currentLogoUrl,
-                            tvgId = channel.tvgId
+                            tvgId = tvgId
                         )
                         if (candidateIdx + 1 < candidates.size) {
                             candidateIdx++
@@ -505,20 +547,30 @@ fun SnrtChannelBadge(
 }
 
 @Composable
-private fun SnrtChannelCard(
-    channel: SnrtChannels.SnrtChannel,
+private fun MarocBouquetCard(
+    entry: MarocBouquetEntry,
     showLogos: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val palette = LocalAppColors.current
+    val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
+    val previewFile = remember(entry.entityId, entry.name, previewVersion) {
+        LivePreviewStore.getPreviewFile(context, entry.entityId, entry.name)
+    }
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.045f else 1f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-        label = "snrt_card_scale"
+        label = "maroc_card_scale"
     )
+
+    val accent = remember(entry.accentColor) {
+        runCatching { Color(android.graphics.Color.parseColor(entry.accentColor)) }
+            .getOrDefault(Color(0xFF1E60D5))
+    }
 
     Surface(
         shape = SnrtCardShape,
@@ -537,13 +589,13 @@ private fun SnrtChannelCard(
             .shadow(
                 elevation = if (isFocused) 20.dp else if (palette.isDark) 0.dp else 4.dp,
                 shape = SnrtCardShape,
-                ambientColor = if (isFocused) palette.liveEmerald.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.14f),
-                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f)
+                ambientColor = if (isFocused) accent.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f),
+                spotColor = if (isFocused) accent.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.14f)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .clip(SnrtCardShape)
             .clickable(onClick = onClick)
-            .testTag("snrt_channel_card_${channel.id}")
+            .testTag("snrt_channel_card_${entry.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -551,8 +603,14 @@ private fun SnrtChannelCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             ) {
-                SnrtChannelBadge(
-                    channel = channel,
+                BrandChannelBadge(
+                    idKey = entry.id,
+                    name = entry.name,
+                    initials = entry.initials,
+                    accentColorHex = entry.accentColor,
+                    logoUrl = entry.logoUrl,
+                    tvgId = entry.tvgId,
+                    groupTitle = entry.groupTitle,
                     showLogos = showLogos,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -572,10 +630,13 @@ private fun SnrtChannelCard(
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(Color(0xFF34D399), CircleShape)
+                                .background(
+                                    if (previewFile != null) Color(0xFF34D399) else accent,
+                                    CircleShape
+                                )
                         )
                         Text(
-                            text = if (channel.optional) "OPT." else "LIVE",
+                            text = if (entry.optional) "OPT." else entry.qualityTag,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp,
@@ -620,7 +681,7 @@ private fun SnrtChannelCard(
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = channel.name,
+                    text = entry.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
                     color = palette.textPrimary,
@@ -628,7 +689,7 @@ private fun SnrtChannelCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isFocused) "Regarder en direct • Maroc" else "HLS direct • Maroc",
+                    text = if (isFocused) "Regarder en direct • Maroc" else "${entry.qualityTag} • Maroc",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isFocused) palette.broadcastBlue else palette.textSecondary,
                     maxLines = 1

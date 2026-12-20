@@ -201,6 +201,7 @@ private fun LiveIptvNavHost(
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             val snrtChannels by viewModel.snrtChannels.collectAsStateWithLifecycle()
+            val marocBouquet by viewModel.marocBouquet.collectAsStateWithLifecycle()
             val allChannelCount by viewModel.allChannelCount.collectAsStateWithLifecycle()
             val homeChannelsPreview by viewModel.homeChannelsPreview.collectAsStateWithLifecycle()
 
@@ -239,6 +240,26 @@ private fun LiveIptvNavHost(
                 updateBadgeTag = availableUpdateTag,
                 onClickUpdateBadge = { viewModel.openUpdateDialog(forceCheck = false) },
                 snrtChannels = snrtChannels,
+                marocBouquet = marocBouquet,
+                onPlayMarocEntry = { entry ->
+                    if (entry.entityId != null) {
+                        navController.navigate(
+                            PlayerRoute(
+                                playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                channelId = entry.entityId
+                            )
+                        )
+                    } else if (entry.snrtChannel != null) {
+                        viewModel.openSnrtChannel(entry.snrtChannel) { _, channelId ->
+                            navController.navigate(
+                                PlayerRoute(
+                                    playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                    channelId = channelId
+                                )
+                            )
+                        }
+                    }
+                },
                 onPlaySnrtChannel = { snrtChannel ->
                     viewModel.openSnrtChannel(snrtChannel) { _, channelId ->
                         navController.navigate(
@@ -259,6 +280,7 @@ private fun LiveIptvNavHost(
 
         composable<SnrtRoute> {
             val snrtChannels by viewModel.snrtChannels.collectAsStateWithLifecycle()
+            val marocBouquet by viewModel.marocBouquet.collectAsStateWithLifecycle()
             val configSource by viewModel.snrtConfigSource.collectAsStateWithLifecycle()
             val isRefreshing by viewModel.snrtRefreshing.collectAsStateWithLifecycle()
             val statusMessage by viewModel.snrtStatusMessage.collectAsStateWithLifecycle()
@@ -267,6 +289,7 @@ private fun LiveIptvNavHost(
 
             SnrtScreen(
                 channels = snrtChannels,
+                bouquetEntries = marocBouquet,
                 configSource = configSource,
                 isRefreshing = isRefreshing,
                 showLogos = settings.showLogos,
@@ -274,6 +297,25 @@ private fun LiveIptvNavHost(
                 feedbackMessage = feedbackMessage,
                 onClearFeedback = viewModel::clearFeedback,
                 onRefreshConfig = viewModel::refreshSnrtConfig,
+                onPlayMarocEntry = { entry ->
+                    if (entry.entityId != null) {
+                        navController.navigate(
+                            PlayerRoute(
+                                playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                channelId = entry.entityId
+                            )
+                        )
+                    } else if (entry.snrtChannel != null) {
+                        viewModel.openSnrtChannel(entry.snrtChannel) { _, channelId ->
+                            navController.navigate(
+                                PlayerRoute(
+                                    playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                    channelId = channelId
+                                )
+                            )
+                        }
+                    }
+                },
                 onPlayChannel = { snrtChannel ->
                     viewModel.openSnrtChannel(snrtChannel) { _, channelId ->
                         navController.navigate(
