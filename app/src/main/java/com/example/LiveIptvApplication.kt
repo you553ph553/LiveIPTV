@@ -6,18 +6,25 @@ import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.SvgDecoder
-import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import coil.request.CachePolicy
 import com.example.data.ChannelLogoResolver
 import com.example.data.NetworkClient
 import com.example.player.PlayerHolder
 import com.example.service.KeepAliveService
+import java.util.concurrent.TimeUnit
 
 class LiveIptvApplication : Application(), ImageLoaderFactory {
 
-    /** Compact bounded image cache + shared OkHttp pool with browser headers and SVG support for logo CDNs. */
+    /**
+     * Smooth in-session RAM cache + fresh web fetching (no stale disk cache) with snappy
+     * timeouts and SVG support so channel logos always load from the web without stuttering.
+     */
     override fun newImageLoader(): ImageLoader {
         val imageHttpClient = NetworkClient.okHttp.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request()
                 val host = req.url.host.lowercase()
@@ -44,19 +51,14 @@ class LiveIptvApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizeBytes(6 * 1024 * 1024)
+                    .maxSizeBytes(14 * 1024 * 1024)
                     .build()
             }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("logos"))
-                    .maxSizeBytes(16L * 1024 * 1024)
-                    .build()
-            }
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.DISABLED)
             .allowHardware(true)
             .allowRgb565(true)
             .crossfade(false)
-            .respectCacheHeaders(false)
             .build()
     }
 

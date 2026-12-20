@@ -12,6 +12,7 @@ import com.example.data.AspectMode
 import com.example.data.BufferPreset
 import com.example.data.ChannelEntity
 import com.example.data.GitHubUpdateManager
+import com.example.data.GoogleProfileHelper
 import com.example.data.InstallLaunchStatus
 import com.example.data.IptvDatabase
 import com.example.data.IptvRepository
@@ -818,6 +819,20 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
+    }
+
+    fun setUserProfile(firstName: String, photoUri: String?, isGoogleLinked: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setUserProfile(firstName, photoUri, isGoogleLinked)
+        }
+    }
+
+    fun clearUserProfile() {
+        GoogleProfileHelper.deleteLocalAvatar(getApplication())
+        viewModelScope.launch {
+            GoogleProfileHelper.clearGoogleCredentialState(getApplication())
+            settingsStore.clearUserProfile()
+        }
     }
 
     override fun onCleared() {

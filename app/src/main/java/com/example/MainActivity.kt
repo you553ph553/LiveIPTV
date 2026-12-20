@@ -274,7 +274,12 @@ private fun LiveIptvNavHost(
                     navController.navigate(SnrtRoute)
                 },
                 allChannelCount = allChannelCount,
-                onOpenAllChannels = { navigateToChannelsGrid() }
+                onOpenAllChannels = { navigateToChannelsGrid() },
+                profileFirstName = settings.profileFirstName,
+                profilePhotoUri = settings.profilePhotoUri.ifBlank { null },
+                profileIsGoogleLinked = settings.profileIsGoogleLinked,
+                onSaveUserProfile = viewModel::setUserProfile,
+                onClearUserProfile = viewModel::clearUserProfile
             )
         }
 

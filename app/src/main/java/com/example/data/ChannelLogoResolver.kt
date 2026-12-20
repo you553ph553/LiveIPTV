@@ -26,6 +26,7 @@ import java.io.StringReader
 import java.net.URLEncoder
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Resolves TV channel logos automatically when an M3U entry has no tvg-logo
@@ -44,14 +45,22 @@ object ChannelLogoResolver {
     private const val MAX_CANDIDATES = 10
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lookupSemaphore = Semaphore(permits = 4)
+    private val lookupSemaphore = Semaphore(permits = 6)
     private val iptvOrgMutex = Mutex()
     private val iptvOrgChannelsMutex = Mutex()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
-    private const val MAX_MEMORY_CACHE = 128
+    private val logoHttpClient by lazy {
+        NetworkClient.okHttp.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(9, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private const val MAX_MEMORY_CACHE = 256
     private const val MAX_FAILED_URLS = 400
-    private const val INDEX_TTL_MS = 45_000L
+    private const val INDEX_TTL_MS = 120_000L
 
     private val memoryCache: MutableMap<String, String> = Collections.synchronizedMap(
         object : LinkedHashMap<String, String>(48, 0.75f, true) {
@@ -221,12 +230,6 @@ object ChannelLogoResolver {
         memoryCache[key]?.let { cached ->
             if (!failedUrls.contains(cached)) return cached
         }
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(PREF_KEY_PREFIX + key, null)?.let(::normalizeLogoUrl)
-        if (saved != null && !failedUrls.contains(saved)) {
-            memoryCache[key] = saved
-            return saved
-        }
         return null
     }
 
@@ -240,11 +243,6 @@ object ChannelLogoResolver {
         val normalized = normalizeLogoUrl(url) ?: return
         failedUrls.remove(normalized)
         memoryCache[key] = normalized
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(PREF_KEY_PREFIX + key, normalized)
-            .apply()
     }
 
     fun markFailed(
@@ -258,10 +256,6 @@ object ChannelLogoResolver {
         val key = cacheKey(channelName, tvgId) ?: return
         if (memoryCache[key] == normalized) {
             memoryCache.remove(key)
-        }
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(PREF_KEY_PREFIX + key, null) == normalized) {
-            prefs.edit().remove(PREF_KEY_PREFIX + key).apply()
         }
     }
 
@@ -739,7 +733,7 @@ object ChannelLogoResolver {
                 .header("Accept", accept)
                 .header("Accept-Language", "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7")
                 .build()
-            NetworkClient.okHttp.newCall(req).execute().use { resp ->
+            logoHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val reader = resp.body?.charStream()?.buffered(8192) ?: return@use null
                 reader.use(block)
@@ -910,7 +904,7 @@ object ChannelLogoResolver {
                 .header("Accept-Language", "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7")
             extraHeaders.forEach { (k, v) -> builder.header(k, v) }
 
-            NetworkClient.okHttp.newCall(builder.build()).execute().use { resp ->
+            logoHttpClient.newCall(builder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 resp.body?.string()
             }

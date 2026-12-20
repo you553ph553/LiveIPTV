@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,10 +77,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.data.ChannelLogoResolver
+import com.example.data.GoogleProfileHelper
+import com.example.data.GoogleProfileResult
 import com.example.data.MarocBouquetBuilder
 import com.example.data.MarocBouquetEntry
 import com.example.data.PlaylistEntity
@@ -94,10 +98,12 @@ import com.example.ui.components.LauncherSeeAllCard
 import com.example.ui.components.QuickJumpPill
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
+import com.example.ui.components.UserProfileDialog
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val ThumbBoxShape = RoundedCornerShape(12.dp)
 
@@ -134,24 +140,88 @@ fun PlaylistsScreen(
     onPlaySnrtChannel: (SnrtChannels.SnrtChannel) -> Unit = {},
     onOpenSnrtScreen: () -> Unit = {},
     allChannelCount: Int = 0,
-    onOpenAllChannels: () -> Unit = onNavigateChannels
+    onOpenAllChannels: () -> Unit = onNavigateChannels,
+    profileFirstName: String = "",
+    profilePhotoUri: String? = null,
+    profileIsGoogleLinked: Boolean = false,
+    onSaveUserProfile: (String, String?, Boolean) -> Unit = { _, _, _ -> },
+    onClearUserProfile: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = LocalAppColors.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
 
     var showSourcesDialog by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var isGoogleConnecting by remember { mutableStateOf(false) }
+    var profileStatusMessage by remember { mutableStateOf<String?>(null) }
     var optionsPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var renamePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var deletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var focusedHero by remember { mutableStateOf<HeroFocusSelection?>(null) }
     val heroPlayFocusRequester = remember { FocusRequester() }
 
+    fun launchGoogleSignIn(openDialogOnFallback: Boolean = true) {
+        val activity = GoogleProfileHelper.findActivity(context)
+        if (activity == null) {
+            profileStatusMessage = "Impossible d'ouvrir le sélecteur Google."
+            if (openDialogOnFallback) showProfileDialog = true
+            return
+        }
+        if (!GoogleProfileHelper.isGoogleSignInConfigured()) {
+            profileStatusMessage = null
+            if (openDialogOnFallback) showProfileDialog = true
+            return
+        }
+        isGoogleConnecting = true
+        profileStatusMessage = null
+        scope.launch {
+            val result = GoogleProfileHelper.fetchGoogleProfile(
+                activity = activity,
+                filterByAuthorizedAccounts = false
+            )
+            isGoogleConnecting = false
+            when (result) {
+                is GoogleProfileResult.Success -> {
+                    onSaveUserProfile(result.firstName, result.photoUri, true)
+                    showProfileDialog = false
+                }
+                GoogleProfileResult.Cancelled -> Unit
+                GoogleProfileResult.NoCredential -> {
+                    profileStatusMessage = "Aucun compte Google disponible sur cet appareil."
+                    if (openDialogOnFallback) showProfileDialog = true
+                }
+                GoogleProfileResult.MissingClientId -> {
+                    if (openDialogOnFallback) showProfileDialog = true
+                }
+                is GoogleProfileResult.Error -> {
+                    profileStatusMessage = result.message
+                    if (openDialogOnFallback) showProfileDialog = true
+                }
+            }
+        }
+    }
+
     // Keep initial/return focus on the main hero play button so the left rail stays collapsed.
     LaunchedEffect(Unit) {
         delay(60L)
         runCatching { heroPlayFocusRequester.requestFocus() }
+    }
+
+    // Silently restore an already-authorized Google profile when GOOGLE_WEB_CLIENT_ID is configured.
+    LaunchedEffect(Unit) {
+        if (profileFirstName.isBlank() && GoogleProfileHelper.isGoogleSignInConfigured()) {
+            val activity = GoogleProfileHelper.findActivity(context) ?: return@LaunchedEffect
+            val result = GoogleProfileHelper.fetchGoogleProfile(
+                activity = activity,
+                filterByAuthorizedAccounts = true
+            )
+            if (result is GoogleProfileResult.Success) {
+                onSaveUserProfile(result.firstName, result.photoUri, true)
+            }
+        }
     }
 
     LaunchedEffect(feedbackMessage) {
@@ -407,7 +477,17 @@ fun PlaylistsScreen(
                                     }
                                 },
                                 onOpenAllChannels = onOpenAllChannels,
-                                primaryFocusRequester = heroPlayFocusRequester
+                                primaryFocusRequester = heroPlayFocusRequester,
+                                profileFirstName = profileFirstName,
+                                profilePhotoUri = profilePhotoUri,
+                                onProfileClick = {
+                                    if (profileFirstName.isBlank() && GoogleProfileHelper.isGoogleSignInConfigured()) {
+                                        launchGoogleSignIn(openDialogOnFallback = true)
+                                    } else {
+                                        profileStatusMessage = null
+                                        showProfileDialog = true
+                                    }
+                                }
                             )
 
                             if (isBusy) {
@@ -453,15 +533,9 @@ fun PlaylistsScreen(
                                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
                                     items(primaryMarocBouquet, key = { it.id }) { entry ->
-                                        val snap = remember(entry.entityId, entry.name, previewVersion) {
-                                            LivePreviewStore.getPreviewFile(context, entry.entityId, entry.name)
-                                        }
                                         LauncherMarocTile(
                                             entry = entry,
                                             showLogos = showLogos,
-                                            hasSnapshot = snap != null,
-                                            previewFile = snap,
-                                            previewVersion = previewVersion,
                                             onFocused = { focusedHero = HeroFocusSelection.Maroc(entry) },
                                             onClick = {
                                                 if (marocBouquet.isNotEmpty()) {
@@ -477,7 +551,7 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    // 3. Recently Watched ("Continue Watching" with real captured live frames!)
+                    // 3. Recently Watched (logo-only cards; live preview stays in the top hero)
                     if (recentChannels.isNotEmpty()) {
                         item(key = "recent_section") {
                             Column(
@@ -486,7 +560,7 @@ fun PlaylistsScreen(
                             ) {
                                 HomeSectionHeader(
                                     title = stringResource(R.string.recent_section),
-                                    subtitle = "Aperçu figé de votre dernière session en direct",
+                                    subtitle = "Vos dernières chaînes regardées",
                                     accentDotColor = palette.broadcastBlue
                                 )
                                 LazyRow(
@@ -494,16 +568,10 @@ fun PlaylistsScreen(
                                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
                                     items(recentChannels, key = { "rec_${it.id}" }) { ch ->
-                                        val snap = remember(ch.id, ch.name, previewVersion) {
-                                            LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
-                                        }
                                         LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
-                                            previewFile = snap,
-                                            previewVersion = previewVersion,
-                                            preferSnapshot = true,
-                                            cardWidthDp = 244,
+                                            cardWidthDp = 224,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
                                         )
@@ -549,15 +617,9 @@ fun PlaylistsScreen(
                                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
                                     items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
-                                        val snap = remember(ch.id, ch.name, previewVersion) {
-                                            LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
-                                        }
                                         LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
-                                            previewFile = snap,
-                                            previewVersion = previewVersion,
-                                            preferSnapshot = false,
                                             cardWidthDp = 208,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
@@ -629,15 +691,9 @@ fun PlaylistsScreen(
                                     contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
                                 ) {
                                     itemsIndexed(homeChannelsPreview, key = { _, ch -> "all_${ch.id}" }) { idx, ch ->
-                                        val snap = remember(ch.id, ch.name, previewVersion) {
-                                            LivePreviewStore.getPreviewFile(context, ch.id, ch.name)
-                                        }
                                         LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
-                                            previewFile = snap,
-                                            previewVersion = previewVersion,
-                                            preferSnapshot = false,
                                             channelNumber = idx + 1,
                                             cardWidthDp = 202,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
@@ -717,6 +773,20 @@ fun PlaylistsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
+        )
+    }
+
+    if (showProfileDialog) {
+        UserProfileDialog(
+            initialFirstName = profileFirstName,
+            initialPhotoUri = profilePhotoUri,
+            isGoogleLinked = profileIsGoogleLinked,
+            isGoogleConnecting = isGoogleConnecting,
+            statusMessage = profileStatusMessage,
+            onConnectGoogle = { launchGoogleSignIn(openDialogOnFallback = true) },
+            onSaveProfile = onSaveUserProfile,
+            onDisconnect = onClearUserProfile,
+            onDismiss = { showProfileDialog = false }
         )
     }
 
@@ -974,8 +1044,10 @@ fun ChannelThumbBox(
                     ImageRequest.Builder(context)
                         .data(activeUrl)
                         .size(280, 168)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.DISABLED)
                         .allowHardware(true)
-                        .crossfade(true)
+                        .crossfade(140)
                         .build()
                 }
                 AsyncImage(

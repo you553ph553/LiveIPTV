@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -140,7 +141,10 @@ fun LauncherAmbientHero(
     onPrimaryAction: () -> Unit,
     onOpenAllChannels: () -> Unit,
     modifier: Modifier = Modifier,
-    primaryFocusRequester: FocusRequester? = null
+    primaryFocusRequester: FocusRequester? = null,
+    profileFirstName: String = "",
+    profilePhotoUri: String? = null,
+    onProfileClick: () -> Unit = {}
 ) {
     val palette = LocalAppColors.current
     var btnFocused by remember { mutableStateOf(false) }
@@ -338,7 +342,7 @@ fun LauncherAmbientHero(
                 .background(bottomFade)
         )
 
-        // Floating ambient top bar (Google TV style wordmark + live clock)
+        // Floating ambient top bar (Google TV style user profile avatar + first name & live clock)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -348,33 +352,101 @@ fun LauncherAmbientHero(
                 .padding(
                     start = if (isCompact) 20.dp else 28.dp,
                     end = if (isCompact) 20.dp else 32.dp,
-                    top = 18.dp
+                    top = 14.dp
                 )
         ) {
+            var profileFocused by remember { mutableStateOf(false) }
+            val profileScale by animateFloatAsState(
+                targetValue = if (profileFocused) 1.06f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                label = "profile_pill_scale"
+            )
+            val context = LocalContext.current
+            val displayFirstName = profileFirstName.trim().ifEmpty { "Profil" }
+            val hasPhoto = !profilePhotoUri.isNullOrBlank()
+            val avatarRequest = remember(profilePhotoUri) {
+                if (profilePhotoUri.isNullOrBlank()) null
+                else ImageRequest.Builder(context)
+                    .data(profilePhotoUri)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(160)
+                    .build()
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = animatedAccent.copy(alpha = 0.88f),
-                    modifier = Modifier.size(28.dp)
+                    onClick = onProfileClick,
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (profileFocused) Color(0xCC16243D) else Color(0x70060D1B),
+                    border = BorderStroke(
+                        width = if (profileFocused) 2.dp else 1.dp,
+                        color = if (profileFocused) Color.White else Color.White.copy(alpha = 0.22f)
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .graphicsLayer {
+                            scaleX = profileScale
+                            scaleY = profileScale
+                        }
+                        .onFocusChanged { profileFocused = it.isFocused }
+                        .testTag("home_profile_button")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppIcons.LiveTv,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(start = 6.dp, end = 16.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = animatedAccent.copy(alpha = 0.88f),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.75f)),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            if (hasPhoto && avatarRequest != null) {
+                                AsyncImage(
+                                    model = avatarRequest,
+                                    contentDescription = "Photo de profil de $displayFirstName",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                )
+                            } else if (profileFirstName.isNotBlank()) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Text(
+                                        text = profileFirstName.trim().first().uppercase(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            } else {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = "Connecter le profil Google",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = displayFirstName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Text(
-                    text = "Live IPTV",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+
                 if (!isCompact) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -713,9 +785,6 @@ fun LauncherQuickPillsRow(
 fun LauncherMarocTile(
     entry: MarocBouquetEntry,
     showLogos: Boolean,
-    hasSnapshot: Boolean,
-    previewFile: File? = null,
-    previewVersion: Long = 0L,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -767,64 +836,20 @@ fun LauncherMarocTile(
                 }
                 .testTag("home_snrt_${entry.id}")
         ) {
-            val showRealPreview = previewFile != null && previewFile.exists()
-            val previewRequest = rememberPreviewImageRequest(previewFile, previewVersion)
             Box(modifier = Modifier.fillMaxSize()) {
-                if (showRealPreview && previewRequest != null) {
-                    AsyncImage(
-                        model = previewRequest,
-                        contentDescription = entry.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    0.48f to Color(0x28060B14),
-                                    1.0f to Color(0xCC050912)
-                                )
-                            )
-                    )
-                    if (showLogos) {
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = Color(0xF2FFFFFF),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(7.dp)
-                                .size(width = 56.dp, height = 32.dp)
-                        ) {
-                            ChannelThumbBox(
-                                logoUrl = entry.logoUrl,
-                                channelName = entry.name,
-                                channelGroup = entry.groupTitle,
-                                tvgId = entry.tvgId,
-                                containerColor = Color.Transparent,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                } else {
-                    BrandChannelBadge(
-                        idKey = entry.id,
-                        name = entry.name,
-                        initials = entry.initials,
-                        accentColorHex = entry.accentColor,
-                        logoUrl = entry.logoUrl,
-                        tvgId = entry.tvgId,
-                        groupTitle = entry.groupTitle,
-                        showLogos = showLogos,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                BrandChannelBadge(
+                    idKey = entry.id,
+                    name = entry.name,
+                    initials = entry.initials,
+                    accentColorHex = entry.accentColor,
+                    logoUrl = entry.logoUrl,
+                    tvgId = entry.tvgId,
+                    groupTitle = entry.groupTitle,
+                    showLogos = showLogos,
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                // Top-left live / quality pill
+                // Top-left quality pill (logo-only card — live preview stays in the top hero)
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = palette.badgeScrim,
@@ -840,13 +865,10 @@ fun LauncherMarocTile(
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
-                                .background(
-                                    if (hasSnapshot) Color(0xFF34D399) else accent,
-                                    CircleShape
-                                )
+                                .background(accent, CircleShape)
                         )
                         Text(
-                            text = if (hasSnapshot) "APERÇU" else entry.qualityTag,
+                            text = entry.qualityTag,
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
@@ -886,17 +908,13 @@ fun LauncherMarocTile(
 }
 
 /**
- * Android TV "Continue Watching" / channel card.
- * When [previewFile] exists and [preferSnapshot] is true, displays the real captured
- * live video frame with a sleek bottom live accent bar and overlaid logo badge.
+ * Clean logo-only Android TV channel card used in rows below the hero.
+ * Live stream thumbnail previews appear exclusively in [LauncherAmbientHero].
  */
 @Composable
 fun LauncherChannelCard(
     channel: ChannelEntity,
     showLogos: Boolean,
-    previewFile: File?,
-    previewVersion: Long,
-    preferSnapshot: Boolean = false,
     channelNumber: Int? = null,
     cardWidthDp: Int = 228,
     onFocused: () -> Unit,
@@ -910,9 +928,6 @@ fun LauncherChannelCard(
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "launcher_channel_card_scale"
     )
-
-    val hasSnapshot = previewFile != null && previewFile.exists()
-    val useSnapshot = preferSnapshot && hasSnapshot
 
     val stageBrush = remember(palette.stageIdleTop, palette.stageIdleBottom, palette.isDark) {
         if (palette.isDark) {
@@ -961,126 +976,42 @@ fun LauncherChannelCard(
                     .fillMaxSize()
                     .background(stageBrush)
             ) {
-                if (useSnapshot) {
-                    val req = rememberPreviewImageRequest(previewFile, previewVersion)
-                    AsyncImage(
-                        model = req,
-                        contentDescription = channel.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Bottom dark vignette for overlaid logo badge legibility
-                    Box(
+                // Clean logo-only Android TV card with frosted white plate
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xF7FFFFFF))
+                ) {
+                    ChannelThumbBox(
+                        logoUrl = if (showLogos) channel.logoUrl else null,
+                        channelName = if (showLogos) channel.name else null,
+                        channelGroup = if (showLogos) channel.groupTitle else null,
+                        tvgId = if (showLogos) channel.tvgId else null,
+                        containerColor = Color.Transparent,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(60.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color(0xD8060C18))
-                                )
-                            )
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
-                    // Sleek emerald live edge bar at bottom
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFF34D399), Color(0xFF38BDF8))
-                                )
-                            )
-                    )
-                    // Overlaid real logo badge bottom-left
-                    if (showLogos) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xF8FFFFFF),
-                            shadowElevation = 8.dp,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 10.dp, bottom = 10.dp)
-                                .size(width = 62.dp, height = 36.dp)
-                        ) {
-                            ChannelThumbBox(
-                                logoUrl = channel.logoUrl,
-                                channelName = channel.name,
-                                channelGroup = channel.groupTitle,
-                                tvgId = channel.tvgId,
-                                containerColor = Color.Transparent,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(3.dp)
-                            )
-                        }
-                    }
-                    // Top-left live snapshot indicator
+                }
+                if (channelNumber != null) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xB8070E1C),
+                        color = palette.badgeScrim,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(Color(0xFF34D399), CircleShape)
-                            )
-                            Text(
-                                text = "DERNIÈRE VUE",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                } else {
-                    // Clean logo-first Android TV card with frosted white plate
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(14.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xF7FFFFFF))
-                    ) {
-                        ChannelThumbBox(
-                            logoUrl = if (showLogos) channel.logoUrl else null,
-                            channelName = if (showLogos) channel.name else null,
-                            channelGroup = if (showLogos) channel.groupTitle else null,
-                            tvgId = if (showLogos) channel.tvgId else null,
-                            containerColor = Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        Text(
+                            text = "%02d".format(channelNumber),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
-                    }
-                    if (channelNumber != null) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = palette.badgeScrim,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp)
-                        ) {
-                            Text(
-                                text = "%02d".format(channelNumber),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
                     }
                 }
 

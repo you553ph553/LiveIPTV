@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.ChannelLogoResolver
 import com.example.data.MarocBouquetBuilder
@@ -497,7 +498,9 @@ fun BrandChannelBadge(
             val request = remember(currentLogoUrl) {
                 ImageRequest.Builder(context)
                     .data(currentLogoUrl)
-                    .crossfade(true)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .crossfade(140)
                     .size(280, 168)
                     .allowHardware(true)
                     .build()
@@ -553,12 +556,7 @@ private fun MarocBouquetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val palette = LocalAppColors.current
-    val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
-    val previewFile = remember(entry.entityId, entry.name, previewVersion) {
-        LivePreviewStore.getPreviewFile(context, entry.entityId, entry.name)
-    }
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
@@ -630,10 +628,7 @@ private fun MarocBouquetCard(
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(
-                                    if (previewFile != null) Color(0xFF34D399) else accent,
-                                    CircleShape
-                                )
+                                .background(accent, CircleShape)
                         )
                         Text(
                             text = if (entry.optional) "OPT." else entry.qualityTag,

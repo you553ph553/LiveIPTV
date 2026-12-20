@@ -51,7 +51,10 @@ data class AppSettings(
     val bufferPreset: BufferPreset = BufferPreset.LOW,
     val recLimitMinutes: Int = 0,
     val githubRepo: String = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
-    val themeMode: ThemeMode = ThemeMode.DARK
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val profileFirstName: String = "",
+    val profilePhotoUri: String = "",
+    val profileIsGoogleLinked: Boolean = false
 )
 
 class SettingsStore(private val context: Context) {
@@ -70,6 +73,9 @@ class SettingsStore(private val context: Context) {
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DEFAULT_PLAYLIST_SEEDED_V35 = booleanPreferencesKey("default_playlist_seeded_v35")
+        val PROFILE_FIRST_NAME = stringPreferencesKey("profile_first_name")
+        val PROFILE_PHOTO_URI = stringPreferencesKey("profile_photo_uri")
+        val PROFILE_IS_GOOGLE_LINKED = booleanPreferencesKey("profile_is_google_linked")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -100,7 +106,10 @@ class SettingsStore(private val context: Context) {
             bufferPreset = buffer,
             recLimitMinutes = prefs[Keys.REC_LIMIT_MINUTES] ?: 0,
             githubRepo = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
-            themeMode = themeMode
+            themeMode = themeMode,
+            profileFirstName = prefs[Keys.PROFILE_FIRST_NAME].orEmpty(),
+            profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI].orEmpty(),
+            profileIsGoogleLinked = prefs[Keys.PROFILE_IS_GOOGLE_LINKED] ?: false
         )
     }
 
@@ -159,5 +168,21 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.settingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setUserProfile(firstName: String, photoUri: String?, isGoogleLinked: Boolean) {
+        context.settingsDataStore.edit {
+            it[Keys.PROFILE_FIRST_NAME] = firstName.trim()
+            it[Keys.PROFILE_PHOTO_URI] = photoUri?.trim().orEmpty()
+            it[Keys.PROFILE_IS_GOOGLE_LINKED] = isGoogleLinked
+        }
+    }
+
+    suspend fun clearUserProfile() {
+        context.settingsDataStore.edit {
+            it.remove(Keys.PROFILE_FIRST_NAME)
+            it.remove(Keys.PROFILE_PHOTO_URI)
+            it[Keys.PROFILE_IS_GOOGLE_LINKED] = false
+        }
     }
 }
