@@ -206,31 +206,52 @@ fun ChannelsScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                         }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (state.favoritesOnly) {
-                                    stringResource(R.string.nav_favorites)
-                                } else {
-                                    state.playlist?.name ?: "Toutes les chaînes"
-                                },
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val countText = if (state.filteredCount == state.totalCount) {
-                                "${state.totalCount} chaînes"
-                            } else {
-                                "${state.filteredCount} sur ${state.totalCount} chaînes"
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (state.favoritesOnly) {
+                                        stringResource(R.string.nav_favorites)
+                                    } else {
+                                        state.playlist?.name ?: "Toutes les chaînes"
+                                    },
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LocalAppColors.current.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = LocalAppColors.current.broadcastBlue.copy(
+                                        alpha = if (LocalAppColors.current.isDark) 0.18f else 0.12f
+                                    )
+                                ) {
+                                    Text(
+                                        text = if (state.filteredCount == state.totalCount) {
+                                            "${state.totalCount}"
+                                        } else {
+                                            "${state.filteredCount}/${state.totalCount}"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = LocalAppColors.current.broadcastBlue,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                             Text(
                                 text = if (state.searchQuery.isNotBlank()) {
-                                    "$countText • Filtre : « ${state.searchQuery} »"
+                                    "Recherche active : « ${state.searchQuery} »"
+                                } else if (state.favoritesOnly) {
+                                    "Vos chaînes épinglées pour un accès rapide"
                                 } else {
-                                    "$countText • Navigation télécommande Leanback"
+                                    "Liste unifiée • Défilez sans interruption"
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalAppColors.current.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -737,76 +758,126 @@ private fun LeanbackSpotlightBanner(
     val spotlightBrush = remember(palette.heroStart, palette.heroEnd) {
         Brush.horizontalGradient(colors = listOf(palette.heroStart, palette.heroEnd))
     }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = CinemaSurface,
-        border = unfocusedBorder,
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.16f),
+                    palette.broadcastBlue.copy(alpha = 0.25f)
+                )
+            )
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(86.dp)
+            .height(92.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(spotlightBrush)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(spotlightBrush)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChannelThumbBox(
-                logoUrl = if (showLogos) channel.logoUrl else null,
-                channelName = if (showLogos) channel.name else null,
-                channelGroup = if (showLogos) channel.groupTitle else null,
-                tvgId = if (showLogos) channel.tvgId else null,
-                containerColor = palette.thumbBg,
-                modifier = Modifier.size(104.dp, 62.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(110.dp, 64.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x88080F1D))
+            ) {
+                ChannelThumbBox(
+                    logoUrl = if (showLogos) channel.logoUrl else null,
+                    channelName = if (showLogos) channel.name else null,
+                    channelGroup = if (showLogos) channel.groupTitle else null,
+                    tvgId = if (showLogos) channel.tvgId else null,
+                    containerColor = Color.Transparent,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(LiveEmerald, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "CHAÎNE %02d  •  %s".format(channelNumber, channel.groupTitle.uppercase()),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = LiveEmerald,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0x2834D399)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(Color(0xFF34D399), CircleShape)
+                            )
+                            Text(
+                                text = "CH %02d  •  %s".format(channelNumber, channel.groupTitle.uppercase()),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF34D399),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     if (channel.isFavorite) {
-                        Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = "Favori",
-                            tint = FavoriteGold,
+                            tint = Color(0xFFFBBF24),
                             modifier = Modifier.size(14.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = channel.name,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "OK : Lire  •  Appui long / Menu : Options  •  Jaune : Favori  •  Gauche : Catégories",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpotlightKeyHint(key = "OK", action = "Lire")
+                    SpotlightKeyHint(key = "Menu", action = "Options")
+                    SpotlightKeyHint(key = "Jaune", action = "Favori")
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SpotlightKeyHint(key: String, action: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(5.dp),
+            color = Color(0x2EFFFFFF)
+        ) {
+            Text(
+                text = key,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+            )
+        }
+        Text(
+            text = action,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFCAD6EA)
+        )
     }
 }
 
@@ -823,20 +894,33 @@ private fun GroupSidebarItem(
 
     val bg = when {
         isFocused -> palette.focusBorder
-        selected -> CinemaSurfaceElevated
-        else -> CinemaSurface
+        selected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
+        else -> palette.surface.copy(alpha = if (palette.isDark) 0.72f else 0.92f)
     }
-    val textColor = if (isFocused) palette.onFocusPill else TextPrimary
-    val countColor = if (isFocused) palette.onFocusPill.copy(alpha = 0.78f) else BroadcastBlue
+    val textColor = when {
+        isFocused -> palette.onFocusPill
+        selected -> palette.broadcastBlue
+        else -> palette.textPrimary
+    }
+    val countBg = when {
+        isFocused -> palette.onFocusPill.copy(alpha = 0.14f)
+        selected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.24f else 0.16f)
+        else -> palette.surfaceVariant
+    }
+    val countColor = when {
+        isFocused -> palette.onFocusPill
+        selected -> palette.broadcastBlue
+        else -> palette.textSecondary
+    }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = bg,
         border = when {
-            isFocused -> BorderStroke(2.dp, palette.focusBorder)
-            selected -> BorderStroke(1.dp, BroadcastBlue)
-            else -> null
+            isFocused -> BorderStroke(1.5.dp, palette.focusBorder)
+            selected -> BorderStroke(1.dp, palette.broadcastBlue.copy(alpha = 0.45f))
+            else -> BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.42f else 0.75f))
         },
         modifier = modifier
             .fillMaxWidth()
@@ -845,34 +929,41 @@ private fun GroupSidebarItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selected && !isFocused) {
                 Box(
                     modifier = Modifier
-                        .width(3.dp)
+                        .width(3.5.dp)
                         .height(18.dp)
-                        .background(BroadcastBlue, RoundedCornerShape(2.dp))
+                        .clip(CircleShape)
+                        .background(palette.broadcastBlue)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
                 color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = countColor
-            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = countBg
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = countColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }

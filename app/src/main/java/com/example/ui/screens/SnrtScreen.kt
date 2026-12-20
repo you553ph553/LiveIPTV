@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,31 +56,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.ChannelLogoResolver
 import com.example.data.SnrtChannels
-import com.example.ui.components.AppIcons
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.CinemaBackground
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
-import com.example.ui.theme.CinemaSurfaceVariant
-import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalAppColors
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+
+private val SnrtCardShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun SnrtScreen(
@@ -115,7 +121,7 @@ fun SnrtScreen(
     }
 
     Scaffold(
-        containerColor = CinemaBackground,
+        containerColor = palette.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -129,14 +135,14 @@ fun SnrtScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1140.dp)
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .widthIn(max = 1200.dp)
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Header row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     IconButton(
@@ -148,24 +154,24 @@ fun SnrtScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Retour",
-                            tint = TextPrimary
+                            tint = palette.textPrimary
                         )
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "Maroc",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = TextPrimary
+                                color = palette.textPrimary
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = LiveEmerald.copy(alpha = if (palette.isDark) 0.18f else 0.14f)
+                                color = palette.liveEmerald.copy(alpha = if (palette.isDark) 0.18f else 0.14f)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -174,14 +180,15 @@ fun SnrtScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(6.dp)
-                                            .background(LiveEmerald, CircleShape)
+                                            .background(palette.liveEmerald, CircleShape)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "DIRECT HLS",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = LiveEmerald
+                                        letterSpacing = 0.7.sp,
+                                        color = palette.liveEmerald
                                     )
                                 }
                             }
@@ -190,10 +197,10 @@ fun SnrtScreen(
                             text = if (configSource == "remote") {
                                 "Source : configuration en ligne • $primaryCount chaînes principales"
                             } else {
-                                "Source : liste locale intégrée • $primaryCount chaînes principales"
+                                "Source : liste intégrée • $primaryCount chaînes principales"
                             },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -202,11 +209,11 @@ fun SnrtScreen(
                     var isRefreshFocused by remember { mutableStateOf(false) }
                     Surface(
                         onClick = { if (!isRefreshing) onRefreshConfig() },
-                        shape = RoundedCornerShape(24.dp),
-                        color = if (isRefreshFocused) palette.focusBorder else CinemaSurfaceElevated,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isRefreshFocused) palette.focusBorder else palette.surfaceVariant,
                         border = BorderStroke(
                             if (isRefreshFocused) 2.dp else 1.dp,
-                            if (isRefreshFocused) palette.focusBorder else palette.outlineSubtle
+                            if (isRefreshFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = 0.7f)
                         ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -216,11 +223,11 @@ fun SnrtScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                         ) {
                             if (isRefreshing) {
                                 CircularProgressIndicator(
-                                    color = if (isRefreshFocused) palette.onFocusPill else BroadcastBlue,
+                                    color = if (isRefreshFocused) palette.onFocusPill else palette.broadcastBlue,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -228,15 +235,15 @@ fun SnrtScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Recharger config",
-                                    tint = if (isRefreshFocused) palette.onFocusPill else BroadcastBlue,
+                                    tint = if (isRefreshFocused) palette.onFocusPill else palette.broadcastBlue,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                             Text(
-                                text = "Recharger config",
+                                text = "Actualiser",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isRefreshFocused) palette.onFocusPill else TextPrimary,
+                                color = if (isRefreshFocused) palette.onFocusPill else palette.textPrimary,
                                 maxLines = 1
                             )
                         }
@@ -245,14 +252,14 @@ fun SnrtScreen(
 
                 if (isRefreshing) {
                     LinearProgressIndicator(
-                        color = BroadcastBlue,
+                        color = palette.broadcastBlue,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(4.dp))
                     )
                 }
 
-                // Filter & info strip
+                // Filter & Venolie shortcut bar
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -262,18 +269,18 @@ fun SnrtScreen(
                         var isToggleFocused by remember { mutableStateOf(false) }
                         Surface(
                             onClick = { showOptional = !showOptional },
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(999.dp),
                             color = when {
                                 isToggleFocused -> palette.focusBorder
-                                showOptional -> BroadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
-                                else -> CinemaSurface
+                                showOptional -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
+                                else -> palette.surface
                             },
                             border = BorderStroke(
                                 if (isToggleFocused) 2.dp else 1.dp,
                                 when {
                                     isToggleFocused -> palette.focusBorder
-                                    showOptional -> BroadcastBlue
-                                    else -> palette.outlineSubtle
+                                    showOptional -> palette.broadcastBlue
+                                    else -> palette.outlineSubtle.copy(alpha = 0.72f)
                                 }
                             ),
                             modifier = Modifier
@@ -289,13 +296,13 @@ fun SnrtScreen(
                                     text = if (showOptional) {
                                         "Masquer les régionales ($optionalCount)"
                                     } else {
-                                        "+$optionalCount chaînes (Tamazight, Laayoune)"
+                                        "+$optionalCount régionales"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = when {
                                         isToggleFocused -> palette.onFocusPill
-                                        showOptional -> BroadcastBlue
-                                        else -> TextPrimary
+                                        showOptional -> palette.broadcastBlue
+                                        else -> palette.textPrimary
                                     }
                                 )
                             }
@@ -305,11 +312,15 @@ fun SnrtScreen(
                     var isVenolieFocused by remember { mutableStateOf(false) }
                     Surface(
                         onClick = onOpenVenolieAlAoula,
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (isVenolieFocused) palette.focusBorder else LiveEmerald.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isVenolieFocused) {
+                            palette.focusBorder
+                        } else {
+                            palette.liveEmerald.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
+                        },
                         border = BorderStroke(
                             if (isVenolieFocused) 2.dp else 1.dp,
-                            if (isVenolieFocused) palette.focusBorder else LiveEmerald.copy(alpha = 0.65f)
+                            if (isVenolieFocused) palette.focusBorder else palette.liveEmerald.copy(alpha = 0.55f)
                         ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -324,14 +335,14 @@ fun SnrtScreen(
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Lire Al Aoula via Venolie",
-                                tint = if (isVenolieFocused) palette.onFocusPill else LiveEmerald,
+                                tint = if (isVenolieFocused) palette.onFocusPill else palette.liveEmerald,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Al Aoula (Venolie)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isVenolieFocused) palette.onFocusPill else TextPrimary,
+                                color = if (isVenolieFocused) palette.onFocusPill else palette.textPrimary,
                                 maxLines = 1
                             )
                         }
@@ -341,7 +352,7 @@ fun SnrtScreen(
                         Text(
                             text = statusMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = palette.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -349,12 +360,12 @@ fun SnrtScreen(
                     }
                 }
 
-                // Channel grid
+                // Cinema 16:9 channel grid
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 210.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    columns = GridCells.Adaptive(minSize = 220.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     itemsIndexed(
@@ -426,18 +437,16 @@ fun SnrtChannelBadge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(accentColor, accentColor.copy(alpha = 0.72f))
+                    colors = listOf(accentColor, accentColor.copy(alpha = 0.65f), Color(0xFF0A101C))
                 )
             )
     ) {
-        // Fallback bold initials always visible until an official logo loads cleanly
         if (!imageLoaded) {
             Text(
                 text = channel.initials,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White
             )
@@ -447,7 +456,7 @@ fun SnrtChannelBadge(
                 ImageRequest.Builder(context)
                     .data(currentLogoUrl)
                     .crossfade(false)
-                    .size(160, 120)
+                    .size(200, 128)
                     .allowHardware(true)
                     .build()
             }
@@ -478,8 +487,8 @@ fun SnrtChannelBadge(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (imageLoaded) Color(0xFF0E131B) else Color.Transparent)
-                    .padding(6.dp)
+                    .background(if (imageLoaded) Color(0xFF0A101B) else Color.Transparent)
+                    .padding(12.dp)
             )
         }
     }
@@ -495,105 +504,124 @@ private fun SnrtChannelCard(
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.045f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "snrt_card_scale"
+    )
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
+        shape = SnrtCardShape,
+        color = if (isFocused) palette.surfaceElevated else palette.surface,
         border = BorderStroke(
-            if (isFocused) 2.5.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.82f)
         ),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 160.dp)
+            .zIndex(if (isFocused) 3f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (isFocused) 20.dp else if (palette.isDark) 0.dp else 4.dp,
+                shape = SnrtCardShape,
+                ambientColor = if (isFocused) palette.liveEmerald.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.14f),
+                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f)
+            )
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(SnrtCardShape)
             .clickable(onClick = onClick)
             .testTag("snrt_channel_card_${channel.id}")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
             ) {
                 SnrtChannelBadge(
                     channel = channel,
                     showLogos = showLogos,
-                    modifier = Modifier.size(width = 76.dp, height = 52.dp)
+                    modifier = Modifier.fillMaxSize()
                 )
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = LiveEmerald.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
+                    color = palette.badgeScrim,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(LiveEmerald, CircleShape)
+                                .background(Color(0xFF34D399), CircleShape)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (channel.optional) "OPT." else "LIVE",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = LiveEmerald
+                            letterSpacing = 0.5.sp,
+                            color = Color.White
                         )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isFocused,
+                        enter = fadeIn() + scaleIn(initialScale = 0.72f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.72f)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.broadcastBlue,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = palette.onPrimaryAction,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
                 Text(
                     text = channel.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.LiveTv,
-                        contentDescription = null,
-                        tint = BroadcastBlue,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "HLS direct • Maroc",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = if (isFocused) BroadcastBlue else TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
                 Text(
-                    text = "Regarder en direct",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isFocused) BroadcastBlue else TextSecondary
+                    text = if (isFocused) "Regarder en direct • Maroc" else "HLS direct • Maroc",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isFocused) palette.broadcastBlue else palette.textSecondary,
+                    maxLines = 1
                 )
             }
         }

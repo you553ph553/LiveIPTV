@@ -1,8 +1,14 @@
 package com.example.ui.components
 
 import android.view.KeyEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -36,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,23 +55,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.data.ChannelEntity
 import com.example.ui.screens.ChannelThumbBox
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.BroadcastBlueDeep
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
-import com.example.ui.theme.FavoriteGold
-import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalAppColors
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
-private val TileShape = RoundedCornerShape(16.dp)
-private val BadgeBackdrop = Color(0xCC07090D)
+private val TileShape = RoundedCornerShape(18.dp)
 
 /**
- * TV Leanback channel tile designed for single-stop D-pad navigation:
- * no nested focusable buttons inside the card so Left/Right/Up/Down moves
- * deterministically one channel per key press.
+ * Cinema-grade TV Leanback channel tile engineered for deterministic single-stop D-pad
+ * navigation (no nested focusables). Full-bleed 16:9 stage with smooth spring zoom,
+ * luminous focus ring, translucent number/live pills, and play indicator reveal.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,45 +78,57 @@ fun LeanbackChannelCard(
     onQuickFavorite: (() -> Unit)? = null,
     onQuickRecord: (() -> Unit)? = null
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.04f else 1f,
-        animationSpec = tween(durationMillis = 80),
+        targetValue = if (isFocused) 1.045f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
+        ),
         label = "leanbackTileScale"
     )
-    val palette = LocalAppColors.current
-    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.5.dp, palette.focusBorder) }
-    val playingBorder = remember(palette.broadcastBlue) { BorderStroke(1.5.dp, palette.broadcastBlue) }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
-    val stageFocusedBrush = remember(palette.stageFocusedCenter, palette.stageFocusedEdge) {
-        Brush.radialGradient(colors = listOf(palette.stageFocusedCenter, palette.stageFocusedEdge))
+
+    val border = remember(isFocused, isLiveActive, palette.focusBorder, palette.broadcastBlue, palette.outlineSubtle, palette.isDark) {
+        when {
+            isFocused -> BorderStroke(2.dp, palette.focusBorder)
+            isLiveActive -> BorderStroke(1.5.dp, palette.broadcastBlue)
+            else -> BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.85f))
+        }
     }
-    val stageIdleBrush = remember(palette.stageIdleTop, palette.stageIdleBottom) {
-        Brush.verticalGradient(colors = listOf(palette.stageIdleTop, palette.stageIdleBottom))
+
+    val stageBrush = remember(isFocused, palette.stageFocusedCenter, palette.stageFocusedEdge, palette.stageIdleTop, palette.stageIdleBottom) {
+        if (isFocused) {
+            Brush.radialGradient(colors = listOf(palette.stageFocusedCenter, palette.stageFocusedEdge))
+        } else {
+            Brush.verticalGradient(colors = listOf(palette.stageIdleTop, palette.stageIdleBottom))
+        }
     }
 
     val cardColor = when {
-        isFocused -> CinemaSurfaceElevated
+        isFocused -> palette.surfaceElevated
         isLiveActive -> palette.broadcastBlueDeep
-        else -> CinemaSurface
+        else -> palette.surface
     }
 
     Surface(
         shape = TileShape,
         color = cardColor,
-        border = when {
-            isFocused -> focusedBorder
-            isLiveActive -> playingBorder
-            else -> unfocusedBorder
-        },
+        border = border,
         modifier = modifier
             .fillMaxWidth()
-            .zIndex(if (isFocused) 2f else 0f)
+            .zIndex(if (isFocused) 3f else 0f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .shadow(
+                elevation = if (isFocused) 20.dp else if (palette.isDark) 0.dp else 4.dp,
+                shape = TileShape,
+                ambientColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.14f),
+                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.14f)
+            )
             .onFocusChanged { state ->
                 isFocused = state.isFocused
                 if (state.isFocused) onFocused()
@@ -155,13 +165,13 @@ fun LeanbackChannelCard(
             )
             .testTag("channel_card_${channel.id}")
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Full-bleed 16:9 cinema stage
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (isFocused) stageFocusedBrush else stageIdleBrush)
+                    .background(stageBrush)
             ) {
                 ChannelThumbBox(
                     logoUrl = if (showLogos) channel.logoUrl else null,
@@ -169,26 +179,41 @@ fun LeanbackChannelCard(
                     channelGroup = if (showLogos) channel.groupTitle else null,
                     tvgId = if (showLogos) channel.tvgId else null,
                     containerColor = Color.Transparent,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
 
-                // Top-left channel number + active live dot
+                // Soft bottom vignette for crisp contrast with badges
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f))
+                            )
+                        )
+                )
+
+                // Top-left frosted channel number + live indicator
                 Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = BadgeBackdrop,
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.badgeScrim,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
+                        .padding(8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         if (isLiveActive) {
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
-                                    .background(LiveEmerald, CircleShape)
+                                    .background(palette.liveEmerald, CircleShape)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                         }
@@ -197,27 +222,27 @@ fun LeanbackChannelCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = when {
-                                isLiveActive -> LiveEmerald
-                                isFocused -> BroadcastBlue
-                                else -> TextPrimary
+                                isLiveActive -> palette.liveEmerald
+                                isFocused -> palette.broadcastBlue
+                                else -> Color.White
                             }
                         )
                     }
                 }
 
-                // Top-right favorite star
+                // Top-right favorite star badge
                 if (channel.isFavorite) {
                     Surface(
                         shape = CircleShape,
-                        color = BadgeBackdrop,
+                        color = palette.badgeScrim,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
+                            .padding(8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = "Favori",
-                            tint = FavoriteGold,
+                            tint = Color(0xFFFBBF24),
                             modifier = Modifier
                                 .padding(5.dp)
                                 .size(13.dp)
@@ -225,75 +250,63 @@ fun LeanbackChannelCard(
                     }
                 }
 
-                // Bottom-right play pill when focused
-                if (isFocused) {
-                    Surface(
-                        shape = CircleShape,
-                        color = BroadcastBlue,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(7.dp)
-                            .size(28.dp)
+                // Bottom-right play pill reveal on focus
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isFocused,
+                        enter = fadeIn() + scaleIn(initialScale = 0.72f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.72f)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = palette.onPrimaryAction,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.broadcastBlue,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = palette.onPrimaryAction,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(9.dp))
-
-            Text(
-                text = channel.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = if (isLiveActive) "En direct • ${channel.groupTitle}" else channel.groupTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = when {
-                        isLiveActive -> LiveEmerald
-                        isFocused -> TextPrimary.copy(alpha = 0.85f)
-                        else -> TextSecondary
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Box(
+            // Clean caption footer
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(
-                        color = when {
-                            isFocused -> BroadcastBlue
-                            isLiveActive -> BroadcastBlueDeep
-                            else -> Color.Transparent
-                        },
-                        shape = RoundedCornerShape(2.dp)
-                    )
-            )
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = channel.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isLiveActive) "En direct • ${channel.groupTitle}" else channel.groupTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        isLiveActive -> palette.liveEmerald
+                        isFocused -> palette.textPrimary.copy(alpha = 0.85f)
+                        else -> palette.textSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

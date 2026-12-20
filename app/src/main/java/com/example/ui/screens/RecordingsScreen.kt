@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -42,9 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -52,22 +58,12 @@ import com.example.data.RecordingEntity
 import com.example.ui.components.AppIcons
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.CinemaBackground
-import com.example.ui.theme.CinemaBackgroundTop
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceVariant
-import com.example.ui.theme.FocusBorderColor
 import com.example.ui.theme.LocalAppColors
-import com.example.ui.theme.OutlineSubtle
-import com.example.ui.theme.RecordingRed
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val RecordingCardShape = RoundedCornerShape(14.dp)
+private val RecordingCardShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun RecordingsScreen(
@@ -82,6 +78,7 @@ fun RecordingsScreen(
     onPlayRecording: (RecordingEntity) -> Unit,
     onDeleteRecording: (RecordingEntity) -> Unit
 ) {
+    val palette = LocalAppColors.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(feedbackMessage) {
@@ -91,12 +88,12 @@ fun RecordingsScreen(
         }
     }
 
-    val bgTop = CinemaBackgroundTop
-    val bgBottom = CinemaBackground
-    val bgBrush = remember(bgTop, bgBottom) { Brush.verticalGradient(colors = listOf(bgTop, bgBottom)) }
+    val bgBrush = remember(palette.backgroundTop, palette.background) {
+        Brush.verticalGradient(colors = listOf(palette.backgroundTop, palette.background))
+    }
 
     Scaffold(
-        containerColor = bgBottom,
+        containerColor = palette.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -115,64 +112,112 @@ fun RecordingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1220.dp)
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .widthIn(max = 1240.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        text = stringResource(R.string.nav_recordings),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = recordingsPath,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    if (recordings.isEmpty()) {
+                // Header
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nav_recordings),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = CinemaSurface,
-                            border = BorderStroke(1.dp, OutlineSubtle),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.recordingRed.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.VideoLibrary,
-                                    contentDescription = null,
-                                    tint = RecordingRed,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = stringResource(R.string.recordings_empty),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = TextSecondary
-                                )
-                            }
+                            Text(
+                                text = "${recordings.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.recordingRed,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
                         }
-                    } else {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 24.dp),
-                            modifier = Modifier.fillMaxSize()
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.FolderOpen,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = recordingsPath,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (recordings.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = palette.surface,
+                        border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.72f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(recordings, key = { it.id }) { rec ->
-                                RecordingRowCard(
-                                    recording = rec,
-                                    onPlay = { onPlayRecording(rec) },
-                                    onDelete = { onDeleteRecording(rec) }
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.recordingRed.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                                modifier = Modifier.size(72.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = AppIcons.VideoLibrary,
+                                        contentDescription = null,
+                                        tint = palette.recordingRed,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
                             }
+                            Text(
+                                text = stringResource(R.string.recordings_empty),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Pendant un direct, appuyez sur le bouton rouge ou Menu → Enregistrer pour sauvegarder un programme.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 460.dp)
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 28.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(recordings, key = { it.id }) { rec ->
+                            RecordingRowCard(
+                                recording = rec,
+                                onPlay = { onPlayRecording(rec) },
+                                onDelete = { onDeleteRecording(rec) }
+                            )
                         }
                     }
                 }
@@ -187,7 +232,15 @@ private fun RecordingRowCard(
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "recording_card_scale"
+    )
+
     val sizeMb = String.format(Locale.getDefault(), "%.1f Mo", recording.fileSizeBytes / (1024f * 1024f))
     val secsTotal = (recording.durationMillis / 1000L).coerceAtLeast(0L)
     val durationLabel = String.format(Locale.getDefault(), "%02d:%02d", secsTotal / 60, secsTotal % 60)
@@ -195,16 +248,19 @@ private fun RecordingRowCard(
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(recording.createdAt))
     }
 
-    val palette = LocalAppColors.current
-    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
-
     Surface(
         shape = RecordingCardShape,
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) focusedBorder else unfocusedBorder,
+        color = if (isFocused) palette.surfaceVariant else palette.surface,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.80f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(RecordingCardShape)
             .clickable(onClick = onPlay)
@@ -216,28 +272,46 @@ private fun RecordingRowCard(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = "Lire ${recording.channelName}",
-                tint = BroadcastBlue,
-                modifier = Modifier.size(28.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Surface(
+                shape = CircleShape,
+                color = if (isFocused) palette.broadcastBlue else palette.broadcastBlue.copy(alpha = 0.14f),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Lire ${recording.channelName}",
+                        tint = if (isFocused) palette.onPrimaryAction else palette.broadcastBlue,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Text(
                     text = recording.channelName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "$durationLabel • $sizeMb • $dateLabel",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RecordingMetaPill(text = durationLabel)
+                    RecordingMetaPill(text = sizeMb)
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                        maxLines = 1
+                    )
+                }
             }
             IconButton(
                 onClick = onDelete,
@@ -248,9 +322,26 @@ private fun RecordingRowCard(
                 Icon(
                     imageVector = AppIcons.DeleteOutline,
                     contentDescription = "Supprimer",
-                    tint = RecordingRed
+                    tint = palette.recordingRed
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RecordingMetaPill(text: String) {
+    val palette = LocalAppColors.current
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.75f else 0.90f)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
     }
 }

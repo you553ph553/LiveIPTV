@@ -1,8 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,9 +47,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -61,16 +69,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
@@ -82,19 +95,15 @@ import com.example.ui.components.AppIcons
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.BroadcastBlueDeep
-import com.example.ui.theme.CinemaBackground
-import com.example.ui.theme.CinemaBackgroundTop
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
-import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-private val ThumbBoxShape = RoundedCornerShape(10.dp)
+private val ThumbBoxShape = RoundedCornerShape(12.dp)
+private val HeroShape = RoundedCornerShape(26.dp)
+private val HomeCardShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun PlaylistsScreen(
@@ -123,6 +132,7 @@ fun PlaylistsScreen(
     allChannelCount: Int = 0,
     onOpenAllChannels: () -> Unit = onNavigateChannels
 ) {
+    val palette = LocalAppColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showSourcesDialog by remember { mutableStateOf(false) }
     var optionsPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -141,17 +151,18 @@ fun PlaylistsScreen(
         ?: firstChannel
     val heroKicker = when {
         recentChannels.isNotEmpty() -> "REPRENDRE LA LECTURE"
-        favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORI"
-        heroChannel != null -> "EN DIRECT"
+        favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORITE"
+        heroChannel != null -> "EN DIRECT MAINTENANT"
         else -> "BIENVENUE"
     }
+    val totalCount = if (allChannelCount > 0) allChannelCount else playlists.sumOf { it.channelCount }
 
-    val bgTop = CinemaBackgroundTop
-    val bgBottom = CinemaBackground
-    val homeBgBrush = remember(bgTop, bgBottom) { Brush.verticalGradient(colors = listOf(bgTop, bgBottom)) }
+    val homeBgBrush = remember(palette.backgroundTop, palette.background) {
+        Brush.verticalGradient(colors = listOf(palette.backgroundTop, palette.background))
+    }
 
     Scaffold(
-        containerColor = bgBottom,
+        containerColor = palette.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -172,7 +183,7 @@ fun PlaylistsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1220.dp)
+                    .widthIn(max = 1260.dp)
                     .padding(top = 14.dp)
             ) {
                 if (isBusy) {
@@ -181,22 +192,23 @@ fun PlaylistsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = BroadcastBlue
+                        color = palette.broadcastBlue
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 24.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 24.dp, bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    item {
+                    item(key = "hero_showcase") {
                         HeroBannerCard(
                             kicker = heroKicker,
                             channel = heroChannel,
+                            totalChannels = totalCount,
                             showLogos = showLogos,
-                            onOpenGrid = onNavigateChannels,
+                            onOpenGrid = onOpenAllChannels,
                             onAction = {
                                 if (heroChannel != null) {
                                     onPlayChannel(heroChannel)
@@ -212,52 +224,18 @@ fun PlaylistsScreen(
                             val primarySnrt = remember(snrtChannels) {
                                 snrtChannels.filter { !it.optional }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(9.dp)
-                                                .background(LiveEmerald, CircleShape)
-                                        )
-                                        Text(
-                                            text = "Maroc",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = TextPrimary
-                                        )
-                                    }
-                                    var isMoreFocused by remember { mutableStateOf(false) }
-                                    Surface(
-                                        onClick = onOpenSnrtScreen,
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = if (isMoreFocused) LocalAppColors.current.focusBorder else CinemaSurfaceVariant,
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .onFocusChanged { isMoreFocused = it.isFocused }
-                                            .testTag("open_snrt_screen_button")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 14.dp)
-                                        ) {
-                                            Text(
-                                                text = "Tout voir",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (isMoreFocused) LocalAppColors.current.onFocusPill else BroadcastBlue
-                                            )
-                                        }
-                                    }
-                                }
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HomeSectionHeader(
+                                    title = "Maroc",
+                                    subtitle = "Bouquet national en direct",
+                                    accentDotColor = palette.liveEmerald,
+                                    actionLabel = "Tout voir",
+                                    actionTestTag = "open_snrt_screen_button",
+                                    onAction = onOpenSnrtScreen
+                                )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 4.dp)
                                 ) {
                                     items(primarySnrt, key = { "snrt_${it.id}" }) { ch ->
                                         HomeSnrtChannelCard(
@@ -272,24 +250,37 @@ fun PlaylistsScreen(
                     }
 
                     if (favoriteChannels.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        tint = FavoriteGold,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.favorites_section),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = TextPrimary
-                                    )
+                        item(key = "favorites_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = palette.favoriteGold.copy(alpha = 0.16f),
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Star,
+                                                contentDescription = null,
+                                                tint = palette.favoriteGold,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.favorites_section),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = palette.textPrimary
+                                        )
+                                    }
                                 }
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 4.dp)
                                 ) {
                                     items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
                                         HomeChannelCard(
@@ -304,15 +295,16 @@ fun PlaylistsScreen(
                     }
 
                     if (recentChannels.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = stringResource(R.string.recent_section),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = TextPrimary
+                        item(key = "recent_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HomeSectionHeader(
+                                    title = stringResource(R.string.recent_section),
+                                    subtitle = "Reprenez là où vous vous êtes arrêté",
+                                    accentDotColor = palette.broadcastBlue
                                 )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 4.dp)
                                 ) {
                                     items(recentChannels, key = { "rec_${it.id}" }) { ch ->
                                         HomeChannelCard(
@@ -326,92 +318,65 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    item(key = "unified_channels_header") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Toutes les chaînes",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Liste unique fusionnée • Défilez sans interruption entre toutes vos chaînes",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
-                                )
-                            }
-                            if (playlists.isNotEmpty()) {
-                                Spacer(modifier = Modifier.width(12.dp))
-                                var isManageFocused by remember { mutableStateOf(false) }
+                    item(key = "unified_channels_section") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HomeSectionHeader(
+                                title = "Toutes les chaînes",
+                                subtitle = "Liste unique fusionnée • Zapping continu sans interruption",
+                                accentDotColor = palette.accentIndigo,
+                                actionLabel = if (playlists.isNotEmpty()) "Sources (${playlists.size})" else null,
+                                actionTestTag = "manage_sources_button",
+                                onAction = if (playlists.isNotEmpty()) ({ showSourcesDialog = true }) else null
+                            )
+
+                            if (playlists.isEmpty() && allChannelCount == 0) {
                                 Surface(
-                                    onClick = { showSourcesDialog = true },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (isManageFocused) LocalAppColors.current.focusBorder else CinemaSurfaceVariant,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .onFocusChanged { isManageFocused = it.isFocused }
-                                        .testTag("manage_sources_button")
+                                    color = palette.surface,
+                                    border = BorderStroke(1.dp, palette.outlineSubtle),
+                                    shape = RoundedCornerShape(22.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 14.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(32.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = palette.broadcastBlue.copy(alpha = 0.14f),
+                                            modifier = Modifier.size(64.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = AppIcons.LiveTv,
+                                                    contentDescription = null,
+                                                    tint = palette.broadcastBlue,
+                                                    modifier = Modifier.size(30.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = "Sources (${playlists.size})",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isManageFocused) LocalAppColors.current.onFocusPill else BroadcastBlue
+                                            text = stringResource(R.string.empty_playlists),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = "Ajoutez une liste M3U par URL ou fichier depuis les Réglages.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.textSecondary
                                         )
                                     }
                                 }
+                            } else {
+                                UnifiedChannelsCard(
+                                    totalChannels = totalCount,
+                                    sourceCount = playlists.size,
+                                    onClick = onOpenAllChannels,
+                                    onManageSources = { showSourcesDialog = true }
+                                )
                             }
-                        }
-                    }
-
-                    if (playlists.isEmpty() && allChannelCount == 0) {
-                        item(key = "empty_unified_channels") {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = CinemaSurface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.LiveTv,
-                                        contentDescription = null,
-                                        tint = BroadcastBlue,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = stringResource(R.string.empty_playlists),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = TextPrimary
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        item(key = "unified_all_channels_card") {
-                            UnifiedChannelsCard(
-                                totalChannels = if (allChannelCount > 0) allChannelCount else playlists.sumOf { it.channelCount },
-                                sourceCount = playlists.size,
-                                onClick = onOpenAllChannels,
-                                onManageSources = { showSourcesDialog = true }
-                            )
                         }
                     }
                 }
@@ -581,72 +546,229 @@ fun PlaylistsScreen(
 }
 
 @Composable
+private fun HomeSectionHeader(
+    title: String,
+    subtitle: String? = null,
+    accentDotColor: Color? = null,
+    actionLabel: String? = null,
+    actionTestTag: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    val palette = LocalAppColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                if (accentDotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(accentDotColor, CircleShape)
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = if (accentDotColor != null) 18.dp else 0.dp)
+                )
+            }
+        }
+
+        if (actionLabel != null && onAction != null) {
+            Spacer(modifier = Modifier.width(12.dp))
+            var isFocused by remember { mutableStateOf(false) }
+            val scale by animateFloatAsState(
+                targetValue = if (isFocused) 1.04f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                label = "section_action_scale"
+            )
+            Surface(
+                onClick = onAction,
+                shape = RoundedCornerShape(999.dp),
+                color = if (isFocused) palette.focusBorder else palette.surfaceVariant,
+                border = BorderStroke(
+                    1.dp,
+                    if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = 0.7f)
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .then(if (actionTestTag != null) Modifier.testTag(actionTestTag) else Modifier)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isFocused) palette.onFocusPill else palette.broadcastBlue,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeroBannerCard(
     kicker: String,
     channel: ChannelEntity?,
+    totalChannels: Int,
     showLogos: Boolean,
     onOpenGrid: () -> Unit,
     onAction: () -> Unit
 ) {
-    var btnFocused by remember { mutableStateOf(false) }
-
     val palette = LocalAppColors.current
-    val heroBannerBrush = remember(palette.heroStart, palette.heroEnd) {
-        Brush.horizontalGradient(colors = listOf(palette.heroStart, palette.heroEnd))
+    var btnFocused by remember { mutableStateOf(false) }
+    var gridBtnFocused by remember { mutableStateOf(false) }
+
+    val primaryScale by animateFloatAsState(
+        targetValue = if (btnFocused) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "hero_primary_scale"
+    )
+    val secondaryScale by animateFloatAsState(
+        targetValue = if (gridBtnFocused) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "hero_secondary_scale"
+    )
+
+    // Always use dark cinema gradient over the generated aurora artwork for editorial legibility.
+    val vignetteScrim = remember {
+        Brush.horizontalGradient(
+            0.0f to Color(0xEC050811),
+            0.46f to Color(0xCC060C19),
+            0.78f to Color(0x52091224),
+            1.0f to Color(0x1A091224)
+        )
+    }
+    val bottomScrim = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.65f to Color(0x20050811),
+            1.0f to Color(0x88050811)
+        )
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(heroBannerBrush)
+            .shadow(
+                elevation = if (palette.isDark) 20.dp else 14.dp,
+                shape = HeroShape,
+                ambientColor = palette.heroGlow.copy(alpha = 0.30f),
+                spotColor = Color.Black.copy(alpha = 0.45f)
+            )
+            .clip(HeroShape)
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.20f),
+                        palette.broadcastBlue.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                ),
+                shape = HeroShape
+            )
     ) {
-        val isCompact = maxWidth < 560.dp
+        val isCompact = maxWidth < 580.dp
+
+        Image(
+            painter = painterResource(id = R.drawable.img_hero_backdrop_1797761958183),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(vignetteScrim)
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(bottomScrim)
+        )
+
         if (isCompact) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChannelThumbBox(
-                        logoUrl = if (showLogos) channel?.logoUrl else null,
-                        channelName = if (showLogos) channel?.name else null,
-                        channelGroup = if (showLogos) channel?.groupTitle else null,
-                        tvgId = if (showLogos) channel?.tvgId else null,
-                        modifier = Modifier.size(78.dp, 48.dp)
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (channel != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .background(LiveEmerald, CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(
-                                text = kicker,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (channel != null) LiveEmerald else BroadcastBlue
+                HeroKickerPill(
+                    kicker = kicker,
+                    isLive = channel != null
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (channel != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp, 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x880B1220))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                        ) {
+                            ChannelThumbBox(
+                                logoUrl = if (showLogos) channel.logoUrl else null,
+                                channelName = if (showLogos) channel.name else null,
+                                channelGroup = if (showLogos) channel.groupTitle else null,
+                                tvgId = if (showLogos) channel.tvgId else null,
+                                containerColor = Color.Transparent,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = channel?.name ?: "Ajoutez votre première liste m3u",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
+                            text = channel?.name ?: "Live IPTV",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = channel?.groupTitle ?: "Par adresse (URL) ou depuis un fichier",
+                            text = if (channel != null) {
+                                "${channel.groupTitle}${if (totalChannels > 0) " • $totalChannels chaînes" else ""}"
+                            } else {
+                                "Ajoutez votre première liste M3U dans les Réglages"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
+                            color = Color(0xFFD0DCF0),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -656,45 +778,70 @@ private fun HeroBannerCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val palette = LocalAppColors.current
                     Button(
                         onClick = onAction,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (btnFocused) palette.focusBorder else BroadcastBlue,
-                            contentColor = if (btnFocused) palette.onFocusPill else palette.onPrimaryAction
+                            containerColor = if (btnFocused) Color(0xFF56A8FF) else Color.White,
+                            contentColor = Color(0xFF060B14)
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .graphicsLayer {
+                                scaleX = primaryScale
+                                scaleY = primaryScale
+                            }
                             .onFocusChanged { btnFocused = it.isFocused }
                             .testTag("hero_action_button")
                     ) {
                         Icon(
                             imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
-                            contentDescription = null
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
                             fontWeight = FontWeight.Bold
                         )
                     }
                     if (channel != null) {
-                        FilledTonalButton(
+                        Surface(
                             onClick = onOpenGrid,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = CinemaSurfaceElevated,
-                                contentColor = TextPrimary
-                            ),
                             shape = RoundedCornerShape(14.dp),
+                            color = if (gridBtnFocused) Color.White else Color(0x38FFFFFF),
+                            border = BorderStroke(
+                                if (gridBtnFocused) 2.dp else 1.dp,
+                                if (gridBtnFocused) Color.White else Color.White.copy(alpha = 0.24f)
+                            ),
                             modifier = Modifier
                                 .height(48.dp)
+                                .graphicsLayer {
+                                    scaleX = secondaryScale
+                                    scaleY = secondaryScale
+                                }
+                                .onFocusChanged { gridBtnFocused = it.isFocused }
                                 .testTag("hero_grid_button")
                         ) {
-                            Icon(AppIcons.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Grille", fontWeight = FontWeight.SemiBold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Tv,
+                                    contentDescription = null,
+                                    tint = if (gridBtnFocused) Color(0xFF060B14) else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Grille",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (gridBtnFocused) Color(0xFF060B14) else Color.White
+                                )
+                            }
                         }
                     }
                 }
@@ -703,94 +850,178 @@ private fun HeroBannerCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(26.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .heightIn(min = 212.dp)
+                    .padding(horizontal = 32.dp, vertical = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                ChannelThumbBox(
-                    logoUrl = if (showLogos) channel?.logoUrl else null,
-                    channelName = if (showLogos) channel?.name else null,
-                    channelGroup = if (showLogos) channel?.groupTitle else null,
-                    tvgId = if (showLogos) channel?.tvgId else null,
-                    modifier = Modifier.size(144.dp, 82.dp)
-                )
-                Spacer(modifier = Modifier.width(22.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (channel != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(LiveEmerald, CircleShape)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HeroKickerPill(
+                        kicker = kicker,
+                        isLive = channel != null
+                    )
+
+                    Text(
+                        text = channel?.name ?: "Bienvenue sur Live IPTV",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = if (channel != null) {
+                            buildString {
+                                append(channel.groupTitle)
+                                if (totalChannels > 0) {
+                                    append("  •  $totalChannels chaînes disponibles")
+                                }
+                            }
+                        } else {
+                            "Importez votre première liste M3U par URL ou depuis un fichier."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color(0xFFD0DCF0),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onAction,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (btnFocused) Color(0xFF56A8FF) else Color.White,
+                                contentColor = Color(0xFF060B14)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(50.dp)
+                                .graphicsLayer {
+                                    scaleX = primaryScale
+                                    scaleY = primaryScale
+                                }
+                                .onFocusChanged { btnFocused = it.isFocused }
+                                .testTag("hero_action_button")
+                        ) {
+                            Icon(
+                                imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Spacer(modifier = Modifier.width(7.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                        Text(
-                            text = kicker,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (channel != null) LiveEmerald else BroadcastBlue
+
+                        if (channel != null) {
+                            Surface(
+                                onClick = onOpenGrid,
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (gridBtnFocused) Color.White else Color(0x30FFFFFF),
+                                border = BorderStroke(
+                                    if (gridBtnFocused) 2.dp else 1.dp,
+                                    if (gridBtnFocused) Color.White else Color.White.copy(alpha = 0.24f)
+                                ),
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .graphicsLayer {
+                                        scaleX = secondaryScale
+                                        scaleY = secondaryScale
+                                    }
+                                    .onFocusChanged { gridBtnFocused = it.isFocused }
+                                    .testTag("hero_grid_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 20.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Tv,
+                                        contentDescription = null,
+                                        tint = if (gridBtnFocused) Color(0xFF060B14) else Color.White,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Grille TV",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (gridBtnFocused) Color(0xFF060B14) else Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (channel != null) {
+                    Spacer(modifier = Modifier.width(24.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(178.dp, 108.dp)
+                            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0x9E080F1E))
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(20.dp))
+                    ) {
+                        ChannelThumbBox(
+                            logoUrl = if (showLogos) channel.logoUrl else null,
+                            channelName = if (showLogos) channel.name else null,
+                            channelGroup = if (showLogos) channel.groupTitle else null,
+                            tvgId = if (showLogos) channel.tvgId else null,
+                            containerColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = channel?.name ?: "Ajoutez votre première liste m3u",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = channel?.groupTitle ?: "Par adresse (URL) ou depuis un fichier",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(16.dp))
-                val palette = LocalAppColors.current
-                if (channel != null) {
-                    FilledTonalButton(
-                        onClick = onOpenGrid,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = CinemaSurfaceElevated,
-                            contentColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .height(50.dp)
-                            .testTag("hero_grid_button")
-                    ) {
-                        Icon(AppIcons.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Grille TV", fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (btnFocused) palette.focusBorder else BroadcastBlue,
-                        contentColor = if (btnFocused) palette.onFocusPill else palette.onPrimaryAction
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(50.dp)
-                        .onFocusChanged { btnFocused = it.isFocused }
-                        .testTag("hero_action_button")
-                ) {
-                    Icon(
-                        imageVector = if (channel != null) Icons.Rounded.PlayArrow else AppIcons.AddLink,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (channel != null) stringResource(R.string.hero_play) else stringResource(R.string.action_add),
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeroKickerPill(
+    kicker: String,
+    isLive: Boolean
+) {
+    val dotColor = if (isLive) Color(0xFF34D399) else Color(0xFF56A8FF)
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0x66060C18),
+        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.42f))
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(dotColor, CircleShape)
+            )
+            Text(
+                text = kicker,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                color = dotColor
+            )
         }
     }
 }
@@ -801,49 +1032,132 @@ private fun HomeChannelCard(
     showLogos: Boolean,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
-    val palette = LocalAppColors.current
-    val focusedBorder = remember(palette.focusBorder) { BorderStroke(3.dp, palette.focusBorder) }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.045f else 1f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "home_channel_scale"
+    )
+    val stageBrush = remember(isFocused, palette.stageFocusedCenter, palette.stageFocusedEdge, palette.stageIdleTop, palette.stageIdleBottom) {
+        if (isFocused) {
+            Brush.radialGradient(colors = listOf(palette.stageFocusedCenter, palette.stageFocusedEdge))
+        } else {
+            Brush.verticalGradient(colors = listOf(palette.stageIdleTop, palette.stageIdleBottom))
+        }
+    }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) focusedBorder else unfocusedBorder,
+        shape = HomeCardShape,
+        color = if (isFocused) palette.surfaceElevated else palette.surface,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.85f)
+        ),
         modifier = Modifier
-            .width(196.dp)
+            .width(214.dp)
+            .zIndex(if (isFocused) 2f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (isFocused) 18.dp else if (palette.isDark) 0.dp else 4.dp,
+                shape = HomeCardShape,
+                ambientColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f),
+                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.14f)
+            )
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(HomeCardShape)
             .clickable(onClick = onClick)
             .testTag("home_channel_card_${channel.id}")
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            ChannelThumbBox(
-                logoUrl = if (showLogos) channel.logoUrl else null,
-                channelName = if (showLogos) channel.name else null,
-                channelGroup = if (showLogos) channel.groupTitle else null,
-                tvgId = if (showLogos) channel.tvgId else null,
+        Column {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(98.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = channel.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = channel.groupTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                    .aspectRatio(16f / 9f)
+                    .background(stageBrush)
+            ) {
+                ChannelThumbBox(
+                    logoUrl = if (showLogos) channel.logoUrl else null,
+                    channelName = if (showLogos) channel.name else null,
+                    channelGroup = if (showLogos) channel.groupTitle else null,
+                    tvgId = if (showLogos) channel.tvgId else null,
+                    containerColor = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+
+                if (channel.isFavorite) {
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.badgeScrim,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Favori",
+                            tint = Color(0xFFFBBF24),
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(12.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isFocused,
+                        enter = fadeIn() + scaleIn(initialScale = 0.72f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.72f)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.broadcastBlue,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = palette.onPrimaryAction,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = channel.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = channel.groupTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -951,23 +1265,48 @@ private fun UnifiedChannelsCard(
     onClick: () -> Unit,
     onManageSources: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
-    val palette = LocalAppColors.current
-    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
-
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "unified_card_scale"
+    )
     val channelUnit = if (totalChannels <= 1) "chaîne fusionnée" else "chaînes fusionnées"
     val sourceUnit = if (sourceCount <= 1) "source" else "sources"
 
+    val cardBrush = remember(isFocused, palette.surface, palette.surfaceElevated, palette.broadcastBlueDeep, palette.isDark) {
+        if (isFocused) {
+            Brush.horizontalGradient(
+                colors = listOf(palette.broadcastBlueDeep, palette.surfaceElevated)
+            )
+        } else {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    palette.surface,
+                    if (palette.isDark) palette.surfaceVariant else palette.surfaceElevated.copy(alpha = 0.45f)
+                )
+            )
+        }
+    }
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) focusedBorder else unfocusedBorder,
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = 0.8f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(cardBrush)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onManageSources
@@ -977,58 +1316,61 @@ private fun UnifiedChannelsCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isFocused) BroadcastBlue else CinemaSurfaceVariant,
-                modifier = Modifier.size(48.dp)
+                shape = RoundedCornerShape(16.dp),
+                color = if (isFocused) palette.broadcastBlue else palette.broadcastBlue.copy(alpha = 0.14f),
+                modifier = Modifier.size(54.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = AppIcons.LiveTv,
                         contentDescription = null,
-                        tint = if (isFocused) LocalAppColors.current.onPrimaryAction else BroadcastBlue
+                        tint = if (isFocused) palette.onPrimaryAction else palette.broadcastBlue,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(18.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 Text(
-                    text = "Toutes les chaînes",
+                    text = "Ouvrir la grille complète",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "$totalChannels $channelUnit • $sourceCount $sourceUnit réunies",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = CinemaSurfaceElevated
+                shape = RoundedCornerShape(999.dp),
+                color = palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.20f else 0.14f)
             ) {
                 Text(
                     text = "$totalChannels",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = BroadcastBlue,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    color = palette.broadcastBlue,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             IconButton(
                 onClick = onManageSources,
@@ -1039,7 +1381,7 @@ private fun UnifiedChannelsCard(
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Gérer les sources",
-                    tint = TextSecondary
+                    tint = palette.textSecondary
                 )
             }
         }
@@ -1054,16 +1396,16 @@ private fun PlaylistRowCard(
     onLongClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-
     val palette = LocalAppColors.current
-    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+    var isFocused by remember { mutableStateOf(false) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) focusedBorder else unfocusedBorder,
+        color = if (isFocused) palette.surfaceVariant else palette.surface,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -1082,7 +1424,7 @@ private fun PlaylistRowCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (isFocused) BroadcastBlue else CinemaSurfaceVariant,
+                color = if (isFocused) palette.broadcastBlue else palette.surfaceVariant,
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -1093,7 +1435,7 @@ private fun PlaylistRowCard(
                             AppIcons.Public
                         },
                         contentDescription = null,
-                        tint = if (isFocused) LocalAppColors.current.onPrimaryAction else BroadcastBlue
+                        tint = if (isFocused) palette.onPrimaryAction else palette.broadcastBlue
                     )
                 }
             }
@@ -1104,17 +1446,23 @@ private fun PlaylistRowCard(
                 Text(
                     text = playlist.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(3.dp))
-                val kindLabel = if (playlist.isLocalFile) "Fichier M3U" else if (playlist.source.startsWith("liveiptv://")) "Liste intégrée" else playlist.source
+                val kindLabel = if (playlist.isLocalFile) {
+                    "Fichier M3U"
+                } else if (playlist.source.startsWith("liveiptv://")) {
+                    "Liste intégrée"
+                } else {
+                    playlist.source
+                }
                 val countUnit = if (playlist.channelCount <= 1) "chaîne" else "chaînes"
                 Text(
                     text = "${playlist.channelCount} $countUnit • $kindLabel",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1122,13 +1470,13 @@ private fun PlaylistRowCard(
 
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = CinemaSurfaceElevated
+                color = palette.surfaceElevated
             ) {
                 Text(
                     text = "${playlist.channelCount}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = BroadcastBlue,
+                    color = palette.broadcastBlue,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
@@ -1143,7 +1491,7 @@ private fun PlaylistRowCard(
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Options de ${playlist.name}",
-                    tint = TextSecondary
+                    tint = palette.textSecondary
                 )
             }
         }
@@ -1158,10 +1506,11 @@ private fun OptionActionRow(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppColors.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = CinemaSurfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -1226,49 +1575,100 @@ private fun HomeSnrtChannelCard(
 ) {
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.05f else 1f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "home_snrt_scale"
+    )
+
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
+        shape = HomeCardShape,
+        color = if (isFocused) palette.surfaceElevated else palette.surface,
         border = BorderStroke(
             if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.85f)
         ),
         modifier = Modifier
-            .width(156.dp)
+            .width(178.dp)
+            .zIndex(if (isFocused) 2f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (isFocused) 18.dp else if (palette.isDark) 0.dp else 4.dp,
+                shape = HomeCardShape,
+                ambientColor = if (isFocused) palette.liveEmerald.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.14f),
+                spotColor = if (isFocused) palette.broadcastBlue.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.14f)
+            )
             .onFocusChanged { isFocused = it.isFocused }
             .testTag("home_snrt_${channel.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SnrtChannelBadge(
-                channel = channel,
-                showLogos = showLogos,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-            )
+                    .height(92.dp)
+            ) {
+                SnrtChannelBadge(
+                    channel = channel,
+                    showLogos = showLogos,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.badgeScrim,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(Color(0xFF34D399), CircleShape)
+                        )
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Text(
                     text = channel.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .background(LiveEmerald, CircleShape)
-                )
+                if (isFocused) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = palette.broadcastBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

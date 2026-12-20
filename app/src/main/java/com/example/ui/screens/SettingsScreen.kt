@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,12 +28,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,6 +47,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,13 +63,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettings
@@ -78,19 +84,7 @@ import com.example.data.UpdateUiState
 import com.example.ui.components.AppIcons
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
-import com.example.ui.theme.AlertRed
-import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.CinemaBackground
-import com.example.ui.theme.CinemaBackgroundTop
-import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
-import com.example.ui.theme.CinemaSurfaceVariant
-import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalAppColors
-import com.example.ui.theme.OnFocusPillColor
-import com.example.ui.theme.RecordingRed
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 private val RECORD_LIMIT_OPTIONS = listOf(
     0 to "Illimitée",
@@ -101,8 +95,8 @@ private val RECORD_LIMIT_OPTIONS = listOf(
 )
 
 private val OVERLAY_TIMEOUT_OPTIONS = listOf(2, 4, 6, 7, 10)
-private val SettingCardShape = RoundedCornerShape(14.dp)
-private val ThemePillShape = RoundedCornerShape(10.dp)
+private val SettingCardShape = RoundedCornerShape(18.dp)
+private val ThemePillShape = RoundedCornerShape(12.dp)
 
 @Composable
 fun SettingsScreen(
@@ -159,7 +153,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        containerColor = CinemaBackground,
+        containerColor = palette.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -178,61 +172,91 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1220.dp)
+                    .widthIn(max = 1240.dp)
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
-                    val useTwoColumns = maxWidth >= 720.dp
+                    val useTwoColumns = maxWidth >= 740.dp
                     if (useTwoColumns) {
                         Row(modifier = Modifier.fillMaxSize()) {
+                            // Left TV branding & quick status panel
                             Column(
                                 modifier = Modifier
-                                    .width(300.dp)
+                                    .width(292.dp)
                                     .fillMaxHeight()
-                                    .padding(top = 16.dp, end = 24.dp)
+                                    .padding(top = 12.dp, end = 26.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = null,
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(56.dp)
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = stringResource(R.string.nav_settings),
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(R.string.settings_subtitle),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = TextSecondary
-                                )
-                                Spacer(modifier = Modifier.height(20.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = CinemaSurface,
-                                    border = BorderStroke(1.dp, palette.outlineSubtle)
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                                    border = BorderStroke(1.dp, palette.broadcastBlue.copy(alpha = 0.28f)),
+                                    modifier = Modifier.size(60.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = null,
+                                            tint = palette.broadcastBlue,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.nav_settings),
+                                        style = MaterialTheme.typography.headlineLarge,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_subtitle),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.textSecondary
+                                    )
+                                }
+
+                                // Status summary dashboard card
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = palette.surface,
+                                    border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.72f))
                                 ) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Text(
-                                            text = "Thème : ${settings.themeMode.label}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = BroadcastBlue
+                                        SidebarStatRow(
+                                            label = "Version",
+                                            value = "v${BuildConfig.VERSION_NAME}",
+                                            valueColor = palette.liveEmerald
                                         )
-                                        Text(
-                                            text = "Live IPTV v${BuildConfig.VERSION_NAME}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(palette.outlineSubtle.copy(alpha = 0.5f))
+                                        )
+                                        SidebarStatRow(
+                                            label = "Thème",
+                                            value = settings.themeMode.label,
+                                            valueColor = palette.broadcastBlue
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(palette.outlineSubtle.copy(alpha = 0.5f))
+                                        )
+                                        SidebarStatRow(
+                                            label = "Format vidéo",
+                                            value = settings.aspectMode.label,
+                                            valueColor = palette.textPrimary
                                         )
                                     }
                                 }
@@ -267,12 +291,13 @@ fun SettingsScreen(
                             Text(
                                 text = stringResource(R.string.nav_settings),
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = TextPrimary
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
                             )
                             Text(
                                 text = stringResource(R.string.settings_subtitle),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             SettingsListColumn(
@@ -360,7 +385,7 @@ fun SettingsScreen(
                         showClearHistoryDialog = false
                         onClearRecents()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = RecordingRed),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.recordingRed),
                     modifier = Modifier.testTag("confirm_clear_history_button")
                 ) {
                     Text("Effacer")
@@ -371,6 +396,33 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun SidebarStatRow(
+    label: String,
+    value: String,
+    valueColor: Color
+) {
+    val palette = LocalAppColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1
         )
     }
 }
@@ -399,6 +451,7 @@ private fun SettingsListColumn(
     onClickCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAppColors.current
     val recLimitLabel = remember(settings.recLimitMinutes) {
         RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
     }
@@ -412,18 +465,18 @@ private fun SettingsListColumn(
     }
     val updateValueColor = when (updateState) {
         is UpdateUiState.Available,
-        is UpdateUiState.ReadyToInstall -> LiveEmerald
-        is UpdateUiState.Error -> AlertRed
-        else -> BroadcastBlue
+        is UpdateUiState.ReadyToInstall -> palette.liveEmerald
+        is UpdateUiState.Error -> palette.recordingRed
+        else -> palette.broadcastBlue
     }
     val updateDescription = when (updateState) {
         is UpdateUiState.Error -> "${updateState.title} — ${updateState.message}"
-        else -> "Version actuelle v${BuildConfig.VERSION_NAME} • Dépôt officiel fixe"
+        else -> "Dépôt officiel fixe • ${GitHubUpdateManager.DEFAULT_GITHUB_REPO}"
     }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 32.dp),
         modifier = modifier
     ) {
         item(key = "header_playlists") {
@@ -433,7 +486,7 @@ private fun SettingsListColumn(
         if (isBusy) {
             item(key = "playlists_busy") {
                 LinearProgressIndicator(
-                    color = BroadcastBlue,
+                    color = palette.broadcastBlue,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
@@ -444,9 +497,9 @@ private fun SettingsListColumn(
         item(key = "add_m3u_url") {
             SettingValueRow(
                 title = stringResource(R.string.add_m3u_url),
-                description = "Importez une playlist IPTV à partir d'un lien HTTP ou HTTPS.",
+                description = "Importez une playlist IPTV depuis un lien HTTP ou HTTPS.",
                 valueText = "Ajouter",
-                valueColor = BroadcastBlue,
+                valueColor = palette.broadcastBlue,
                 leadingIcon = AppIcons.AddLink,
                 enabled = !isBusy,
                 testTag = "add_url_button",
@@ -457,13 +510,28 @@ private fun SettingsListColumn(
         item(key = "add_m3u_file") {
             SettingValueRow(
                 title = stringResource(R.string.add_m3u_file),
-                description = "Sélectionnez un fichier .m3u ou .m3u8 enregistré sur l'appareil.",
+                description = "Sélectionnez un fichier .m3u ou .m3u8 sur l'appareil.",
                 valueText = "Importer",
-                valueColor = LiveEmerald,
+                valueColor = palette.liveEmerald,
                 leadingIcon = AppIcons.FolderOpen,
                 enabled = !isBusy,
                 testTag = "add_file_button",
                 onClick = onOpenFilePicker
+            )
+        }
+
+        item(key = "header_updates") {
+            SettingsSectionHeader(title = "Version & Mises à jour")
+        }
+
+        item(key = "github_update_check") {
+            VersionUpdateSpotlightCard(
+                versionName = BuildConfig.VERSION_NAME,
+                description = updateDescription,
+                actionLabel = updateValueText,
+                accentColor = updateValueColor,
+                testTag = "setting_check_updates",
+                onClick = onClickCheckUpdates
             )
         }
 
@@ -482,25 +550,10 @@ private fun SettingsListColumn(
             SettingSwitchRow(
                 title = "Afficher les logos des chaînes",
                 description = "Désactivez pour accélérer les très grandes listes.",
+                leadingIcon = AppIcons.Tv,
                 checked = settings.showLogos,
                 testTag = "setting_show_logos",
                 onToggle = { onShowLogosChange(!settings.showLogos) }
-            )
-        }
-
-        item(key = "header_updates") {
-            SettingsSectionHeader(title = "Version & Mises à jour")
-        }
-
-        item(key = "github_update_check") {
-            SettingValueRow(
-                title = "Live IPTV v${BuildConfig.VERSION_NAME}",
-                description = updateDescription,
-                valueText = updateValueText,
-                valueColor = updateValueColor,
-                leadingIcon = AppIcons.SystemUpdate,
-                testTag = "setting_check_updates",
-                onClick = onClickCheckUpdates
             )
         }
 
@@ -511,7 +564,8 @@ private fun SettingsListColumn(
         item(key = "resume_last") {
             SettingSwitchRow(
                 title = "Reprendre la dernière chaîne",
-                description = "Au lancement, l'application s'ouvre directement sur la dernière chaîne regardée.",
+                description = "Ouvre directement la dernière chaîne regardée au lancement.",
+                leadingIcon = Icons.Rounded.PlayArrow,
                 checked = settings.resumeLast,
                 testTag = "setting_resume_last",
                 onToggle = { onResumeLastChange(!settings.resumeLast) }
@@ -520,8 +574,9 @@ private fun SettingsListColumn(
 
         item(key = "pip") {
             SettingSwitchRow(
-                title = "Picture-in-Picture (PIP)",
-                description = "Quand vous quittez l'application (bouton Accueil), la chaîne continue dans une petite fenêtre.",
+                title = "Picture-in-Picture (PiP)",
+                description = "La chaîne continue dans une fenêtre flottante quand vous quittez.",
+                leadingIcon = AppIcons.PictureInPictureAlt,
                 checked = settings.pipEnabled,
                 testTag = "setting_pip",
                 onToggle = { onPipEnabledChange(!settings.pipEnabled) }
@@ -531,7 +586,8 @@ private fun SettingsListColumn(
         item(key = "bg_audio") {
             SettingSwitchRow(
                 title = "Audio en arrière-plan",
-                description = "Le son continue quand vous allez dans les menus d'Android TV (sans PIP).",
+                description = "Le son continue dans les menus d'Android TV (sans PiP).",
+                leadingIcon = AppIcons.LiveTv,
                 checked = settings.bgAudioEnabled,
                 testTag = "setting_bg_audio",
                 onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
@@ -541,8 +597,9 @@ private fun SettingsListColumn(
         item(key = "buffer") {
             SettingValueRow(
                 title = "Mémoire tampon (buffer)",
-                description = "Plus élevée = lecture plus stable, mais démarrage plus lent.",
+                description = "Plus élevée = lecture plus stable, démarrage plus lent.",
                 valueText = settings.bufferPreset.label,
+                leadingIcon = AppIcons.PlaylistPlay,
                 testTag = "setting_buffer",
                 onClick = {
                     val presets = BufferPreset.entries
@@ -555,8 +612,9 @@ private fun SettingsListColumn(
         item(key = "aspect_mode") {
             SettingValueRow(
                 title = "Format vidéo",
-                description = "Ajuster à l'écran, remplir ou étirer l'image du lecteur.",
+                description = "Ajuster, remplir ou étirer l'image du lecteur.",
                 valueText = settings.aspectMode.label,
+                leadingIcon = AppIcons.GridView,
                 testTag = "setting_aspect_mode",
                 onClick = {
                     val modes = AspectMode.entries
@@ -570,6 +628,7 @@ private fun SettingsListColumn(
             SettingSwitchRow(
                 title = "Garder l'écran allumé",
                 description = "Empêcher la mise en veille pendant la lecture TV.",
+                leadingIcon = AppIcons.Tv,
                 checked = settings.keepScreenOn,
                 testTag = "setting_keep_screen_on",
                 onToggle = { onKeepScreenOnChange(!settings.keepScreenOn) }
@@ -578,8 +637,9 @@ private fun SettingsListColumn(
 
         item(key = "auto_next") {
             SettingSwitchRow(
-                title = "Zapper automatiquement en cas d'erreur",
-                description = "Passer à la chaîne suivante si un flux ne répond pas.",
+                title = "Zapping automatique sur erreur",
+                description = "Passe à la chaîne suivante si un flux ne répond pas.",
+                leadingIcon = AppIcons.LiveTv,
                 checked = settings.autoPlayNextOnError,
                 testTag = "setting_auto_next",
                 onToggle = { onAutoPlayNextChange(!settings.autoPlayNextOnError) }
@@ -591,6 +651,7 @@ private fun SettingsListColumn(
                 title = "Durée de l'overlay lecteur",
                 description = "Délai avant le masquage automatique des contrôles.",
                 valueText = "${settings.overlayTimeoutSeconds} s",
+                leadingIcon = AppIcons.ViewList,
                 testTag = "setting_overlay_timeout",
                 onClick = {
                     val idx = OVERLAY_TIMEOUT_OPTIONS.indexOf(settings.overlayTimeoutSeconds)
@@ -606,9 +667,11 @@ private fun SettingsListColumn(
 
         item(key = "rec_limit") {
             SettingValueRow(
-                title = "Durée maximale d'un enregistrement",
-                description = "L'enregistrement s'arrête tout seul passé ce délai.",
+                title = "Durée maximale d'enregistrement",
+                description = "Arrêt automatique passé ce délai.",
                 valueText = recLimitLabel,
+                valueColor = palette.recordingRed,
+                leadingIcon = AppIcons.FiberManualRecord,
                 testTag = "setting_rec_limit",
                 onClick = {
                     val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
@@ -621,8 +684,9 @@ private fun SettingsListColumn(
         item(key = "user_agent") {
             SettingValueRow(
                 title = "User-Agent réseau",
-                description = "En-tête HTTP utilisé par défaut pour les flux et listes M3U.",
+                description = "En-tête HTTP par défaut pour les flux et listes M3U.",
                 valueText = settings.customUserAgent,
+                leadingIcon = AppIcons.Public,
                 testTag = "setting_user_agent",
                 onClick = onOpenUserAgentDialog
             )
@@ -633,6 +697,7 @@ private fun SettingsListColumn(
                 title = "Dossier des enregistrements",
                 description = recordingsPath,
                 valueText = "",
+                leadingIcon = AppIcons.FolderOpen,
                 testTag = "setting_rec_folder",
                 onClick = {}
             )
@@ -643,27 +708,142 @@ private fun SettingsListColumn(
                 title = "Effacer l'historique « Récemment regardées »",
                 description = "Supprime aussi la reprise automatique de la dernière chaîne.",
                 valueText = "Effacer",
-                valueColor = RecordingRed,
+                valueColor = palette.recordingRed,
+                leadingIcon = AppIcons.DeleteOutline,
                 testTag = "setting_clear_history",
                 onClick = onRequestClearHistory
             )
         }
-
     }
 }
 
 @Composable
 private fun SettingsSectionHeader(
     title: String,
-    topPadding: Int = 10
+    topPadding: Int = 14
 ) {
+    val palette = LocalAppColors.current
     Text(
         text = title.uppercase(),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
-        color = BroadcastBlue,
+        letterSpacing = 1.sp,
+        color = palette.broadcastBlue,
         modifier = Modifier.padding(start = 6.dp, top = topPadding.dp, bottom = 2.dp)
     )
+}
+
+@Composable
+private fun VersionUpdateSpotlightCard(
+    versionName: String,
+    description: String,
+    actionLabel: String,
+    accentColor: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "update_card_scale"
+    )
+    val bgBrush = remember(isFocused, palette.surface, palette.surfaceElevated, palette.broadcastBlueDeep, palette.isDark) {
+        if (isFocused) {
+            Brush.horizontalGradient(listOf(palette.broadcastBlueDeep, palette.surfaceElevated))
+        } else {
+            Brush.horizontalGradient(
+                listOf(
+                    palette.surface,
+                    if (palette.isDark) palette.surfaceVariant else palette.surfaceElevated.copy(alpha = 0.5f)
+                )
+            )
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else accentColor.copy(alpha = 0.36f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(RoundedCornerShape(20.dp))
+            .background(bgBrush)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.14f),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.SystemUpdate,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Live IPTV v$versionName",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(accentColor, CircleShape)
+                    )
+                }
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = accentColor.copy(alpha = if (palette.isDark) 0.22f else 0.15f)
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -674,26 +854,26 @@ private fun ThemeModeSelectorCard(
     val palette = LocalAppColors.current
     Surface(
         shape = SettingCardShape,
-        color = CinemaSurface,
-        border = BorderStroke(1.dp, palette.outlineSubtle),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.72f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Thème de l'interface",
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary
+                    color = palette.textPrimary
                 )
                 Text(
                     text = selectedMode.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
                 )
             }
 
@@ -704,20 +884,25 @@ private fun ThemeModeSelectorCard(
                 ThemeMode.entries.forEach { mode ->
                     var isFocused by remember { mutableStateOf(false) }
                     val isSelected = mode == selectedMode
+                    val scale by animateFloatAsState(
+                        targetValue = if (isFocused) 1.04f else 1f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                        label = "theme_pill_scale"
+                    )
                     val bgColor = when {
                         isFocused -> palette.focusBorder
-                        isSelected -> BroadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
-                        else -> CinemaSurfaceElevated
+                        isSelected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
+                        else -> palette.surfaceVariant
                     }
                     val border = when {
                         isFocused -> BorderStroke(2.dp, palette.focusBorder)
-                        isSelected -> BorderStroke(1.5.dp, BroadcastBlue)
-                        else -> BorderStroke(1.dp, palette.outlineSubtle)
+                        isSelected -> BorderStroke(1.5.dp, palette.broadcastBlue)
+                        else -> BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.65f))
                     }
                     val labelColor = when {
-                        isFocused -> OnFocusPillColor
-                        isSelected -> BroadcastBlue
-                        else -> TextPrimary
+                        isFocused -> palette.onFocusPill
+                        isSelected -> palette.broadcastBlue
+                        else -> palette.textPrimary
                     }
                     val tag = when (mode) {
                         ThemeMode.DARK -> "theme_mode_dark"
@@ -732,6 +917,10 @@ private fun ThemeModeSelectorCard(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
                             .onFocusChanged { isFocused = it.isFocused }
                             .clip(ThemePillShape)
                             .clickable { onSelectMode(mode) }
@@ -761,7 +950,7 @@ private fun SettingValueRow(
     title: String,
     description: String,
     valueText: String,
-    valueColor: Color = BroadcastBlue,
+    valueColor: Color = LocalAppColors.current.broadcastBlue,
     leadingIcon: ImageVector? = null,
     enabled: Boolean = true,
     testTag: String,
@@ -770,12 +959,25 @@ private fun SettingValueRow(
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.012f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "setting_row_scale"
+    )
+
     Surface(
         shape = SettingCardShape,
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) BorderStroke(2.dp, palette.focusBorder) else BorderStroke(1.dp, palette.outlineSubtle),
+        color = if (isFocused) palette.surfaceVariant else palette.surface,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.78f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(SettingCardShape)
             .clickable(enabled = enabled, onClick = onClick)
@@ -784,37 +986,59 @@ private fun SettingValueRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = if (enabled) valueColor else TextSecondary,
-                    modifier = Modifier.size(24.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = valueColor.copy(alpha = if (palette.isDark) 0.14f else 0.11f),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = if (enabled) valueColor else palette.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.width(14.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary
+                )
                 if (description.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(text = description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             if (valueText.isNotBlank()) {
                 Spacer(modifier = Modifier.width(12.dp))
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(999.dp),
                     color = valueColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
                 ) {
                     Text(
                         text = valueText,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
                         color = valueColor,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 180.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -828,17 +1052,32 @@ private fun SettingSwitchRow(
     description: String,
     checked: Boolean,
     testTag: String,
+    leadingIcon: ImageVector? = null,
     onToggle: () -> Unit
 ) {
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.012f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "setting_switch_scale"
+    )
+    val tint = if (checked) palette.broadcastBlue else palette.textSecondary
+
     Surface(
         shape = SettingCardShape,
-        color = if (isFocused) CinemaSurfaceVariant else CinemaSurface,
-        border = if (isFocused) BorderStroke(2.dp, palette.focusBorder) else BorderStroke(1.dp, palette.outlineSubtle),
+        color = if (isFocused) palette.surfaceVariant else palette.surface,
+        border = BorderStroke(
+            if (isFocused) 2.dp else 1.dp,
+            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.78f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(SettingCardShape)
             .clickable(onClick = onToggle)
@@ -847,18 +1086,49 @@ private fun SettingSwitchRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(text = description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            if (leadingIcon != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = tint.copy(alpha = if (palette.isDark) 0.14f else 0.11f),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Switch(
                 checked = checked,
-                onCheckedChange = null
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = palette.broadcastBlue,
+                    checkedThumbColor = palette.onPrimaryAction
+                )
             )
         }
     }
