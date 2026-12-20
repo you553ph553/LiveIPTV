@@ -50,8 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.RecordingEntity
 import com.example.ui.components.AppIcons
-import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
@@ -100,32 +100,25 @@ fun RecordingsScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Box(
+        TvSideNavScaffold(
+            activeTab = TopTab.RECORDINGS,
+            onNavigateHome = onNavigateHome,
+            onNavigateChannels = onNavigateChannels,
+            onNavigateFavorites = onNavigateFavorites,
+            onNavigateRecordings = {},
+            onNavigateSettings = onNavigateSettings,
             modifier = Modifier
                 .fillMaxSize()
                 .background(bgBrush)
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1140.dp)
+                    .widthIn(max = 1220.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                TopNavBar(
-                    activeTab = TopTab.RECORDINGS,
-                    onNavigateHome = onNavigateHome,
-                    onNavigateChannels = onNavigateChannels,
-                    onNavigateFavorites = onNavigateFavorites,
-                    onNavigateRecordings = {},
-                    onNavigateSettings = onNavigateSettings
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 10.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     Text(
                         text = stringResource(R.string.nav_recordings),
                         style = MaterialTheme.typography.headlineMedium,

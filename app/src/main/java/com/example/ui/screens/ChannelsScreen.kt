@@ -86,8 +86,8 @@ import com.example.ui.IptvViewModel
 import androidx.compose.runtime.snapshotFlow
 import com.example.ui.components.AppIcons
 import com.example.ui.components.LeanbackChannelCard
-import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.BroadcastBlueDeep
 import com.example.ui.theme.CinemaBackground
@@ -174,35 +174,16 @@ fun ChannelsScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(bgBrush)
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
+        val mainContent: @Composable () -> Unit = {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1320.dp)
+                    .widthIn(max = 1360.dp)
             ) {
-                if (showTopNav) {
-                    TopNavBar(
-                        activeTab = if (state.favoritesOnly) TopTab.FAVORITES else TopTab.CHANNELS,
-                        onNavigateHome = onNavigateHome,
-                        onNavigateChannels = onNavigateChannels,
-                        onNavigateFavorites = onNavigateFavorites,
-                        onNavigateRecordings = onNavigateRecordings,
-                        onNavigateSettings = onNavigateSettings,
-                        updateBadgeTag = updateBadgeTag,
-                        onClickUpdateBadge = onClickUpdateBadge
-                    )
-                }
-
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = if (showTopNav) 6.dp else 16.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
                     // Leanback Header Bar (compact, remote-clean)
                     Row(
@@ -506,6 +487,34 @@ fun ChannelsScreen(
                         }
                     }
                 }
+            }
+        }
+        if (showTopNav) {
+            TvSideNavScaffold(
+                activeTab = if (state.favoritesOnly) TopTab.FAVORITES else TopTab.CHANNELS,
+                onNavigateHome = onNavigateHome,
+                onNavigateChannels = onNavigateChannels,
+                onNavigateFavorites = onNavigateFavorites,
+                onNavigateRecordings = onNavigateRecordings,
+                onNavigateSettings = onNavigateSettings,
+                updateBadgeTag = updateBadgeTag,
+                onClickUpdateBadge = onClickUpdateBadge,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgBrush)
+                    .padding(innerPadding)
+            ) {
+                mainContent()
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgBrush)
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                mainContent()
             }
         }
     }

@@ -79,8 +79,8 @@ import com.example.data.ChannelLogoResolver
 import com.example.data.PlaylistEntity
 import com.example.data.SnrtChannels
 import com.example.ui.components.AppIcons
-import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.BroadcastBlueDeep
 import com.example.ui.theme.CinemaBackground
@@ -155,34 +155,31 @@ fun PlaylistsScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Box(
+        TvSideNavScaffold(
+            activeTab = TopTab.HOME,
+            onNavigateHome = {},
+            onNavigateChannels = onNavigateChannels,
+            onNavigateFavorites = onNavigateFavorites,
+            onNavigateRecordings = onNavigateRecordings,
+            onNavigateSettings = onNavigateSettings,
+            updateBadgeTag = updateBadgeTag,
+            onClickUpdateBadge = onClickUpdateBadge,
             modifier = Modifier
                 .fillMaxSize()
                 .background(homeBgBrush)
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1140.dp)
+                    .widthIn(max = 1220.dp)
+                    .padding(top = 14.dp)
             ) {
-                TopNavBar(
-                    activeTab = TopTab.HOME,
-                    onNavigateHome = {},
-                    onNavigateChannels = onNavigateChannels,
-                    onNavigateFavorites = onNavigateFavorites,
-                    onNavigateRecordings = onNavigateRecordings,
-                    onNavigateSettings = onNavigateSettings,
-                    updateBadgeTag = updateBadgeTag,
-                    onClickUpdateBadge = onClickUpdateBadge
-                )
-
                 if (isBusy) {
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp)
+                            .padding(horizontal = 20.dp)
                             .clip(RoundedCornerShape(4.dp)),
                         color = BroadcastBlue
                     )
@@ -191,7 +188,7 @@ fun PlaylistsScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 24.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     item {

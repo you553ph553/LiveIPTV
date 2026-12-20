@@ -76,8 +76,8 @@ import com.example.data.GitHubUpdateManager
 import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
 import com.example.ui.components.AppIcons
-import com.example.ui.components.TopNavBar
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaBackground
@@ -163,31 +163,27 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Box(
+        TvSideNavScaffold(
+            activeTab = TopTab.SETTINGS,
+            onNavigateHome = onNavigateHome,
+            onNavigateChannels = onNavigateChannels,
+            onNavigateFavorites = onNavigateFavorites,
+            onNavigateRecordings = onNavigateRecordings,
+            onNavigateSettings = {},
             modifier = Modifier
                 .fillMaxSize()
                 .background(bgBrush)
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1140.dp)
+                    .widthIn(max = 1220.dp)
             ) {
-                TopNavBar(
-                    activeTab = TopTab.SETTINGS,
-                    onNavigateHome = onNavigateHome,
-                    onNavigateChannels = onNavigateChannels,
-                    onNavigateFavorites = onNavigateFavorites,
-                    onNavigateRecordings = onNavigateRecordings,
-                    onNavigateSettings = {}
-                )
-
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
                     val useTwoColumns = maxWidth >= 720.dp
                     if (useTwoColumns) {
@@ -406,7 +402,6 @@ private fun SettingsListColumn(
     val recLimitLabel = remember(settings.recLimitMinutes) {
         RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
     }
-    val versionLabel = "${stringResource(R.string.settings_version_value)} v${BuildConfig.VERSION_NAME}"
     val updateValueText = when (updateState) {
         is UpdateUiState.Available -> "Maj ${updateState.release.tagName}"
         UpdateUiState.Checking -> "Vérification…"
@@ -494,15 +489,16 @@ private fun SettingsListColumn(
         }
 
         item(key = "header_updates") {
-            SettingsSectionHeader(title = "Mises à jour")
+            SettingsSectionHeader(title = "Version & Mises à jour")
         }
 
         item(key = "github_update_check") {
             SettingValueRow(
-                title = stringResource(R.string.update_section_title),
+                title = "Live IPTV v${BuildConfig.VERSION_NAME}",
                 description = updateDescription,
                 valueText = updateValueText,
                 valueColor = updateValueColor,
+                leadingIcon = AppIcons.SystemUpdate,
                 testTag = "setting_check_updates",
                 onClick = onClickCheckUpdates
             )
@@ -653,15 +649,6 @@ private fun SettingsListColumn(
             )
         }
 
-        item(key = "version") {
-            SettingValueRow(
-                title = "Version",
-                description = "$versionLabel (${BuildConfig.APPLICATION_ID})",
-                valueText = BuildConfig.VERSION_NAME,
-                testTag = "setting_version",
-                onClick = {}
-            )
-        }
     }
 }
 
