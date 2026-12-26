@@ -117,56 +117,90 @@ fun RecordingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Header
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.recordingRed.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, palette.recordingRed.copy(alpha = 0.34f)),
+                        modifier = Modifier.size(52.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.nav_recordings),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = palette.recordingRed.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
-                        ) {
-                            Text(
-                                text = "${recordings.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.recordingRed,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = AppIcons.VideoLibrary,
+                                contentDescription = null,
+                                tint = palette.recordingRed,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = AppIcons.FolderOpen,
-                            contentDescription = null,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = recordingsPath,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.nav_recordings),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = palette.recordingRed.copy(alpha = if (palette.isDark) 0.20f else 0.12f),
+                                border = BorderStroke(1.dp, palette.recordingRed.copy(alpha = 0.30f))
+                            ) {
+                                Text(
+                                    text = "${recordings.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.recordingRed,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.surface.copy(alpha = if (palette.isDark) 0.62f else 0.88f),
+                            border = BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.18f else 0.65f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.FolderOpen,
+                                    contentDescription = null,
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = recordingsPath,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
 
                 if (recordings.isEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = palette.surface,
-                        border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.72f)),
+                        shape = RoundedCornerShape(28.dp),
+                        color = palette.surface.copy(alpha = if (palette.isDark) 0.66f else 0.94f),
+                        border = BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.22f else 0.72f)),
+                        shadowElevation = if (palette.isDark) 10.dp else 2.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(

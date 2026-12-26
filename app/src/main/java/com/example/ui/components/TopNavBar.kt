@@ -87,14 +87,14 @@ enum class TopTab {
     NONE
 }
 
-private val RailShape = RoundedCornerShape(28.dp)
-private val RailItemShape = RoundedCornerShape(16.dp)
+private val RailShape = RoundedCornerShape(34.dp)
+private val RailItemShape = RoundedCornerShape(999.dp)
 
 /**
- * Floating 2027-inspired Android TV glass navigation shell:
- * - Collapsed by default into an iconic vertical glass rail.
+ * Floating Google TV 2027 glass capsule navigation shell:
+ * - Collapsed by default into an iconic vertically-centered floating pill rail.
  * - Glides open with spring physics on D-pad focus or mouse hover to reveal labels,
- *   brand identity, and clock over a soft gradient scrim with zero content reflow.
+ *   brand identity, and live clock over a soft atmospheric scrim with zero content reflow.
  */
 @Composable
 fun TvSideNavScaffold(
@@ -126,21 +126,22 @@ fun TvSideNavScaffold(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompact = maxWidth < 540.dp
-        val collapsedWidth: Dp = if (isCompact) 62.dp else 72.dp
-        val expandedWidth: Dp = if (isCompact) 216.dp else 242.dp
-        val contentStartPadding: Dp = collapsedWidth + 16.dp
+        val isTightHeight = maxHeight < 500.dp
+        val collapsedWidth: Dp = if (isCompact) 62.dp else 70.dp
+        val expandedWidth: Dp = if (isCompact) 220.dp else 248.dp
+        val contentStartPadding: Dp = collapsedWidth + 18.dp
 
         val railWidth by animateDpAsState(
             targetValue = if (isExpanded) expandedWidth else collapsedWidth,
             animationSpec = spring(
-                dampingRatio = 0.84f,
+                dampingRatio = 0.82f,
                 stiffness = Spring.StiffnessMediumLow
             ),
             label = "tv_rail_width"
         )
         val scrimAlpha by animateFloatAsState(
-            targetValue = if (isExpanded) (if (palette.isDark) 0.62f else 0.30f) else 0f,
-            animationSpec = tween(durationMillis = 220),
+            targetValue = if (isExpanded) (if (palette.isDark) 0.66f else 0.30f) else 0f,
+            animationSpec = tween(durationMillis = 240),
             label = "tv_rail_scrim"
         )
 
@@ -153,7 +154,7 @@ fun TvSideNavScaffold(
             content = content
         )
 
-        // Cinematic edge scrim behind expanded rail.
+        // Cinematic atmospheric edge scrim behind expanded floating capsule.
         if (scrimAlpha > 0.01f) {
             val scrimBase = palette.scrimOverlay.copy(alpha = 1f)
             Box(
@@ -163,7 +164,7 @@ fun TvSideNavScaffold(
                     .background(
                         Brush.horizontalGradient(
                             0.0f to scrimBase.copy(alpha = scrimAlpha),
-                            0.34f to scrimBase.copy(alpha = scrimAlpha * 0.42f),
+                            0.32f to scrimBase.copy(alpha = scrimAlpha * 0.45f),
                             0.70f to Color.Transparent,
                             1.0f to Color.Transparent
                         )
@@ -176,6 +177,7 @@ fun TvSideNavScaffold(
             isExpanded = isExpanded,
             railWidth = railWidth,
             isCompact = isCompact,
+            isTightHeight = isTightHeight,
             updateBadgeTag = updateBadgeTag,
             onNavigateHome = onNavigateHome,
             onNavigateChannels = onNavigateChannels,
@@ -185,7 +187,6 @@ fun TvSideNavScaffold(
             onClickUpdateBadge = onClickUpdateBadge,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .fillMaxHeight()
                 .padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
                 .zIndex(10f)
                 .hoverable(railHoverSource)
@@ -206,6 +207,7 @@ private fun TvFloatingRail(
     isExpanded: Boolean,
     railWidth: Dp,
     isCompact: Boolean,
+    isTightHeight: Boolean,
     updateBadgeTag: String?,
     onNavigateHome: () -> Unit,
     onNavigateChannels: () -> Unit,
@@ -227,20 +229,24 @@ private fun TvFloatingRail(
 
     val railBrush = remember(palette.railTop, palette.railBottom, palette.isDark, isExpanded) {
         val topAlpha = if (palette.isDark) {
-            if (isExpanded) 0.96f else 0.88f
+            if (isExpanded) 0.94f else 0.78f
         } else {
-            if (isExpanded) 0.98f else 0.92f
+            if (isExpanded) 0.97f else 0.90f
+        }
+        val midAlpha = if (palette.isDark) {
+            if (isExpanded) 0.92f else 0.74f
+        } else {
+            if (isExpanded) 0.96f else 0.88f
         }
         val bottomAlpha = if (palette.isDark) {
-            if (isExpanded) 0.98f else 0.92f
+            if (isExpanded) 0.96f else 0.86f
         } else {
-            if (isExpanded) 0.98f else 0.94f
+            if (isExpanded) 0.98f else 0.93f
         }
         Brush.verticalGradient(
-            colors = listOf(
-                palette.railTop.copy(alpha = topAlpha),
-                palette.railBottom.copy(alpha = bottomAlpha)
-            )
+            0.0f to palette.railTop.copy(alpha = topAlpha),
+            0.48f to palette.surface.copy(alpha = midAlpha),
+            1.0f to palette.railBottom.copy(alpha = bottomAlpha)
         )
     }
 
@@ -248,60 +254,86 @@ private fun TvFloatingRail(
         if (isExpanded) {
             Brush.verticalGradient(
                 colors = listOf(
-                    palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.58f else 0.45f),
-                    palette.outlineSubtle.copy(alpha = 0.72f),
-                    palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.28f else 0.22f)
+                    Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.80f),
+                    palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.42f else 0.35f),
+                    palette.outlineSubtle.copy(alpha = 0.55f),
+                    Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.30f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
                     palette.glassBorder,
-                    palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.52f else 0.78f)
+                    palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.42f else 0.70f),
+                    palette.glassBorder.copy(alpha = if (palette.isDark) 0.14f else 0.45f)
                 )
             )
         }
     }
 
+    val itemGap = if (isTightHeight) 4.dp else 8.dp
+    val railVerticalPad = if (isTightHeight) 10.dp else 16.dp
+    val railHorizontalPad = if (isCompact) 7.dp else 10.dp
+
     Box(
         modifier = modifier
             .width(railWidth)
             .shadow(
-                elevation = if (isExpanded) 28.dp else 12.dp,
+                elevation = if (isExpanded) 32.dp else 16.dp,
                 shape = RailShape,
-                ambientColor = if (palette.isDark) Color.Black else palette.broadcastBlue.copy(alpha = 0.16f),
-                spotColor = if (palette.isDark) Color.Black else palette.broadcastBlue.copy(alpha = 0.20f)
+                ambientColor = if (palette.isDark) Color.Black else palette.broadcastBlue.copy(alpha = 0.18f),
+                spotColor = if (palette.isDark) Color.Black else palette.broadcastBlue.copy(alpha = 0.24f)
             )
             .clip(RailShape)
             .background(railBrush)
             .border(width = 1.dp, brush = borderBrush, shape = RailShape)
     ) {
+        // Subtle luminous top refraction sheen
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.55f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = if (isCompact) 6.dp else 10.dp, vertical = 16.dp)
+                .fillMaxWidth()
+                .padding(horizontal = railHorizontalPad, vertical = railVerticalPad)
                 .focusGroup(),
             horizontalAlignment = Alignment.Start
         ) {
-            // Brand emblem
+            // Brand emblem inside subtle halo
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = if (isCompact) 5.dp else 6.dp, end = 6.dp, bottom = 12.dp)
+                    .padding(
+                        start = if (isCompact) 5.dp else 6.dp,
+                        end = 4.dp,
+                        bottom = if (isTightHeight) 8.dp else 14.dp
+                    )
             ) {
-                Box(modifier = Modifier.size(38.dp)) {
+                Box(modifier = Modifier.size(if (isTightHeight) 34.dp else 38.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = Color.White,
-                        border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.5f)),
-                        shadowElevation = 2.dp,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
+                        shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_launcher_artwork),
                             contentDescription = stringResource(R.string.app_name),
-                            modifier = Modifier.padding(3.dp)
+                            modifier = Modifier.padding(4.dp)
                         )
                     }
                     Box(
@@ -316,7 +348,7 @@ private fun TvFloatingRail(
 
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
+                    enter = fadeIn(tween(180)) + expandHorizontally(tween(210)),
                     exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150))
                 ) {
                     Column(
@@ -335,7 +367,7 @@ private fun TvFloatingRail(
                             text = "DIRECT • TV",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
+                            letterSpacing = 0.9.sp,
                             color = palette.liveEmerald,
                             maxLines = 1
                         )
@@ -343,18 +375,27 @@ private fun TvFloatingRail(
                 }
             }
 
+            // Hairline translucent separator
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 10.dp)
                     .height(1.dp)
-                    .background(palette.outlineSubtle.copy(alpha = 0.52f))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                palette.glassBorder.copy(alpha = if (palette.isDark) 0.28f else 0.7f),
+                                Color.Transparent
+                            )
+                        )
+                    )
             )
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(if (isTightHeight) 8.dp else 14.dp))
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(itemGap),
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -363,6 +404,7 @@ private fun TvFloatingRail(
                     icon = Icons.Rounded.Home,
                     selected = activeTab == TopTab.HOME,
                     expanded = isExpanded,
+                    isCompact = isCompact,
                     testTag = "nav_home",
                     onClick = onNavigateHome
                 )
@@ -371,6 +413,7 @@ private fun TvFloatingRail(
                     icon = if (activeTab == TopTab.CHANNELS) AppIcons.LiveTv else AppIcons.Tv,
                     selected = activeTab == TopTab.CHANNELS,
                     expanded = isExpanded,
+                    isCompact = isCompact,
                     testTag = "nav_channels",
                     onClick = onNavigateChannels
                 )
@@ -379,6 +422,7 @@ private fun TvFloatingRail(
                     icon = if (activeTab == TopTab.FAVORITES) Icons.Rounded.Star else AppIcons.StarOutline,
                     selected = activeTab == TopTab.FAVORITES,
                     expanded = isExpanded,
+                    isCompact = isCompact,
                     activeAccent = palette.favoriteGold,
                     testTag = "nav_favorites",
                     onClick = onNavigateFavorites
@@ -388,6 +432,7 @@ private fun TvFloatingRail(
                     icon = AppIcons.FiberManualRecord,
                     selected = activeTab == TopTab.RECORDINGS,
                     expanded = isExpanded,
+                    isCompact = isCompact,
                     activeAccent = palette.recordingRed,
                     testTag = "nav_recordings",
                     onClick = onNavigateRecordings
@@ -397,6 +442,7 @@ private fun TvFloatingRail(
                     icon = Icons.Rounded.Settings,
                     selected = activeTab == TopTab.SETTINGS,
                     expanded = isExpanded,
+                    isCompact = isCompact,
                     showBadgeDot = !updateBadgeTag.isNullOrBlank() && !isExpanded,
                     badgeDotColor = palette.liveEmerald,
                     testTag = "nav_settings",
@@ -404,47 +450,62 @@ private fun TvFloatingRail(
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
             if (!updateBadgeTag.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(if (isTightHeight) 6.dp else 10.dp))
                 TvRailItem(
                     label = "Maj $updateBadgeTag",
                     icon = AppIcons.SystemUpdate,
                     selected = false,
                     expanded = isExpanded,
+                    isCompact = isCompact,
                     activeAccent = palette.liveEmerald,
                     showBadgeDot = !isExpanded,
                     badgeDotColor = palette.liveEmerald,
                     testTag = "nav_update_badge",
                     onClick = onClickUpdateBadge
                 )
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
+            Spacer(modifier = Modifier.height(if (isTightHeight) 8.dp else 14.dp))
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 10.dp)
                     .height(1.dp)
-                    .background(palette.outlineSubtle.copy(alpha = 0.45f))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                palette.glassBorder.copy(alpha = if (palette.isDark) 0.24f else 0.65f),
+                                Color.Transparent
+                            )
+                        )
+                    )
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (isTightHeight) 8.dp else 12.dp))
 
-            Box(
-                contentAlignment = if (isExpanded) Alignment.CenterStart else Alignment.Center,
+            // Frosted pill clock chip
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (palette.isDark) Color.White.copy(alpha = 0.06f) else palette.surfaceVariant.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.14f else 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (isExpanded) 10.dp else 0.dp)
+                    .padding(horizontal = if (isExpanded) 4.dp else 0.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = if (isExpanded) Arrangement.SpaceBetween else Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isExpanded) 14.dp else 4.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = clockText,
-                        style = if (isExpanded) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = if (isExpanded) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
                         maxLines = 1,
                         modifier = Modifier.testTag("topbar_clock")
@@ -460,13 +521,14 @@ private fun TvFloatingRail(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
+                                    .size(7.dp)
                                     .background(palette.liveEmerald, CircleShape)
                             )
                             Text(
                                 text = "En direct",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.liveEmerald,
                                 maxLines = 1
                             )
                         }
@@ -483,6 +545,7 @@ private fun TvRailItem(
     icon: ImageVector,
     selected: Boolean,
     expanded: Boolean,
+    isCompact: Boolean,
     testTag: String,
     activeAccent: Color? = null,
     showBadgeDot: Boolean = false,
@@ -498,24 +561,29 @@ private fun TvRailItem(
     val accent = activeAccent ?: palette.broadcastBlue
 
     val scale by animateFloatAsState(
-        targetValue = if (highlighted) 1.04f else 1f,
+        targetValue = if (highlighted) 1.045f else 1f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "rail_item_scale"
     )
 
     val containerColor = when {
         highlighted -> palette.focusBorder
-        selected -> accent.copy(alpha = if (palette.isDark) 0.18f else 0.13f)
+        selected -> accent.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
         else -> Color.Transparent
     }
     val contentColor = when {
+        highlighted -> palette.onFocusPill
+        selected -> if (palette.isDark) Color.White else accent
+        else -> palette.textSecondary
+    }
+    val iconColor = when {
         highlighted -> palette.onFocusPill
         selected -> accent
         else -> palette.textSecondary
     }
     val border = when {
-        isFocused -> BorderStroke(1.5.dp, palette.focusBorder)
-        selected -> BorderStroke(1.dp, accent.copy(alpha = if (palette.isDark) 0.36f else 0.30f))
+        isFocused -> BorderStroke(1.5.dp, Color.White)
+        selected -> BorderStroke(1.dp, accent.copy(alpha = if (palette.isDark) 0.45f else 0.34f))
         else -> null
     }
 
@@ -523,10 +591,10 @@ private fun TvRailItem(
         shape = RailItemShape,
         color = containerColor,
         border = border,
-        shadowElevation = if (highlighted) 8.dp else 0.dp,
+        shadowElevation = if (highlighted) 12.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -548,26 +616,15 @@ private fun TvRailItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
-            contentAlignment = Alignment.CenterStart
+                .height(48.dp),
+            contentAlignment = if (expanded) Alignment.CenterStart else Alignment.Center
         ) {
-            if (selected && !highlighted) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 3.dp)
-                        .width(3.5.dp)
-                        .height(22.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                )
-            }
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 13.dp)
+                    .padding(horizontal = if (expanded) 13.dp else if (isCompact) 8.dp else 12.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -576,7 +633,7 @@ private fun TvRailItem(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = contentColor,
+                        tint = iconColor,
                         modifier = Modifier.size(22.dp)
                     )
                     if (showBadgeDot && badgeDotColor != null) {
@@ -596,15 +653,30 @@ private fun TvRailItem(
                     enter = fadeIn(tween(170)) + expandHorizontally(tween(190)),
                     exit = fadeOut(tween(100)) + shrinkHorizontally(tween(150))
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (selected || highlighted) FontWeight.Bold else FontWeight.Medium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 14.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 13.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (selected || highlighted) FontWeight.Bold else FontWeight.Medium,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(if (highlighted) palette.onFocusPill else accent, CircleShape)
+                            )
+                        }
+                    }
                 }
             }
         }

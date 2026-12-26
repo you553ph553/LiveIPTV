@@ -191,17 +191,26 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
-                                    border = BorderStroke(1.dp, palette.broadcastBlue.copy(alpha = 0.28f)),
-                                    modifier = Modifier.size(60.dp)
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = if (palette.isDark) 0.36f else 0.72f),
+                                                palette.broadcastBlue.copy(alpha = 0.32f)
+                                            )
+                                        )
+                                    ),
+                                    shadowElevation = if (palette.isDark) 8.dp else 2.dp,
+                                    modifier = Modifier.size(64.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Settings,
                                             contentDescription = null,
                                             tint = palette.broadcastBlue,
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier.size(32.dp)
                                         )
                                     }
                                 }
@@ -210,6 +219,7 @@ fun SettingsScreen(
                                     Text(
                                         text = stringResource(R.string.nav_settings),
                                         style = MaterialTheme.typography.headlineLarge,
+                                        fontWeight = FontWeight.Bold,
                                         color = palette.textPrimary
                                     )
                                     Text(
@@ -219,11 +229,12 @@ fun SettingsScreen(
                                     )
                                 }
 
-                                // Status summary dashboard card
+                                // Status summary frosted glass card
                                 Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = palette.surface,
-                                    border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.72f))
+                                    shape = RoundedCornerShape(26.dp),
+                                    color = palette.surface.copy(alpha = if (palette.isDark) 0.68f else 0.94f),
+                                    border = BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.22f else 0.72f)),
+                                    shadowElevation = if (palette.isDark) 10.dp else 2.dp
                                 ) {
                                     Column(
                                         modifier = Modifier

@@ -702,7 +702,7 @@ fun LauncherAmbientHero(
 }
 
 /**
- * Sleek horizontal quick-jump category pill strip directly below the hero.
+ * Sleek Google TV 2027 frosted glass quick-jump capsule strip directly below the hero.
  */
 @Composable
 fun LauncherQuickPillsRow(
@@ -712,27 +712,36 @@ fun LauncherQuickPillsRow(
     val palette = LocalAppColors.current
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
         modifier = modifier
     ) {
         items(pills, key = { it.id }) { pill ->
             var isFocused by remember { mutableStateOf(false) }
             val scale by animateFloatAsState(
-                targetValue = if (isFocused) 1.05f else 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                targetValue = if (isFocused) 1.055f else 1f,
+                animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
                 label = "quick_pill_scale"
             )
             Surface(
                 onClick = pill.onClick,
                 shape = RoundedCornerShape(999.dp),
-                color = if (isFocused) pill.accent else palette.surface.copy(alpha = if (palette.isDark) 0.88f else 0.96f),
+                color = if (isFocused) {
+                    palette.focusBorder
+                } else {
+                    palette.surface.copy(alpha = if (palette.isDark) 0.68f else 0.92f)
+                },
                 border = BorderStroke(
-                    if (isFocused) 2.dp else 1.dp,
-                    if (isFocused) Color.White.copy(alpha = 0.85f) else palette.outlineSubtle.copy(alpha = 0.75f)
+                    width = if (isFocused) 1.5.dp else 1.dp,
+                    color = if (isFocused) {
+                        palette.focusBorder
+                    } else {
+                        palette.glassBorder.copy(alpha = if (palette.isDark) 0.22f else 0.72f)
+                    }
                 ),
-                shadowElevation = if (isFocused) 10.dp else if (palette.isDark) 0.dp else 2.dp,
+                shadowElevation = if (isFocused) 12.dp else if (palette.isDark) 4.dp else 2.dp,
                 modifier = Modifier
                     .height(48.dp)
+                    .zIndex(if (isFocused) 2f else 0f)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -743,32 +752,50 @@ fun LauncherQuickPillsRow(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    modifier = Modifier.padding(horizontal = 18.dp)
                 ) {
-                    Icon(
-                        imageVector = pill.icon,
-                        contentDescription = null,
-                        tint = if (isFocused) Color.White else pill.accent,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .background(
+                                color = if (isFocused) {
+                                    pill.accent.copy(alpha = if (palette.isDark) 0.16f else 0.22f)
+                                } else {
+                                    pill.accent.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
+                                },
+                                shape = CircleShape
+                            )
+                    ) {
+                        Icon(
+                            imageVector = pill.icon,
+                            contentDescription = null,
+                            tint = if (isFocused && !palette.isDark) palette.onFocusPill else pill.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Text(
                         text = pill.label,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isFocused) Color.White else palette.textPrimary,
+                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isFocused) palette.onFocusPill else palette.textPrimary,
                         maxLines = 1
                     )
                     if (!pill.badge.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (isFocused) Color.White.copy(alpha = 0.24f) else pill.accent.copy(alpha = 0.16f)
+                            color = if (isFocused) {
+                                palette.onFocusPill.copy(alpha = 0.12f)
+                            } else {
+                                pill.accent.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
+                            }
                         ) {
                             Text(
                                 text = pill.badge,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isFocused) Color.White else pill.accent,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                color = if (isFocused) palette.onFocusPill else pill.accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }

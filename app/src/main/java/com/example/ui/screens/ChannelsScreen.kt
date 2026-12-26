@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -73,12 +77,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.ui.ChannelsScreenState
@@ -191,10 +197,14 @@ fun ChannelsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!showTopNav) {
+                            val palette = LocalAppColors.current
                             IconButton(
                                 onClick = onBack,
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.surface.copy(alpha = if (palette.isDark) 0.72f else 0.92f))
+                                    .border(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.22f else 0.70f), CircleShape)
                                     .testTag("channels_back_button")
                             ) {
                                 Icon(
@@ -203,7 +213,7 @@ fun ChannelsScreen(
                                     tint = TextPrimary
                                 )
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                         }
 
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -260,14 +270,14 @@ fun ChannelsScreen(
                         if (state.searchQuery.isNotBlank()) {
                             Surface(
                                 onClick = { onSearchChange("") },
-                                shape = RoundedCornerShape(20.dp),
-                                color = CinemaSurfaceElevated,
-                                border = BorderStroke(1.dp, BroadcastBlue),
-                                modifier = Modifier.height(44.dp)
+                                shape = RoundedCornerShape(999.dp),
+                                color = LocalAppColors.current.surface.copy(alpha = if (LocalAppColors.current.isDark) 0.78f else 0.94f),
+                                border = BorderStroke(1.dp, BroadcastBlue.copy(alpha = 0.65f)),
+                                modifier = Modifier.height(48.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    modifier = Modifier.padding(horizontal = 14.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
@@ -299,10 +309,14 @@ fun ChannelsScreen(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
+                        val headerPalette = LocalAppColors.current
                         IconButton(
                             onClick = { isGridView = !isGridView },
                             modifier = Modifier
                                 .size(48.dp)
+                                .clip(CircleShape)
+                                .background(headerPalette.surface.copy(alpha = if (headerPalette.isDark) 0.72f else 0.92f))
+                                .border(1.dp, headerPalette.glassBorder.copy(alpha = if (headerPalette.isDark) 0.22f else 0.70f), CircleShape)
                                 .focusProperties { down = gridFirstFocusRequester }
                                 .testTag("toggle_channels_layout_button")
                         ) {
@@ -314,11 +328,15 @@ fun ChannelsScreen(
                         }
 
                         if (!state.favoritesOnly) {
+                            Spacer(modifier = Modifier.width(8.dp))
                             IconButton(
                                 onClick = onRefresh,
                                 enabled = !isBusy,
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(headerPalette.surface.copy(alpha = if (headerPalette.isDark) 0.72f else 0.92f))
+                                    .border(1.dp, headerPalette.glassBorder.copy(alpha = if (headerPalette.isDark) 0.22f else 0.70f), CircleShape)
                                     .focusProperties { down = gridFirstFocusRequester }
                                     .testTag("refresh_channels_button")
                             ) {
@@ -709,22 +727,39 @@ private fun LeanbackHeaderPillButton(
     var isFocused by remember { mutableStateOf(false) }
 
     val palette = LocalAppColors.current
-    val focusedBorder = remember(palette.focusBorder) { BorderStroke(2.dp, palette.focusBorder) }
-    val unfocusedBorder = remember(palette.outlineSubtle) { BorderStroke(1.dp, palette.outlineSubtle) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.045f else 1f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
+        label = "header_pill_scale"
+    )
+    val focusedBorder = remember(palette.focusBorder) { BorderStroke(1.5.dp, palette.focusBorder) }
+    val unfocusedBorder = remember(palette.glassBorder, palette.isDark) {
+        BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.22f else 0.72f))
+    }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
-        color = if (isFocused) TextPrimary else CinemaSurfaceElevated,
+        shape = RoundedCornerShape(999.dp),
+        color = if (isFocused) {
+            palette.focusBorder
+        } else {
+            palette.surface.copy(alpha = if (palette.isDark) 0.72f else 0.92f)
+        },
         border = if (isFocused) focusedBorder else unfocusedBorder,
+        shadowElevation = if (isFocused) 12.dp else if (palette.isDark) 4.dp else 2.dp,
         modifier = modifier
             .height(48.dp)
+            .zIndex(if (isFocused) 2f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
             .testTag(testTag)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp)
+            modifier = Modifier.padding(horizontal = 16.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -732,11 +767,11 @@ private fun LeanbackHeaderPillButton(
                 tint = if (isFocused) OnFocusPillColor else BroadcastBlue,
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
                 color = if (isFocused) OnFocusPillColor else TextPrimary
             )
         }
@@ -744,7 +779,7 @@ private fun LeanbackHeaderPillButton(
 }
 
 /**
- * Purely informational Leanback Spotlight Banner at the top of the grid:
+ * Purely informational Google TV 2027 frosted Spotlight Banner at the top of the grid:
  * updates live with D-pad focus without stealing focus away from the grid.
  */
 @Composable
@@ -756,25 +791,30 @@ private fun LeanbackSpotlightBanner(
     if (channel == null) return
     val palette = LocalAppColors.current
     val spotlightBrush = remember(palette.heroStart, palette.heroEnd) {
-        Brush.horizontalGradient(colors = listOf(palette.heroStart, palette.heroEnd))
+        Brush.horizontalGradient(
+            0.0f to palette.heroStart.copy(alpha = 0.96f),
+            0.62f to palette.heroEnd.copy(alpha = 0.92f),
+            1.0f to palette.heroGlow.copy(alpha = 0.28f)
+        )
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
         border = BorderStroke(
             1.dp,
             Brush.horizontalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.16f),
-                    palette.broadcastBlue.copy(alpha = 0.25f)
+                    Color.White.copy(alpha = 0.28f),
+                    palette.broadcastBlue.copy(alpha = 0.30f),
+                    Color.White.copy(alpha = 0.08f)
                 )
             )
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .height(94.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(spotlightBrush)
     ) {
         Row(
@@ -892,20 +932,26 @@ private fun GroupSidebarItem(
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
+        label = "group_pill_scale"
+    )
+
     val bg = when {
         isFocused -> palette.focusBorder
-        selected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
-        else -> palette.surface.copy(alpha = if (palette.isDark) 0.72f else 0.92f)
+        selected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
+        else -> palette.surface.copy(alpha = if (palette.isDark) 0.56f else 0.88f)
     }
     val textColor = when {
         isFocused -> palette.onFocusPill
-        selected -> palette.broadcastBlue
-        else -> palette.textPrimary
+        selected -> if (palette.isDark) Color.White else palette.broadcastBlue
+        else -> palette.textPrimary.copy(alpha = 0.90f)
     }
     val countBg = when {
-        isFocused -> palette.onFocusPill.copy(alpha = 0.14f)
-        selected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.24f else 0.16f)
-        else -> palette.surfaceVariant
+        isFocused -> palette.onFocusPill.copy(alpha = 0.12f)
+        selected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.28f else 0.18f)
+        else -> if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.surfaceVariant
     }
     val countColor = when {
         isFocused -> palette.onFocusPill
@@ -915,32 +961,38 @@ private fun GroupSidebarItem(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(999.dp),
         color = bg,
         border = when {
             isFocused -> BorderStroke(1.5.dp, palette.focusBorder)
-            selected -> BorderStroke(1.dp, palette.broadcastBlue.copy(alpha = 0.45f))
-            else -> BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.42f else 0.75f))
+            selected -> BorderStroke(1.dp, palette.broadcastBlue.copy(alpha = 0.50f))
+            else -> BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.16f else 0.65f))
         },
+        shadowElevation = if (isFocused) 10.dp else 0.dp,
         modifier = modifier
             .fillMaxWidth()
+            .height(48.dp)
+            .zIndex(if (isFocused) 2f else 0f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { isFocused = it.isFocused }
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .fillMaxSize()
+                .padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (selected && !isFocused) {
+            if (selected) {
                 Box(
                     modifier = Modifier
-                        .width(3.5.dp)
-                        .height(18.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
-                        .background(palette.broadcastBlue)
+                        .background(if (isFocused) palette.onFocusPill else palette.broadcastBlue)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(9.dp))
             }
             Text(
                 text = name,
