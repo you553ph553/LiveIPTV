@@ -73,6 +73,7 @@ class SettingsStore(private val context: Context) {
         val REC_LIMIT_MINUTES = intPreferencesKey("rec_limit_minutes")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DEFAULT_PLAYLIST_SEEDED_V35 = booleanPreferencesKey("default_playlist_seeded_v35")
+        val DEFAULT_PLAYLISTS_FILMS_SPORTS_V1 = booleanPreferencesKey("default_playlists_films_sports_v1")
         val PROFILE_FIRST_NAME = stringPreferencesKey("profile_first_name")
         val PROFILE_PHOTO_URI = stringPreferencesKey("profile_photo_uri")
         val PROFILE_IS_GOOGLE_LINKED = booleanPreferencesKey("profile_is_google_linked")
@@ -119,6 +120,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun markDefaultPlaylistSeeded() {
         context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLIST_SEEDED_V35] = true }
+    }
+
+    suspend fun isFilmsSportsPlaylistsSeeded(): Boolean {
+        return context.settingsDataStore.data.first()[Keys.DEFAULT_PLAYLISTS_FILMS_SPORTS_V1] == true
+    }
+
+    suspend fun markFilmsSportsPlaylistsSeeded() {
+        context.settingsDataStore.edit { it[Keys.DEFAULT_PLAYLISTS_FILMS_SPORTS_V1] = true }
     }
 
     suspend fun setAspectMode(mode: AspectMode) {

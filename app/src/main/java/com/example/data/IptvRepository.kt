@@ -23,6 +23,12 @@ class IptvRepository(
         const val ALL_PLAYLISTS_ID = 0L
         const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/chaines_arabes"
         const val DEFAULT_PLAYLIST_NAME = "Chaînes Arabes"
+        const val DEFAULT_FILMS_PLAYLIST_SOURCE = "liveiptv://default/films_fr_ar_en"
+        const val DEFAULT_FILMS_PLAYLIST_NAME = "Films (FR / AR / EN)"
+        private const val DEFAULT_FILMS_ASSET = "films_fr_ar_en.m3u"
+        const val DEFAULT_SPORTS_PLAYLIST_SOURCE = "liveiptv://default/sports_iptv"
+        const val DEFAULT_SPORTS_PLAYLIST_NAME = "Sports IPTV"
+        private const val DEFAULT_SPORTS_ASSET = "sports_iptv.m3u"
         private const val IMPORT_BATCH_SIZE = 500
 
         val DEFAULT_PLAYLIST_M3U = """
@@ -224,44 +230,98 @@ class IptvRepository(
 
     suspend fun ensureDefaultPlaylistSeeded(settingsStore: SettingsStore) = withContext(Dispatchers.IO) {
         dao.cleanupStaleTempPlaylists()
-        if (settingsStore.isDefaultPlaylistSeeded()) return@withContext
-        val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
-        if (parsed.isNotEmpty()) {
-            val existingNew = dao.getPlaylistBySource(DEFAULT_PLAYLIST_SOURCE)
-            val existingLegacy = dao.getPlaylistBySource(LEGACY_DEFAULT_PLAYLIST_SOURCE)
-            when {
-                existingNew != null -> {
-                    dao.replaceChannelsForPlaylist(
-                        playlistId = existingNew.id,
-                        channels = parsed.toEntities(existingNew.id, startPosition = 0),
-                        rawCache = DEFAULT_PLAYLIST_M3U
-                    )
-                }
-                existingLegacy != null -> {
-                    dao.renamePlaylist(existingLegacy.id, DEFAULT_PLAYLIST_NAME)
-                    dao.updatePlaylistSource(existingLegacy.id, DEFAULT_PLAYLIST_SOURCE)
-                    dao.replaceChannelsForPlaylist(
-                        playlistId = existingLegacy.id,
-                        channels = parsed.toEntities(existingLegacy.id, startPosition = 0),
-                        rawCache = DEFAULT_PLAYLIST_M3U
-                    )
-                }
-                else -> {
-                    val playlistId = dao.insertPlaylist(
-                        PlaylistEntity(
-                            name = DEFAULT_PLAYLIST_NAME,
-                            source = DEFAULT_PLAYLIST_SOURCE,
-                            isLocalFile = false,
-                            rawContentCache = DEFAULT_PLAYLIST_M3U,
-                            channelCount = parsed.size,
-                            updatedAt = System.currentTimeMillis()
+        if (!settingsStore.isDefaultPlaylistSeeded()) {
+            val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
+            if (parsed.isNotEmpty()) {
+                val existingNew = dao.getPlaylistBySource(DEFAULT_PLAYLIST_SOURCE)
+                val existingLegacy = dao.getPlaylistBySource(LEGACY_DEFAULT_PLAYLIST_SOURCE)
+                when {
+                    existingNew != null -> {
+                        dao.replaceChannelsForPlaylist(
+                            playlistId = existingNew.id,
+                            channels = parsed.toEntities(existingNew.id, startPosition = 0),
+                            rawCache = DEFAULT_PLAYLIST_M3U
                         )
-                    )
-                    dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
+                    }
+                    existingLegacy != null -> {
+                        dao.renamePlaylist(existingLegacy.id, DEFAULT_PLAYLIST_NAME)
+                        dao.updatePlaylistSource(existingLegacy.id, DEFAULT_PLAYLIST_SOURCE)
+                        dao.replaceChannelsForPlaylist(
+                            playlistId = existingLegacy.id,
+                            channels = parsed.toEntities(existingLegacy.id, startPosition = 0),
+                            rawCache = DEFAULT_PLAYLIST_M3U
+                        )
+                    }
+                    else -> {
+                        val playlistId = dao.insertPlaylist(
+                            PlaylistEntity(
+                                name = DEFAULT_PLAYLIST_NAME,
+                                source = DEFAULT_PLAYLIST_SOURCE,
+                                isLocalFile = false,
+                                rawContentCache = DEFAULT_PLAYLIST_M3U,
+                                channelCount = parsed.size,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
+                    }
                 }
             }
+            settingsStore.markDefaultPlaylistSeeded()
         }
-        settingsStore.markDefaultPlaylistSeeded()
+
+        if (!settingsStore.isFilmsSportsPlaylistsSeeded()) {
+            val filmsOk = seedBundledAssetPlaylist(
+                source = DEFAULT_FILMS_PLAYLIST_SOURCE,
+                name = DEFAULT_FILMS_PLAYLIST_NAME,
+                assetName = DEFAULT_FILMS_ASSET
+            )
+            val sportsOk = seedBundledAssetPlaylist(
+                source = DEFAULT_SPORTS_PLAYLIST_SOURCE,
+                name = DEFAULT_SPORTS_PLAYLIST_NAME,
+                assetName = DEFAULT_SPORTS_ASSET
+            )
+            if (filmsOk || sportsOk) {
+                settingsStore.markFilmsSportsPlaylistsSeeded()
+            }
+        }
+    }
+
+    private fun readAssetM3u(assetName: String): String? {
+        return runCatching {
+            context.assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrNull()
+    }
+
+    private suspend fun seedBundledAssetPlaylist(
+        source: String,
+        name: String,
+        assetName: String
+    ): Boolean {
+        val raw = readAssetM3u(assetName) ?: return false
+        val parsed = M3uParser.parse(raw)
+        if (parsed.isEmpty()) return false
+        val existing = dao.getPlaylistBySource(source)
+        if (existing != null) {
+            dao.replaceChannelsForPlaylist(
+                playlistId = existing.id,
+                channels = parsed.toEntities(existing.id, startPosition = 0),
+                rawCache = raw
+            )
+        } else {
+            val playlistId = dao.insertPlaylist(
+                PlaylistEntity(
+                    name = name,
+                    source = source,
+                    isLocalFile = false,
+                    rawContentCache = raw,
+                    channelCount = parsed.size,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
+        }
+        return true
     }
 
     suspend fun ensureSnrtPlaylistSeeded(): Long = withContext(Dispatchers.IO) {
@@ -460,6 +520,22 @@ class IptvRepository(
                 val count = when {
                     playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE -> {
                         BufferedReader(StringReader(DEFAULT_PLAYLIST_M3U)).use { reader ->
+                            streamReaderIntoPlaylist(reader, tempId)
+                        }
+                    }
+                    playlist.source == DEFAULT_FILMS_PLAYLIST_SOURCE -> {
+                        val raw = readAssetM3u(DEFAULT_FILMS_ASSET)
+                            ?: playlist.rawContentCache
+                            ?: throw IOException("Playlist Films introuvable.")
+                        BufferedReader(StringReader(raw)).use { reader ->
+                            streamReaderIntoPlaylist(reader, tempId)
+                        }
+                    }
+                    playlist.source == DEFAULT_SPORTS_PLAYLIST_SOURCE -> {
+                        val raw = readAssetM3u(DEFAULT_SPORTS_ASSET)
+                            ?: playlist.rawContentCache
+                            ?: throw IOException("Playlist Sports introuvable.")
+                        BufferedReader(StringReader(raw)).use { reader ->
                             streamReaderIntoPlaylist(reader, tempId)
                         }
                     }
