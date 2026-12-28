@@ -235,7 +235,7 @@ fun RecordingsScreen(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "Pendant un direct, appuyez sur le bouton rouge ou Menu → Enregistrer pour sauvegarder un programme.",
+                                text = stringResource(R.string.recordings_empty_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.textSecondary,
                                 textAlign = TextAlign.Center,
@@ -396,7 +396,7 @@ private fun RecordingRowCard(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = AppIcons.DeleteOutline,
-                        contentDescription = "Supprimer ${recording.channelName}",
+                        contentDescription = stringResource(R.string.action_delete),
                         tint = if (isDeleteFocused) Color.White else palette.recordingRed,
                         modifier = Modifier.size(22.dp)
                     )

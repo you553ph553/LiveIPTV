@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Rational
 import android.view.KeyEvent
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -58,7 +61,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -136,6 +138,8 @@ import com.example.service.KeepAliveService
 import com.example.ui.components.AppIcons
 import com.example.ui.components.LeanbackChannelCard
 import com.example.ui.components.PlayerQualityDialog
+import com.example.ui.components.TvAlertDialog
+import com.example.ui.components.TvDialogPillButton
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.CinemaSurface
 import com.example.ui.theme.CinemaSurfaceElevated
@@ -146,11 +150,14 @@ import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.RecordingRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 private val RemoteRed = Color(0xFFFF6B6B)
 private val RemoteGreen = Color(0xFF5CE07D)
@@ -221,7 +228,7 @@ fun PlayerScreen(
     var isResolvingSnrtToken by remember { mutableStateOf(false) }
     var forceSnrtTokenRefresh by remember { mutableStateOf(false) }
     var snrtTokenRetryCount by remember { mutableIntStateOf(0) }
-    var lastManifestHttpCode by remember { mutableStateOf<Int?>(null) }
+    var lastManifestHttpCode = remember { AtomicInteger(0) }
     var digitsBuffer by remember { mutableStateOf("") }
     var lastZapTime by remember { mutableLongStateOf(0L) }
     var childNavigationActive by remember { mutableStateOf(false) }
@@ -238,6 +245,9 @@ fun PlayerScreen(
     }
     val currentChannel = channels.getOrNull(currentIndex)
     val isCurrentFavorite = currentChannel != null && favoriteChannelIds.contains(currentChannel.id)
+    val latestCurrentChannel by rememberUpdatedState(currentChannel)
+    val latestChannels by rememberUpdatedState(channels)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     fun captureCurrentFrame(force: Boolean = false) {
         val ch = currentChannel ?: return
@@ -308,11 +318,11 @@ fun PlayerScreen(
     }
 
     fun goToIndex(target: Int) {
-        if (channels.isEmpty()) return
-        val normalized = ((target % channels.size) + channels.size) % channels.size
-        val nextChannel = channels.getOrNull(normalized) ?: return
+        val list = latestChannels
+        if (list.isEmpty()) return
+        val normalized = ((target % list.size) + list.size) % list.size
+        val nextChannel = list.getOrNull(normalized) ?: return
         if (nextChannel.id != activeChannelId) {
-            captureCurrentFrame(force = true)
             prevChannelId = activeChannelId
             activeChannelId = nextChannel.id
             isPlayerReady = false
@@ -320,18 +330,20 @@ fun PlayerScreen(
         reconnectCount = 0
         snrtTokenRetryCount = 0
         forceSnrtTokenRefresh = false
-        lastManifestHttpCode = null
+        lastManifestHttpCode.set(0)
         playbackError = null
         infoBannerOverride = null
         PlayerHolder.clearPauseFlags()
     }
 
     fun zap(delta: Int) {
-        if (channels.size < 2) return
+        val list = latestChannels
+        if (list.size < 2) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastZapTime < 180L) return
+        if (now - lastZapTime < 90L) return
         lastZapTime = now
-        goToIndex(currentIndex + delta)
+        val safeIdx = list.indexOfFirst { it.id == activeChannelId }.takeIf { it >= 0 } ?: 0
+        goToIndex(safeIdx + delta)
         if (!showOverlay) {
             showZapHud = true
             zapHudTick++
@@ -344,7 +356,8 @@ fun PlayerScreen(
         digitsBuffer = nextDigits
         val num = nextDigits.toIntOrNull()
         val preview = if (num != null) channels.getOrNull(num - 1)?.name else null
-        infoBannerOverride = "Chaîne $nextDigits" to (preview ?: "Numéro inconnu")
+        infoBannerOverride = context.getString(R.string.player_channel_num, nextDigits) to
+            (preview ?: context.getString(R.string.player_unknown_num))
         showOverlay = true
     }
 
@@ -366,8 +379,10 @@ fun PlayerScreen(
     fun triggerPipOrBgAudio() {
         showOverlay = false
         showZapHud = false
-        if (!exoPlayer.playWhenReady || PlayerHolder.pausedByAudioFocusLoss || PlayerHolder.pausedByUser) {
-            toastText = "Lecture en pause"
+        if (!PlayerHolder.isActiveInstance(exoPlayer) ||
+            !exoPlayer.playWhenReady || PlayerHolder.pausedByAudioFocusLoss || PlayerHolder.pausedByUser
+        ) {
+            toastText = context.getString(R.string.player_paused_toast)
             return
         }
         captureCurrentFrame(force = true)
@@ -380,7 +395,7 @@ fun PlayerScreen(
             isRecording = KeepAliveService.isRecordingActive,
             isBgAudio = true
         )
-        toastText = "PIP indisponible — audio en arrière-plan"
+        toastText = context.getString(R.string.player_pip_unavailable)
         (context as? Activity)?.moveTaskToBack(true)
     }
 
@@ -475,7 +490,7 @@ fun PlayerScreen(
                         )
                     }
                     exoPlayer.playWhenReady = play
-                    infoBannerOverride = (if (play) "Lecture" else "Pause") to currentChannel?.name
+                    infoBannerOverride = (if (play) context.getString(R.string.player_play) else context.getString(R.string.player_paused)) to currentChannel?.name
                     showOverlay = true
                     overlayInteractionTick++
                 }
@@ -560,11 +575,14 @@ fun PlayerScreen(
 
     // Auto-reconnect up to 3 times on PlaybackException
     LaunchedEffect(reconnectTrigger) {
-        if (reconnectTrigger > 0 && currentChannel != null) {
+        if (reconnectTrigger > 0 && latestCurrentChannel != null) {
             delay(2000L)
+            if (!PlayerHolder.isActiveInstance(exoPlayer)) return@LaunchedEffect
             infoBannerOverride = null
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            runCatching {
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }
         }
     }
 
@@ -608,7 +626,7 @@ fun PlayerScreen(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
                     forceBgAudioOnStop = false
-                    infoBannerOverride = "En pause — autre audio actif" to currentChannel?.name
+                    infoBannerOverride = context.getString(R.string.player_paused_other_audio) to latestCurrentChannel?.name
                 }
             }
 
@@ -624,18 +642,19 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val activeCh = currentChannel
-                val httpCode = findHttpStatusCode(error) ?: lastManifestHttpCode
+                val activeCh = latestCurrentChannel
+                val codeFromMap = lastManifestHttpCode.get().takeIf { it > 0 }
+                val httpCode = findHttpStatusCode(error) ?: codeFromMap
                 val isAuthError = httpCode == 401 || httpCode == 403
                 val isSnrt = activeCh != null && SnrtChannels.isSnrtStreamUrl(activeCh.streamUrl)
 
-                if (isSnrt && isAuthError && snrtTokenRetryCount < 2) {
+                if (isSnrt && isAuthError && snrtTokenRetryCount < 2 && activeCh != null) {
                     snrtTokenRetryCount++
                     SnrtChannels.logW(
-                        "[STEP 3/3] HTTP $httpCode on ${activeCh?.name} — invalidating token and retrying ($snrtTokenRetryCount/2)"
+                        "[STEP 3/3] HTTP $httpCode on ${activeCh.name} — invalidating token and retrying ($snrtTokenRetryCount/2)"
                     )
-                    SnrtChannels.invalidateToken(activeCh!!.streamUrl)
-                    infoBannerOverride = "Renouvellement du jeton SNRT…" to activeCh.name
+                    SnrtChannels.invalidateToken(activeCh.streamUrl)
+                    infoBannerOverride = context.getString(R.string.player_token_renew) to activeCh.name
                     showZapHud = true
                     zapHudTick++
                     forceSnrtTokenRefresh = true
@@ -645,34 +664,35 @@ fun PlayerScreen(
 
                 if (reconnectCount < 3) {
                     reconnectCount++
-                    infoBannerOverride = "Reconnexion… ($reconnectCount/3)" to activeCh?.name
+                    infoBannerOverride = context.getString(R.string.player_reconnecting, reconnectCount) to activeCh?.name
                     showZapHud = true
                     zapHudTick++
-                    if (isSnrt && isAuthError) {
-                        SnrtChannels.invalidateToken(activeCh!!.streamUrl)
+                    if (isSnrt && isAuthError && activeCh != null) {
+                        SnrtChannels.invalidateToken(activeCh.streamUrl)
                         forceSnrtTokenRefresh = true
                         retryCounter++
                     } else {
                         reconnectTrigger++
                     }
-                } else if (settings.autoPlayNextOnError && channels.size > 1) {
+                } else if (settings.autoPlayNextOnError && latestChannels.size > 1) {
                     zap(1)
                 } else {
                     infoBannerOverride = null
                     playbackError = when {
                         isSnrt && (httpCode == 401 || httpCode == 403) ->
-                            "Accès refusé par le serveur SNRT (HTTP $httpCode). Le jeton est peut-être expiré ou refusé depuis ce réseau."
+                            "SNRT HTTP $httpCode"
                         httpCode != null ->
-                            "Erreur serveur HTTP $httpCode (${error.errorCodeName})"
+                            "HTTP $httpCode (${error.errorCodeName})"
                         else ->
-                            error.localizedMessage ?: "Lecture impossible : ${error.errorCodeName}"
+                            error.localizedMessage ?: error.errorCodeName
                     }
                 }
             }
         }
-        exoPlayer.addListener(listener)
+        runCatching { exoPlayer.addListener(listener) }
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (!PlayerHolder.isActiveInstance(exoPlayer)) return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     childNavigationActive = false
@@ -693,9 +713,9 @@ fun PlayerScreen(
                         !otherAudioActive
                     ) {
                         PlayerHolder.clearPauseFlags()
-                        exoPlayer.playWhenReady = true
+                        runCatching { exoPlayer.playWhenReady = true }
                     } else if (PlayerHolder.pausedByAudioFocusLoss || (otherAudioActive && !exoPlayer.playWhenReady)) {
-                        infoBannerOverride = "En pause — autre audio actif" to currentChannel?.name
+                        infoBannerOverride = context.getString(R.string.player_paused_other_audio) to latestCurrentChannel?.name
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -760,7 +780,9 @@ fun PlayerScreen(
         currentVideoWidth = 0
         currentVideoHeight = 0
         isPlayerReady = false
-        VideoQualityHelper.applyQuality(exoPlayer, null)
+        if (PlayerHolder.isActiveInstance(exoPlayer)) {
+            runCatching { VideoQualityHelper.applyQuality(exoPlayer, null) }
+        }
     }
 
     LaunchedEffect(currentChannel?.id, isPlayerReady, currentVideoWidth, currentVideoHeight) {
@@ -770,13 +792,13 @@ fun PlayerScreen(
         val intervalsMs = longArrayOf(1_200L, 2_500L, 6_000L)
         for (waitMs in intervalsMs) {
             delay(waitMs)
-            if (exoPlayer.playWhenReady && playbackError == null) {
+            if (PlayerHolder.isActiveInstance(exoPlayer) && exoPlayer.playWhenReady && playbackError == null) {
                 captureCurrentFrame(force = true)
             }
         }
-        while (true) {
+        while (isActive) {
             delay(12_000L)
-            if (exoPlayer.playWhenReady && playbackError == null) {
+            if (PlayerHolder.isActiveInstance(exoPlayer) && exoPlayer.playWhenReady && playbackError == null) {
                 captureCurrentFrame(force = false)
             }
         }
@@ -787,47 +809,82 @@ fun PlayerScreen(
         playbackError = null
         infoBannerOverride = null
         reconnectCount = 0
-        lastManifestHttpCode = null
+        lastManifestHttpCode.set(0)
         if (!showOverlay) {
             showZapHud = true
             zapHudTick++
         }
         onMarkWatched(ch.id)
 
-        if (SnrtChannels.isSnrtStreamUrl(ch.streamUrl)) {
-            isResolvingSnrtToken = true
-            val shouldForce = forceSnrtTokenRefresh
-            forceSnrtTokenRefresh = false
-            val snrtChannel = SnrtChannels.findChannelForEntity(ch)
-            val resolvedResult = SnrtChannels.resolveStreamUrl(snrtChannel, forceRefresh = shouldForce)
-            isResolvingSnrtToken = false
+        // Debounce rapid zapping so holding/mashing CH+ doesn't thrash hardware decoders.
+        if (lastZapTime > 0L && SystemClock.uptimeMillis() - lastZapTime < 450L) {
+            delay(200L)
+        }
+        if (!isActive || !PlayerHolder.isActiveInstance(exoPlayer)) return@LaunchedEffect
 
-            val resolved = resolvedResult.getOrElse { err ->
-                SnrtChannels.logE("Impossible de résoudre le flux SNRT ${ch.name}: ${err.message}")
-                playbackError = err.message ?: "Impossible d'obtenir le jeton d'accès SNRT."
-                return@LaunchedEffect
-            }
+        if (ch.streamUrl.isBlank()) {
+            playbackError = "URL vide"
+            return@LaunchedEffect
+        }
 
-            val factory = PlayerHolder.createSnrtMediaSourceFactory(
-                tokenQueryString = SnrtChannels.extractTokenQueryString(resolved.url),
-                onManifestHttpStatus = { _, code ->
-                    lastManifestHttpCode = code
+        try {
+            if (SnrtChannels.isSnrtStreamUrl(ch.streamUrl)) {
+                isResolvingSnrtToken = true
+                val shouldForce = forceSnrtTokenRefresh
+                forceSnrtTokenRefresh = false
+                val snrtChannel = SnrtChannels.findChannelForEntity(ch)
+                val resolvedResult = SnrtChannels.resolveStreamUrl(snrtChannel, forceRefresh = shouldForce)
+                isResolvingSnrtToken = false
+                if (!isActive || !PlayerHolder.isActiveInstance(exoPlayer)) return@LaunchedEffect
+
+                val resolved = resolvedResult.getOrElse { err ->
+                    SnrtChannels.logE("Impossible de résoudre le flux SNRT ${ch.name}: ${err.message}")
+                    playbackError = err.message ?: "SNRT error"
+                    return@LaunchedEffect
                 }
-            )
-            val mediaSource = factory.createMediaSource(MediaItem.fromUri(resolved.url))
-            exoPlayer.setMediaSource(mediaSource)
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
-        } else {
+
+                val factory = PlayerHolder.createSnrtMediaSourceFactory(
+                    tokenQueryString = SnrtChannels.extractTokenQueryString(resolved.url),
+                    onManifestHttpStatus = { _, code ->
+                        lastManifestHttpCode.set(code)
+                    }
+                )
+                val mediaSource = factory.createMediaSource(MediaItem.fromUri(resolved.url))
+                mainHandler.post {
+                    if (PlayerHolder.isActiveInstance(exoPlayer) && latestCurrentChannel?.id == ch.id) {
+                        runCatching {
+                            exoPlayer.stop()
+                            exoPlayer.setMediaSource(mediaSource)
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }.onFailure { err ->
+                            playbackError = err.localizedMessage ?: "Player error"
+                        }
+                    }
+                }
+            } else {
+                isResolvingSnrtToken = false
+                val factory = PlayerHolder.createMediaSourceFactory(
+                    userAgent = ch.userAgent ?: settings.customUserAgent,
+                    referrer = ch.referrer
+                )
+                val mediaSource = factory.createMediaSource(MediaItem.fromUri(ch.streamUrl))
+                if (!isActive || !PlayerHolder.isActiveInstance(exoPlayer)) return@LaunchedEffect
+                runCatching {
+                    exoPlayer.stop()
+                    exoPlayer.setMediaSource(mediaSource)
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }.onFailure { err ->
+                    playbackError = err.localizedMessage ?: "Player error"
+                }
+            }
+        } catch (ce: CancellationException) {
             isResolvingSnrtToken = false
-            val factory = PlayerHolder.createMediaSourceFactory(
-                userAgent = ch.userAgent ?: settings.customUserAgent,
-                referrer = ch.referrer
-            )
-            val mediaSource = factory.createMediaSource(MediaItem.fromUri(ch.streamUrl))
-            exoPlayer.setMediaSource(mediaSource)
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            throw ce
+        } catch (t: Throwable) {
+            isResolvingSnrtToken = false
+            playbackError = t.localizedMessage ?: t.javaClass.simpleName
         }
     }
 
@@ -1113,10 +1170,11 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.focusGroup()
                 ) {
-                    val ch = currentChannel!!
+                    val ch = currentChannel ?: return@Row
                     val isRec = recordingProgress != null
-                    val qualityLabel = if (selectedQualityHeight != null) {
-                        VideoQualityHelper.formatShortBadge(selectedQualityHeight!!)
+                    val qh = selectedQualityHeight
+                    val qualityLabel = if (qh != null) {
+                        VideoQualityHelper.formatShortBadge(qh)
                     } else {
                         stringResource(R.string.player_quality_button)
                     }
@@ -1183,7 +1241,7 @@ fun PlayerScreen(
                     // 3. Jaune = Favoris
                     TransparentColoredButton(
                         icon = if (isCurrentFavorite) Icons.Rounded.Star else AppIcons.StarOutline,
-                        label = if (isCurrentFavorite) "Retirer" else stringResource(R.string.nav_favorites),
+                        label = if (isCurrentFavorite) stringResource(R.string.player_remove_fav) else stringResource(R.string.nav_favorites),
                         remoteColor = RemoteYellow,
                         testTag = "overlay_fav_button",
                         modifier = Modifier
@@ -1255,7 +1313,7 @@ fun PlayerScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Connexion au flux direct…",
+                                text = stringResource(R.string.player_connecting),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFB8C0CC)
                             )
@@ -1265,32 +1323,35 @@ fun PlayerScreen(
             }
         }
 
-        // Playback error overlay
+        // Playback error overlay (compact Google TV proportions)
         if (playbackError != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xAA000000)),
+                    .background(Color(0xB0000000)),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = CinemaSurface,
-                    modifier = Modifier.padding(24.dp)
+                    border = BorderStroke(1.dp, Color(0x28FFFFFF)),
+                    modifier = Modifier
+                        .padding(horizontal = 28.dp, vertical = 20.dp)
+                        .widthIn(min = 280.dp, max = 420.dp)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(24.dp)
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp)
                     ) {
                         Icon(
                             imageVector = AppIcons.WarningAmber,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(38.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Erreur de lecture",
+                            text = stringResource(R.string.player_error_title),
                             style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
@@ -1298,7 +1359,9 @@ fun PlayerScreen(
                         Text(
                             text = playbackError.orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
+                            color = TextSecondary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1351,9 +1414,9 @@ fun PlayerScreen(
                 showQualityDialog = false
                 overlayInteractionTick++
                 toastText = if (option != null) {
-                    "Qualité : ${option.label}"
+                    context.getString(R.string.player_quality_toast, option.label)
                 } else {
-                    "Qualité : Auto"
+                    context.getString(R.string.player_quality_toast_auto)
                 }
             },
             onDismiss = {
@@ -1479,12 +1542,12 @@ private fun LeanbackPlayerChannelGridOverlay(
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Grille des chaînes (${filteredChannels.size})",
+                        text = stringResource(R.string.player_grid_title, filteredChannels.size),
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White
                     )
                     Text(
-                        text = "Flèches : parcourir  •  OK : zapper  •  Jaune : favori  •  Rouge : enregistrer",
+                        text = stringResource(R.string.player_grid_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFB8C0CC),
                         maxLines = 1,
@@ -1498,7 +1561,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                         shape = RoundedCornerShape(20.dp),
                         color = Color(0xFF1E2433),
                         border = BorderStroke(1.dp, Color(0xFF60A5FA)),
-                        modifier = Modifier.height(44.dp)
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1506,7 +1569,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Effacer",
+                                contentDescription = stringResource(R.string.action_clear),
                                 tint = Color(0xFF60A5FA),
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1550,7 +1613,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Rechercher",
+                            text = stringResource(R.string.action_search),
                             style = MaterialTheme.typography.labelLarge,
                             color = if (isSearchFocused) Color(0xFF07090D) else Color.White,
                             fontWeight = FontWeight.SemiBold
@@ -1569,7 +1632,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                 FilterChip(
                     selected = selectedGroup == null,
                     onClick = { selectedGroup = null },
-                    label = { Text("Toutes (${channels.size})") },
+                    label = { Text(stringResource(R.string.player_all_count, channels.size)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = CinemaSurfaceElevated,
                         selectedLabelColor = BroadcastBlue
@@ -1584,7 +1647,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                 FilterChip(
                     selected = selectedGroup == "__FAV__",
                     onClick = { selectedGroup = "__FAV__" },
-                    label = { Text("Favoris") },
+                    label = { Text(stringResource(R.string.nav_favorites)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = CinemaSurfaceElevated,
                         selectedLabelColor = FavoriteGold
@@ -1614,7 +1677,7 @@ private fun LeanbackPlayerChannelGridOverlay(
             if (filteredChannels.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "Aucune chaîne trouvée.",
+                        text = stringResource(R.string.player_no_channel_found),
                         style = MaterialTheme.typography.titleMedium,
                         color = TextSecondary
                     )
@@ -1677,10 +1740,12 @@ private fun LeanbackPlayerChannelGridOverlay(
             delay(50L)
             runCatching { searchFieldFocus.requestFocus() }
         }
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { showSearchDialog = false },
-            title = { Text("Rechercher une chaîne") },
-            text = {
+            title = stringResource(R.string.search_channel_hint),
+            maxWidth = 420.dp,
+            scrollableContent = false,
+            content = {
                 OutlinedTextField(
                     value = pickerQuery,
                     onValueChange = { pickerQuery = it },
@@ -1689,7 +1754,7 @@ private fun LeanbackPlayerChannelGridOverlay(
                     trailingIcon = {
                         if (pickerQuery.isNotEmpty()) {
                             IconButton(onClick = { pickerQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Effacer")
+                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_clear))
                             }
                         }
                     },
@@ -1703,22 +1768,23 @@ private fun LeanbackPlayerChannelGridOverlay(
                 )
             },
             confirmButton = {
-                Button(onClick = { showSearchDialog = false }) {
-                    Text("Afficher (${filteredChannels.size})")
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.player_show_count, filteredChannels.size),
+                    isPrimary = true,
+                    onClick = { showSearchDialog = false }
+                )
             },
-            dismissButton = {
-                if (pickerQuery.isNotEmpty()) {
-                    TextButton(
+            dismissButton = if (pickerQuery.isNotEmpty()) {
+                {
+                    TvDialogPillButton(
+                        label = stringResource(R.string.action_reset),
                         onClick = {
                             pickerQuery = ""
                             showSearchDialog = false
                         }
-                    ) {
-                        Text("Réinitialiser")
-                    }
+                    )
                 }
-            }
+            } else null
         )
     }
 }
@@ -1821,7 +1887,7 @@ fun RecordingPlayerScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { exoPlayer.release() }
+        onDispose { runCatching { exoPlayer.release() } }
     }
 
     val resizeMode = when (settings.aspectMode) {

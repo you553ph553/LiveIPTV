@@ -101,7 +101,12 @@ fun ChannelDetailScreen(
     val playFocusRequester = remember { FocusRequester() }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
-    val detailTabs = remember { listOf("Aperçu", "Similaires", "Flux & TV") }
+    val tabOverview = stringResource(R.string.detail_tab_overview)
+    val tabSimilar = stringResource(R.string.detail_tab_similar)
+    val tabStream = stringResource(R.string.detail_tab_stream)
+    val detailTabs = remember(tabOverview, tabSimilar, tabStream) {
+        listOf(tabOverview, tabSimilar, tabStream)
+    }
     val qualityTag = remember(channel.name) {
         MarocBouquetBuilder.qualityTagForName(channel.name, defaultTag = "LIVE")
     }
@@ -328,7 +333,7 @@ fun ChannelDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             TvText(
-                                text = "Regarder",
+                                text = stringResource(R.string.hero_play),
                                 style = TvMaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -364,7 +369,10 @@ fun ChannelDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             TvText(
-                                text = if (channel.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                                text = stringResource(
+                                    if (channel.isFavorite) R.string.action_remove_favorite
+                                    else R.string.action_add_favorite
+                                ),
                                 style = TvMaterialTheme.typography.labelLarge
                             )
                         }
@@ -386,7 +394,7 @@ fun ChannelDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             TvText(
-                                text = "Enregistrer",
+                                text = stringResource(R.string.overlay_rec),
                                 style = TvMaterialTheme.typography.labelLarge
                             )
                         }
@@ -407,7 +415,7 @@ fun ChannelDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             TvText(
-                                text = "Catalogue",
+                                text = stringResource(R.string.all_groups),
                                 style = TvMaterialTheme.typography.labelLarge
                             )
                         }

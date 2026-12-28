@@ -43,9 +43,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +54,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,17 +89,47 @@ import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
 import com.example.ui.components.AppIcons
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvAlertDialog
+import com.example.ui.components.TvDialogPillButton
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 
 private val RECORD_LIMIT_OPTIONS = listOf(
-    0 to "Illimitée",
-    30 to "30 minutes",
-    60 to "1 heure",
-    120 to "2 heures",
-    180 to "3 heures"
+    0 to R.string.rec_limit_unlimited,
+    30 to R.string.rec_limit_30m,
+    60 to R.string.rec_limit_1h,
+    120 to R.string.rec_limit_2h,
+    180 to R.string.rec_limit_3h
 )
+
+@Composable
+private fun ThemeMode.localizedLabel(): String = when (this) {
+    ThemeMode.DARK -> stringResource(R.string.theme_dark)
+    ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+}
+
+@Composable
+private fun ThemeMode.localizedDescription(): String = when (this) {
+    ThemeMode.DARK -> stringResource(R.string.theme_dark_desc)
+    ThemeMode.LIGHT -> stringResource(R.string.theme_light_desc)
+    ThemeMode.SYSTEM -> stringResource(R.string.theme_system_desc)
+}
+
+@Composable
+private fun AspectMode.localizedLabel(): String = when (this) {
+    AspectMode.FIT -> stringResource(R.string.aspect_fit)
+    AspectMode.ZOOM -> stringResource(R.string.aspect_zoom)
+    AspectMode.FILL -> stringResource(R.string.aspect_fill)
+}
+
+@Composable
+private fun BufferPreset.localizedLabel(): String = when (this) {
+    BufferPreset.LOW -> stringResource(R.string.buffer_low)
+    BufferPreset.NORMAL -> stringResource(R.string.buffer_normal)
+    BufferPreset.HIGH -> stringResource(R.string.buffer_high)
+}
 
 private val OVERLAY_TIMEOUT_OPTIONS = listOf(2, 4, 6, 7, 10)
 
@@ -166,6 +192,8 @@ fun SettingsScreen(
     var pendingDeletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
 
     val leftActiveFocusRequester = remember { FocusRequester() }
+    val rightFirstFocusRequester = remember { FocusRequester() }
+    var pendingFocusRightPane by remember { mutableStateOf(false) }
 
     val surfaceBg = if (palette.isDark) Color(0xFF0E0F12) else palette.background
     val rightPaneBg = if (palette.isDark) Color(0xFF141519) else palette.surfaceVariant.copy(alpha = 0.55f)
@@ -189,28 +217,46 @@ fun SettingsScreen(
         runCatching { leftActiveFocusRequester.requestFocus() }
     }
 
+    LaunchedEffect(selectedCategory, pendingFocusRightPane) {
+        if (pendingFocusRightPane) {
+            delay(40L)
+            runCatching { rightFirstFocusRequester.requestFocus() }
+            pendingFocusRightPane = false
+        }
+    }
+
     // Back from right detail pane returns cleanly to the left category list first.
     BackHandler(enabled = focusInRightPane) {
         runCatching { leftActiveFocusRequester.requestFocus() }
     }
 
     val hasUpdateBadge = updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall
-    val recLimitLabel = remember(settings.recLimitMinutes) {
-        RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
+    val recLimitLabelRes = remember(settings.recLimitMinutes) {
+        RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second
+            ?: R.string.rec_limit_unlimited
+    }
+    val recLimitLabel = stringResource(recLimitLabelRes)
+
+    val sourcesSub = stringResource(R.string.settings_src_subtitle)
+    val displaySub = settings.themeMode.localizedLabel()
+    val playbackSub = "${settings.aspectMode.localizedLabel()} • ${settings.bufferPreset.localizedLabel()}"
+    val aboutSub = when (updateState) {
+        is UpdateUiState.Available -> stringResource(R.string.settings_update_available_short, updateState.release.tagName)
+        is UpdateUiState.ReadyToInstall -> stringResource(R.string.settings_update_ready)
+        UpdateUiState.Checking -> stringResource(R.string.settings_update_checking)
+        is UpdateUiState.Downloading -> stringResource(
+            R.string.settings_update_downloading_pct,
+            (updateState.progress * 100).toInt()
+        )
+        else -> stringResource(R.string.settings_update_version_summary, BuildConfig.VERSION_NAME)
     }
 
     fun categorySubtitle(category: TvSettingsCategory): String = when (category) {
-        TvSettingsCategory.SOURCES -> "Listes M3U et fichiers"
-        TvSettingsCategory.DISPLAY -> settings.themeMode.label
-        TvSettingsCategory.PLAYBACK -> "${settings.aspectMode.label} • ${settings.bufferPreset.label}"
+        TvSettingsCategory.SOURCES -> sourcesSub
+        TvSettingsCategory.DISPLAY -> displaySub
+        TvSettingsCategory.PLAYBACK -> playbackSub
         TvSettingsCategory.RECORDING -> recLimitLabel
-        TvSettingsCategory.ABOUT -> when (updateState) {
-            is UpdateUiState.Available -> "Mise à jour ${updateState.release.tagName}"
-            is UpdateUiState.ReadyToInstall -> "Prête à installer"
-            UpdateUiState.Checking -> "Recherche en cours…"
-            is UpdateUiState.Downloading -> "Téléchargement ${(updateState.progress * 100).toInt()}%"
-            else -> "Version ${BuildConfig.VERSION_NAME} • Mises à jour"
-        }
+        TvSettingsCategory.ABOUT -> aboutSub
     }
 
     Scaffold(
@@ -280,6 +326,7 @@ fun SettingsScreen(
                                         },
                                         onClick = {
                                             selectedCategory = category
+                                            pendingFocusRightPane = true
                                         }
                                     )
                                 }
@@ -335,6 +382,7 @@ fun SettingsScreen(
                                     recLimitLabel = recLimitLabel,
                                     isBusy = isBusy,
                                     playlists = playlists,
+                                    firstItemFocusRequester = rightFirstFocusRequester,
                                     onRequestDeletePlaylist = { pendingDeletePlaylist = it },
                                     onOpenAddUrlDialog = { showAddUrlDialog = true },
                                     onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
@@ -424,109 +472,93 @@ fun SettingsScreen(
 
     if (showUserAgentDialog) {
         var uaText by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
-        val dialogBg = if (palette.isDark) Color(0xFF1E1F22) else palette.surface
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { showUserAgentDialog = false },
-            containerColor = dialogBg,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("User-Agent HTTP", color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary) },
-            text = {
+            title = stringResource(R.string.settings_about_user_agent),
+            content = {
                 OutlinedTextField(
                     value = uaText,
                     onValueChange = { uaText = it },
-                    label = { Text("User-Agent") },
+                    label = { Text(stringResource(R.string.settings_about_user_agent)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                Button(
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_save),
+                    isPrimary = true,
                     onClick = {
                         onUserAgentChange(uaText)
                         showUserAgentDialog = false
-                    },
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(stringResource(R.string.action_save))
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showUserAgentDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showUserAgentDialog = false }
+                )
             }
         )
     }
 
     if (showClearHistoryDialog) {
-        val dialogBg = if (palette.isDark) Color(0xFF1E1F22) else palette.surface
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            containerColor = dialogBg,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Effacer l'historique ?", color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary) },
-            text = {
+            title = stringResource(R.string.settings_clear_history_dialog_title),
+            content = {
                 Text(
-                    "Supprime la liste « Récemment regardées » et la reprise automatique de la dernière chaîne.",
+                    text = stringResource(R.string.settings_clear_history_dialog_msg),
                     color = if (palette.isDark) Color(0xFFBDC1C6) else palette.textSecondary
                 )
             },
             confirmButton = {
-                Button(
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_clear),
+                    isDestructive = true,
+                    testTag = "confirm_clear_history_button",
                     onClick = {
                         showClearHistoryDialog = false
                         onClearRecents()
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.recordingRed),
-                    modifier = Modifier.testTag("confirm_clear_history_button")
-                ) {
-                    Text("Effacer")
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showClearHistoryDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showClearHistoryDialog = false }
+                )
             }
         )
     }
 
     pendingDeletePlaylist?.let { target ->
-        val dialogBg = if (palette.isDark) Color(0xFF1E1F22) else palette.surface
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { pendingDeletePlaylist = null },
-            containerColor = dialogBg,
-            shape = RoundedCornerShape(24.dp),
-            title = {
+            title = stringResource(R.string.settings_delete_source_title),
+            content = {
                 Text(
-                    "Supprimer cette source ?",
-                    color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
-                )
-            },
-            text = {
-                Text(
-                    "La liste « ${target.name} » (${target.channelCount} chaînes) sera supprimée.",
+                    text = stringResource(R.string.settings_delete_source_msg, target.name, target.channelCount),
                     color = if (palette.isDark) Color(0xFFBDC1C6) else palette.textSecondary
                 )
             },
             confirmButton = {
-                Button(
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_delete),
+                    isDestructive = true,
+                    testTag = "confirm_delete_source_button",
                     onClick = {
                         pendingDeletePlaylist = null
                         onDeletePlaylist(target)
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.recordingRed),
-                    modifier = Modifier.testTag("confirm_delete_source_button")
-                ) {
-                    Text(stringResource(R.string.action_delete))
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeletePlaylist = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { pendingDeletePlaylist = null }
+                )
             }
         )
     }
@@ -541,6 +573,7 @@ private fun TvSettingsCategoryDetailPane(
     recLimitLabel: String,
     isBusy: Boolean,
     playlists: List<PlaylistEntity>,
+    firstItemFocusRequester: FocusRequester? = null,
     onRequestDeletePlaylist: (PlaylistEntity) -> Unit,
     onOpenAddUrlDialog: () -> Unit,
     onOpenFilePicker: () -> Unit,
@@ -574,6 +607,7 @@ private fun TvSettingsCategoryDetailPane(
                 recLimitLabel = recLimitLabel,
                 isBusy = isBusy,
                 playlists = playlists,
+                firstItemFocusRequester = firstItemFocusRequester,
                 onRequestDeletePlaylist = onRequestDeletePlaylist,
                 onOpenAddUrlDialog = onOpenAddUrlDialog,
                 onOpenFilePicker = onOpenFilePicker,
@@ -606,6 +640,7 @@ private fun TvSettingsCategoryBodyItems(
     recLimitLabel: String,
     isBusy: Boolean,
     playlists: List<PlaylistEntity>,
+    firstItemFocusRequester: FocusRequester? = null,
     onRequestDeletePlaylist: (PlaylistEntity) -> Unit,
     onOpenAddUrlDialog: () -> Unit,
     onOpenFilePicker: () -> Unit,
@@ -625,22 +660,29 @@ private fun TvSettingsCategoryBodyItems(
     onClickCheckUpdates: () -> Unit,
     onOpenUpdateDialog: () -> Unit
 ) {
+    val firstFocusModifier = if (firstItemFocusRequester != null) {
+        Modifier.focusRequester(firstItemFocusRequester)
+    } else {
+        Modifier
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when (category) {
             TvSettingsCategory.SOURCES -> {
-                TvPreferenceSectionHeader(title = "Importer une playlist")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_import_header))
                 TvPreferenceActionRow(
                     title = stringResource(R.string.add_m3u_url),
-                    subtitle = "Ajouter une liste IPTV via une adresse HTTP ou HTTPS",
+                    subtitle = stringResource(R.string.settings_add_url_desc),
                     icon = AppIcons.AddLink,
                     enabled = !isBusy,
                     showChevron = true,
+                    modifier = firstFocusModifier,
                     testTag = "add_url_button",
                     onClick = onOpenAddUrlDialog
                 )
                 TvPreferenceActionRow(
                     title = stringResource(R.string.add_m3u_file),
-                    subtitle = "Sélectionner un fichier .m3u ou .m3u8 local",
+                    subtitle = stringResource(R.string.settings_add_file_desc),
                     icon = AppIcons.FolderOpen,
                     enabled = !isBusy,
                     showChevron = true,
@@ -650,7 +692,9 @@ private fun TvSettingsCategoryBodyItems(
 
                 if (playlists.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    TvPreferenceSectionHeader(title = "Mes sources enregistrées (${playlists.size})")
+                    TvPreferenceSectionHeader(
+                        title = stringResource(R.string.settings_my_sources_header, playlists.size)
+                    )
                     playlists.forEach { playlist ->
                         TvPreferenceSourceRow(
                             playlist = playlist,
@@ -662,27 +706,28 @@ private fun TvSettingsCategoryBodyItems(
             }
 
             TvSettingsCategory.DISPLAY -> {
-                TvPreferenceSectionHeader(title = "Thème de l'interface")
-                ThemeMode.entries.forEach { mode ->
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_theme_header))
+                ThemeMode.entries.forEachIndexed { idx, mode ->
                     val tag = when (mode) {
                         ThemeMode.DARK -> "theme_mode_dark"
                         ThemeMode.LIGHT -> "theme_mode_light"
                         ThemeMode.SYSTEM -> "theme_mode_system"
                     }
                     TvPreferenceRadioRow(
-                        title = mode.label,
-                        subtitle = mode.description,
+                        title = mode.localizedLabel(),
+                        subtitle = mode.localizedDescription(),
                         selected = settings.themeMode == mode,
+                        modifier = if (idx == 0) firstFocusModifier else Modifier,
                         testTag = tag,
                         onClick = { onThemeModeChange(mode) }
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                TvPreferenceSectionHeader(title = "Chaînes")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_channels_header))
                 TvPreferenceSwitchRow(
-                    title = "Afficher les logos des chaînes",
-                    subtitle = "Désactiver pour alléger les très grandes listes",
+                    title = stringResource(R.string.settings_show_logos),
+                    subtitle = stringResource(R.string.settings_show_logos_desc),
                     checked = settings.showLogos,
                     testTag = "setting_show_logos",
                     onToggle = { onShowLogosChange(!settings.showLogos) }
@@ -690,49 +735,50 @@ private fun TvSettingsCategoryBodyItems(
             }
 
             TvSettingsCategory.PLAYBACK -> {
-                TvPreferenceSectionHeader(title = "Comportement")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_behavior_header))
                 TvPreferenceSwitchRow(
-                    title = "Reprendre la dernière chaîne",
-                    subtitle = "Ouvre automatiquement la dernière chaîne au démarrage",
+                    title = stringResource(R.string.settings_resume_last),
+                    subtitle = stringResource(R.string.settings_resume_last_desc),
                     checked = settings.resumeLast,
+                    modifier = firstFocusModifier,
                     testTag = "setting_resume_last",
                     onToggle = { onResumeLastChange(!settings.resumeLast) }
                 )
                 TvPreferenceSwitchRow(
-                    title = "Picture-in-Picture (PiP)",
-                    subtitle = "Poursuit la lecture en fenêtre flottante",
+                    title = stringResource(R.string.settings_pip),
+                    subtitle = stringResource(R.string.settings_pip_desc),
                     checked = settings.pipEnabled,
                     testTag = "setting_pip",
                     onToggle = { onPipEnabledChange(!settings.pipEnabled) }
                 )
                 TvPreferenceSwitchRow(
-                    title = "Audio en arrière-plan",
-                    subtitle = "Conserve le son dans les menus TV (sans PiP)",
+                    title = stringResource(R.string.settings_bg_audio),
+                    subtitle = stringResource(R.string.settings_bg_audio_desc),
                     checked = settings.bgAudioEnabled,
                     testTag = "setting_bg_audio",
                     onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
                 )
                 TvPreferenceSwitchRow(
-                    title = "Garder l'écran allumé",
-                    subtitle = "Empêche la mise en veille pendant la lecture",
+                    title = stringResource(R.string.settings_keep_screen),
+                    subtitle = stringResource(R.string.settings_keep_screen_desc),
                     checked = settings.keepScreenOn,
                     testTag = "setting_keep_screen_on",
                     onToggle = { onKeepScreenOnChange(!settings.keepScreenOn) }
                 )
                 TvPreferenceSwitchRow(
-                    title = "Zapping automatique sur erreur",
-                    subtitle = "Passe à la chaîne suivante si un flux ne répond pas",
+                    title = stringResource(R.string.settings_auto_next),
+                    subtitle = stringResource(R.string.settings_auto_next_desc),
                     checked = settings.autoPlayNextOnError,
                     testTag = "setting_auto_next",
                     onToggle = { onAutoPlayNextChange(!settings.autoPlayNextOnError) }
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                TvPreferenceSectionHeader(title = "Réglages avancés du lecteur")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_advanced_header))
                 TvPreferenceActionRow(
-                    title = "Mémoire tampon (buffer)",
-                    subtitle = "Stabilité face aux micro-coupures",
-                    valueText = settings.bufferPreset.label,
+                    title = stringResource(R.string.settings_buffer),
+                    subtitle = stringResource(R.string.settings_buffer_desc),
+                    valueText = settings.bufferPreset.localizedLabel(),
                     testTag = "setting_buffer",
                     onClick = {
                         val presets = BufferPreset.entries
@@ -741,9 +787,9 @@ private fun TvSettingsCategoryBodyItems(
                     }
                 )
                 TvPreferenceActionRow(
-                    title = "Format vidéo",
-                    subtitle = "Ajuster, remplir ou étirer l'image",
-                    valueText = settings.aspectMode.label,
+                    title = stringResource(R.string.settings_aspect),
+                    subtitle = stringResource(R.string.settings_aspect_desc),
+                    valueText = settings.aspectMode.localizedLabel(),
                     testTag = "setting_aspect_mode",
                     onClick = {
                         val modes = AspectMode.entries
@@ -752,8 +798,8 @@ private fun TvSettingsCategoryBodyItems(
                     }
                 )
                 TvPreferenceActionRow(
-                    title = "Durée de l'overlay lecteur",
-                    subtitle = "Délai avant masquage des contrôles",
+                    title = stringResource(R.string.settings_overlay_timeout),
+                    subtitle = stringResource(R.string.settings_overlay_timeout_desc),
                     valueText = "${settings.overlayTimeoutSeconds} s",
                     testTag = "setting_overlay_timeout",
                     onClick = {
@@ -765,12 +811,13 @@ private fun TvSettingsCategoryBodyItems(
             }
 
             TvSettingsCategory.RECORDING -> {
-                TvPreferenceSectionHeader(title = "Stockage & durée")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_rec_header))
                 TvPreferenceActionRow(
-                    title = "Durée maximale d'enregistrement",
-                    subtitle = "Arrêt automatique passé ce délai",
+                    title = stringResource(R.string.settings_rec_limit),
+                    subtitle = stringResource(R.string.settings_rec_limit_desc),
                     valueText = recLimitLabel,
                     icon = AppIcons.FiberManualRecord,
+                    modifier = firstFocusModifier,
                     testTag = "setting_rec_limit",
                     onClick = {
                         val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
@@ -779,7 +826,7 @@ private fun TvSettingsCategoryBodyItems(
                     }
                 )
                 TvPreferenceActionRow(
-                    title = "Dossier des enregistrements",
+                    title = stringResource(R.string.settings_rec_folder),
                     subtitle = recordingsPath,
                     icon = AppIcons.FolderOpen,
                     testTag = "setting_rec_folder",
@@ -788,10 +835,11 @@ private fun TvSettingsCategoryBodyItems(
             }
 
             TvSettingsCategory.ABOUT -> {
-                TvPreferenceSectionHeader(title = "Mise à jour de l'application")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_about_update_header))
                 SystemUpdateSummaryRow(
                     versionName = BuildConfig.VERSION_NAME,
                     updateState = updateState,
+                    modifier = firstFocusModifier,
                     testTag = "setting_check_updates",
                     onClick = {
                         when (updateState) {
@@ -805,17 +853,17 @@ private fun TvSettingsCategoryBodyItems(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                TvPreferenceSectionHeader(title = "Informations sur l'application")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_about_app_info_header))
                 TvPreferenceActionRow(
-                    title = "Version",
+                    title = stringResource(R.string.settings_about_version),
                     subtitle = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     onClick = onClickCheckUpdates
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                TvPreferenceSectionHeader(title = "Réseau")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_about_network_header))
                 TvPreferenceActionRow(
-                    title = "User-Agent HTTP",
+                    title = stringResource(R.string.settings_about_user_agent),
                     subtitle = settings.customUserAgent,
                     icon = AppIcons.Public,
                     showChevron = true,
@@ -824,10 +872,10 @@ private fun TvSettingsCategoryBodyItems(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                TvPreferenceSectionHeader(title = "Historique")
+                TvPreferenceSectionHeader(title = stringResource(R.string.settings_about_history_header))
                 TvPreferenceActionRow(
-                    title = "Effacer l'historique « Récemment regardées »",
-                    subtitle = "Supprime aussi la reprise automatique de la dernière chaîne",
+                    title = stringResource(R.string.settings_clear_history_title),
+                    subtitle = stringResource(R.string.settings_clear_history_desc),
                     icon = AppIcons.DeleteOutline,
                     testTag = "setting_clear_history",
                     onClick = onRequestClearHistory
@@ -965,6 +1013,7 @@ private fun TvPreferenceActionRow(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     showChevron: Boolean = false,
+    modifier: Modifier = Modifier,
     testTag: String? = null,
     onClick: () -> Unit
 ) {
@@ -994,7 +1043,7 @@ private fun TvPreferenceActionRow(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = bgColor,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .graphicsLayer {
@@ -1067,6 +1116,7 @@ private fun TvPreferenceSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    modifier: Modifier = Modifier,
     testTag: String,
     onToggle: () -> Unit
 ) {
@@ -1084,7 +1134,7 @@ private fun TvPreferenceSwitchRow(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (isFocused) Color(0xFFF1F3F4) else Color.Transparent,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .graphicsLayer {
@@ -1138,6 +1188,7 @@ private fun TvPreferenceRadioRow(
     title: String,
     subtitle: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -1155,7 +1206,7 @@ private fun TvPreferenceRadioRow(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (isFocused) Color(0xFFF1F3F4) else Color.Transparent,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .graphicsLayer {
@@ -1226,6 +1277,7 @@ private fun TvPreferenceRadioRow(
 private fun SystemUpdateSummaryRow(
     versionName: String,
     updateState: UpdateUiState,
+    modifier: Modifier = Modifier,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -1233,19 +1285,26 @@ private fun SystemUpdateSummaryRow(
     var isFocused by remember { mutableStateOf(false) }
 
     val statusTitle = when (updateState) {
-        is UpdateUiState.Available -> "Mise à jour disponible (${updateState.release.tagName})"
-        UpdateUiState.Checking -> "Recherche de mises à jour…"
-        is UpdateUiState.Downloading -> "Téléchargement de la mise à jour… ${(updateState.progress * 100).toInt()}%"
-        is UpdateUiState.ReadyToInstall -> "Mise à jour prête à installer"
-        is UpdateUiState.NeedsInstallPermission -> "Autorisation requise pour installer"
-        is UpdateUiState.UpToDate -> "Votre application est à jour"
+        is UpdateUiState.Available -> stringResource(R.string.settings_update_available_title, updateState.release.tagName)
+        UpdateUiState.Checking -> stringResource(R.string.settings_update_checking)
+        is UpdateUiState.Downloading -> stringResource(
+            R.string.settings_update_downloading_pct,
+            (updateState.progress * 100).toInt()
+        )
+        is UpdateUiState.ReadyToInstall -> stringResource(R.string.settings_update_ready)
+        is UpdateUiState.NeedsInstallPermission -> stringResource(R.string.settings_update_permission)
+        is UpdateUiState.UpToDate -> stringResource(R.string.settings_update_uptodate)
         is UpdateUiState.Error -> updateState.title
-        else -> "Mise à jour de l'application"
+        else -> stringResource(R.string.settings_about_update_header)
     }
     val statusSub = when (updateState) {
-        is UpdateUiState.Available -> "Appuyez sur OK pour consulter et installer"
+        is UpdateUiState.Available -> stringResource(R.string.settings_update_press_ok)
         is UpdateUiState.Error -> updateState.message
-        else -> "Version actuelle : v$versionName  •  ${GitHubUpdateManager.DEFAULT_GITHUB_REPO}"
+        else -> stringResource(
+            R.string.settings_update_sub_default,
+            versionName,
+            GitHubUpdateManager.DEFAULT_GITHUB_REPO
+        )
     }
     val badgeColor = when (updateState) {
         is UpdateUiState.Available,
@@ -1267,7 +1326,7 @@ private fun SystemUpdateSummaryRow(
             1.dp,
             if (isFocused) Color.Transparent else if (palette.isDark) Color(0xFF2F3138) else palette.outlineSubtle
         ),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = scale
@@ -1329,27 +1388,19 @@ private fun SettingsAddUrlDialog(
     onDismiss: () -> Unit,
     onConfirm: (url: String, customName: String?) -> Unit
 ) {
-    val palette = LocalAppColors.current
     var url by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
 
-    AlertDialog(
+    TvAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (palette.isDark) Color(0xFF1E1F22) else palette.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                "Ajouter une adresse M3U",
-                color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
-            )
-        },
-        text = {
+        title = stringResource(R.string.settings_add_url_dialog_title),
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("URL M3U / M3U8") },
-                    placeholder = { Text("https://exemple.com/playlist.m3u") },
+                    label = { Text(stringResource(R.string.settings_url_label)) },
+                    placeholder = { Text("https://example.com/playlist.m3u") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
@@ -1362,8 +1413,8 @@ private fun SettingsAddUrlDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nom (optionnel)") },
-                    placeholder = { Text("Ma liste TV") },
+                    label = { Text(stringResource(R.string.settings_name_optional_label)) },
+                    placeholder = { Text(stringResource(R.string.settings_name_placeholder)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -1378,19 +1429,19 @@ private fun SettingsAddUrlDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(url, name.ifBlank { null }) },
+            TvDialogPillButton(
+                label = stringResource(R.string.action_add),
+                isPrimary = true,
                 enabled = url.isNotBlank(),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.testTag("confirm_add_url_button")
-            ) {
-                Text(stringResource(R.string.action_add))
-            }
+                testTag = "confirm_add_url_button",
+                onClick = { onConfirm(url, name.ifBlank { null }) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            TvDialogPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss
+            )
         }
     )
 }
@@ -1445,7 +1496,7 @@ private fun TvPreferenceSourceRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${playlist.channelCount} chaînes",
+                    text = stringResource(R.string.settings_channels_count, playlist.channelCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryInk,
                     maxLines = 1
@@ -1469,7 +1520,7 @@ private fun TvPreferenceSourceRow(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = AppIcons.DeleteOutline,
-                        contentDescription = "Supprimer ${playlist.name}",
+                        contentDescription = stringResource(R.string.action_delete),
                         tint = if (isDeleteFocused) Color.White else palette.recordingRed,
                         modifier = Modifier.size(21.dp)
                     )

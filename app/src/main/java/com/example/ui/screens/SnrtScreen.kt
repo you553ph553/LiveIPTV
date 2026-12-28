@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +75,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.R
 import com.example.data.ChannelLogoResolver
 import com.example.data.MarocBouquetBuilder
 import com.example.data.MarocBouquetEntry
@@ -165,7 +167,7 @@ fun SnrtScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Retour",
+                            contentDescription = stringResource(R.string.action_back),
                             tint = palette.textPrimary
                         )
                     }
@@ -176,7 +178,7 @@ fun SnrtScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Maroc",
+                                text = stringResource(R.string.snrt_title),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.textPrimary
@@ -196,7 +198,7 @@ fun SnrtScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "DIRECT HLS",
+                                        text = stringResource(R.string.live_badge),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.7.sp,
@@ -207,9 +209,9 @@ fun SnrtScreen(
                         }
                         Text(
                             text = if (configSource == "remote") {
-                                "Source : configuration en ligne • $primaryCount chaînes principales"
+                                stringResource(R.string.snrt_source_remote, primaryCount)
                             } else {
-                                "Source : liste intégrée • $primaryCount chaînes principales"
+                                stringResource(R.string.snrt_source_local, primaryCount)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textSecondary,
@@ -246,13 +248,13 @@ fun SnrtScreen(
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Recharger config",
+                                    contentDescription = stringResource(R.string.action_refresh),
                                     tint = if (isRefreshFocused) palette.onFocusPill else palette.broadcastBlue,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                             Text(
-                                text = "Actualiser",
+                                text = stringResource(R.string.action_refresh),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isRefreshFocused) palette.onFocusPill else palette.textPrimary,

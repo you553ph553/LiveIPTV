@@ -46,8 +46,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -60,7 +58,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +91,8 @@ import com.example.ui.components.AppIcons
 import com.example.ui.components.GoogleTvTopTabBar
 import com.example.ui.components.LeanbackChannelCard
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvAlertDialog
+import com.example.ui.components.TvDialogPillButton
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.BroadcastBlue
 import com.example.ui.theme.BroadcastBlueDeep
@@ -226,7 +225,7 @@ fun ChannelsScreen(
                                     text = if (state.favoritesOnly) {
                                         stringResource(R.string.nav_favorites)
                                     } else {
-                                        state.playlist?.name ?: "Toutes les chaînes"
+                                        state.playlist?.name ?: stringResource(R.string.all_groups)
                                     },
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
@@ -255,11 +254,11 @@ fun ChannelsScreen(
                             }
                             Text(
                                 text = if (state.searchQuery.isNotBlank()) {
-                                    "Recherche active : « ${state.searchQuery} »"
+                                    stringResource(R.string.channels_search_active, state.searchQuery)
                                 } else if (state.favoritesOnly) {
-                                    "Vos chaînes épinglées pour un accès rapide"
+                                    stringResource(R.string.channels_fav_subtitle)
                                 } else {
-                                    "Liste unifiée • Défilez sans interruption"
+                                    stringResource(R.string.channels_unified_subtitle)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LocalAppColors.current.textSecondary,
@@ -282,7 +281,7 @@ fun ChannelsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Effacer la recherche",
+                                        contentDescription = stringResource(R.string.action_clear),
                                         tint = BroadcastBlue,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -300,7 +299,7 @@ fun ChannelsScreen(
 
                         LeanbackHeaderPillButton(
                             icon = Icons.Rounded.Search,
-                            label = "Rechercher",
+                            label = stringResource(R.string.action_search),
                             testTag = "channel_search_trigger",
                             modifier = Modifier
                                 .focusRequester(topSearchFocusRequester)
@@ -474,9 +473,10 @@ fun ChannelsScreen(
                         } else {
                             // Compact Phone / Narrow Window Layout
                             Column(modifier = Modifier.fillMaxSize()) {
-                                val tabEntries = remember(state.groups, state.totalCount) {
+                                val allCountLabel = stringResource(R.string.player_all_count, state.totalCount)
+                                val tabEntries = remember(state.groups, state.totalCount, allCountLabel) {
                                     buildList {
-                                        add(null to "Toutes (${state.totalCount})")
+                                        add(null to allCountLabel)
                                         state.groups.forEach { grp ->
                                             val key = if (grp.isFavoritesCategory) IptvViewModel.GROUP_FAVORITES else grp.name
                                             add(key to "${grp.name} (${grp.count})")
@@ -564,10 +564,10 @@ fun ChannelsScreen(
             delay(50L)
             runCatching { searchFieldFocus.requestFocus() }
         }
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { showSearchDialog = false },
-            title = { Text("Rechercher une chaîne") },
-            text = {
+            title = stringResource(R.string.search_channel_hint),
+            content = {
                 OutlinedTextField(
                     value = draftQuery,
                     onValueChange = {
@@ -584,7 +584,10 @@ fun ChannelsScreen(
                                     onSearchChange("")
                                 }
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Effacer")
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_clear)
+                                )
                             }
                         }
                     },
@@ -599,36 +602,31 @@ fun ChannelsScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = { showSearchDialog = false }) {
-                    Text("Afficher (${state.filteredCount})")
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.player_show_count, state.filteredCount),
+                    isPrimary = true,
+                    onClick = { showSearchDialog = false }
+                )
             },
-            dismissButton = {
-                if (draftQuery.isNotEmpty()) {
-                    TextButton(
+            dismissButton = if (draftQuery.isNotEmpty()) {
+                {
+                    TvDialogPillButton(
+                        label = stringResource(R.string.action_reset),
                         onClick = {
                             onSearchChange("")
                             showSearchDialog = false
                         }
-                    ) {
-                        Text("Réinitialiser")
-                    }
+                    )
                 }
-            }
+            } else null
         )
     }
 
     channelOptionsTarget?.let { target ->
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { channelOptionsTarget = null },
-            title = {
-                Text(
-                    text = target.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
+            title = target.name,
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         onClick = {
@@ -649,7 +647,7 @@ fun ChannelsScreen(
                                 tint = BroadcastBlue
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = "Lire en plein écran", color = TextPrimary)
+                            Text(text = stringResource(R.string.action_play_fullscreen), color = TextPrimary)
                         }
                     }
 
@@ -673,7 +671,10 @@ fun ChannelsScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = if (target.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                                text = stringResource(
+                                    if (target.isFavorite) R.string.action_remove_favorite
+                                    else R.string.action_add_favorite
+                                ),
                                 color = TextPrimary
                             )
                         }
@@ -699,7 +700,7 @@ fun ChannelsScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Enregistrer",
+                                text = stringResource(R.string.overlay_rec),
                                 color = TextPrimary
                             )
                         }
@@ -707,9 +708,10 @@ fun ChannelsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { channelOptionsTarget = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { channelOptionsTarget = null }
+                )
             }
         )
     }

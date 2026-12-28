@@ -157,13 +157,14 @@ fun LauncherAmbientHero(
         }
     }
 
-    val timeLabel = remember(clockTickMs / 60_000L) {
-        SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(clockTickMs))
+    val systemLocale = Locale.getDefault()
+    val timeLabel = remember(clockTickMs / 60_000L, systemLocale) {
+        SimpleDateFormat("HH:mm", systemLocale).format(Date(clockTickMs))
     }
-    val dateLabel = remember(clockTickMs / 3_600_000L) {
-        SimpleDateFormat("EEE d MMM", Locale.FRANCE)
+    val dateLabel = remember(clockTickMs / 3_600_000L, systemLocale) {
+        SimpleDateFormat("EEE d MMM", systemLocale)
             .format(Date(clockTickMs))
-            .replaceFirstChar { it.titlecase(Locale.FRANCE) }
+            .replaceFirstChar { it.titlecase(systemLocale) }
     }
 
     val animatedAccent by animateColorAsState(
@@ -436,7 +437,7 @@ fun LauncherAmbientHero(
                                 )
                         )
                         Text(
-                            text = if (hasRealSnapshot) "APERÇU EN DIRECT" else kicker,
+                            text = if (hasRealSnapshot) stringResource(R.string.home_live_kicker) else kicker,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
@@ -590,13 +591,13 @@ fun LauncherAmbientHero(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,
-                                contentDescription = "Détails de la chaîne",
+                                contentDescription = stringResource(R.string.detail_tab_overview),
                                 tint = if (detailsBtnFocused) Color(0xFF060B14) else Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             Text(
-                                text = "Détails",
+                                text = stringResource(R.string.detail_tab_overview),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (detailsBtnFocused) Color(0xFF060B14) else Color.White,
@@ -636,7 +637,7 @@ fun LauncherAmbientHero(
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             Text(
-                                text = "Toutes les chaînes",
+                                text = stringResource(R.string.all_groups),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (gridBtnFocused) Color(0xFF060B14) else Color.White,
@@ -1114,20 +1115,20 @@ fun LauncherSeeAllCard(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "Toutes les chaînes",
+                    contentDescription = stringResource(R.string.all_groups),
                     tint = if (isFocused) palette.onPrimaryAction else palette.broadcastBlue,
                     modifier = Modifier.size(28.dp)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Tout voir",
+                    text = stringResource(R.string.home_see_all),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (isFocused) palette.onPrimaryAction else palette.textPrimary
                 )
                 if (totalCount > 0) {
                     Text(
-                        text = "$totalCount chaînes",
+                        text = stringResource(R.string.settings_channels_count, totalCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isFocused) palette.onPrimaryAction.copy(alpha = 0.85f) else palette.textSecondary
                     )

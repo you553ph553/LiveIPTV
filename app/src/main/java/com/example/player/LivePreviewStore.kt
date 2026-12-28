@@ -186,37 +186,46 @@ object LivePreviewStore {
 
         when (surfaceView) {
             is TextureView -> {
-                if (!surfaceView.isAvailable) {
+                if (!surfaceView.isAttachedToWindow || !surfaceView.isAvailable) {
                     Log.d(TAG, "TextureView not available for $channelName")
                     return
                 }
-                // Grab bitmap synchronously while the texture is guaranteed live (even during exit!)
+                // Never pile up concurrent 2MB+ GPU bitmap readbacks during rapid zapping.
+                if (!captureInFlight.compareAndSet(false, true)) {
+                    return
+                }
                 val bitmap = runCatching { surfaceView.getBitmap(targetW, targetH) }.getOrNull()
-                if (bitmap == null) {
+                if (bitmap == null || bitmap.isRecycled) {
+                    captureInFlight.set(false)
                     Log.w(TAG, "TextureView.getBitmap returned null for $channelName")
                     return
                 }
-                if (!force && !captureInFlight.compareAndSet(false, true)) {
-                    if (!bitmap.isRecycled) bitmap.recycle()
-                    return
-                }
-                getWorkerHandler().post {
-                    try {
-                        saveBitmapIfValid(
-                            context = appContext,
-                            bitmap = bitmap,
-                            channelId = channelId,
-                            channelName = channelName,
-                            throttleKey = throttleKey,
-                            onSaved = onSaved
-                        )
-                    } finally {
-                        if (!bitmap.isRecycled) bitmap.recycle()
-                        captureInFlight.set(false)
+                val posted = runCatching {
+                    getWorkerHandler().post {
+                        try {
+                            saveBitmapIfValid(
+                                context = appContext,
+                                bitmap = bitmap,
+                                channelId = channelId,
+                                channelName = channelName,
+                                throttleKey = throttleKey,
+                                onSaved = onSaved
+                            )
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Preview save error for $channelName: ${t.message}")
+                        } finally {
+                            if (!bitmap.isRecycled) bitmap.recycle()
+                            captureInFlight.set(false)
+                        }
                     }
+                }.getOrDefault(false)
+                if (!posted) {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                    captureInFlight.set(false)
                 }
             }
             is SurfaceView -> {
+                if (!surfaceView.isAttachedToWindow) return
                 if (!captureInFlight.compareAndSet(false, true)) return
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !surfaceView.holder.surface.isValid) {
                     captureInFlight.set(false)

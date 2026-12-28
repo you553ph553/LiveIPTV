@@ -53,6 +53,86 @@ object PlayerHolder {
     @Volatile
     var pausedByUser: Boolean = false
 
+    @Volatile
+    private var activeSnrtTokenQuery: String? = null
+
+    @Volatile
+    private var activeSnrtHttpCallback: ((String, Int) -> Unit)? = null
+
+    private val snrtOkHttpClient: OkHttpClient by lazy {
+        NetworkClient.okHttp.newBuilder()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                var targetUrl = original.url.toString()
+                val tokenQuery = activeSnrtTokenQuery
+
+                if (!tokenQuery.isNullOrBlank() &&
+                    original.url.host.contains("easybroadcast.io", ignoreCase = true) &&
+                    original.url.queryParameter("token") == null &&
+                    original.url.queryParameter("hdnts") == null
+                ) {
+                    targetUrl = SnrtChannels.appendQueryString(targetUrl, tokenQuery)
+                }
+
+                val request = original.newBuilder()
+                    .url(targetUrl)
+                    .header("User-Agent", SnrtChannels.HEADER_USER_AGENT)
+                    .header("Referer", SnrtChannels.HEADER_REFERER)
+                    .build()
+
+                val response = chain.proceed(request)
+                val path = request.url.encodedPath
+                val isPlaylist = path.endsWith(".m3u8", ignoreCase = true)
+                val isSegment = path.endsWith(".ts", ignoreCase = true) || path.endsWith(".m4s", ignoreCase = true)
+
+                val effectiveResponse = if (
+                    response.code == 403 &&
+                    request.url.host.contains("easybroadcast.io", ignoreCase = true) &&
+                    (isPlaylist || isSegment)
+                ) {
+                    val hasValidMedia = if (isPlaylist) {
+                        runCatching {
+                            val snippet = response.peekBody(64).string().trimStart()
+                            snippet.startsWith("#EXTM3U")
+                        }.getOrDefault(false)
+                    } else {
+                        runCatching {
+                            val len = response.header("Content-Length")?.toLongOrNull()
+                            val sample = response.peekBody(192).bytes()
+                            val hasTsSync = sample.firstOrNull() == 0x47.toByte() &&
+                                (sample.size <= 188 || sample[188] == 0x47.toByte())
+                            if (path.endsWith(".ts", ignoreCase = true)) {
+                                hasTsSync && (len == null || len > 1_000L)
+                            } else {
+                                (len ?: 0L) > 1_000L && sample.isNotEmpty()
+                            }
+                        }.getOrDefault(false)
+                    }
+                    if (hasValidMedia) {
+                        SnrtChannels.logW(
+                            "[STEP 3/3] EasyBroadcast returned HTTP 403 with valid ${if (isPlaylist) "#EXTM3U" else "MPEG-TS"} body — accepting stream for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
+                        )
+                        response.newBuilder().code(200).message("OK").build()
+                    } else {
+                        response
+                    }
+                } else {
+                    response
+                }
+
+                if (isPlaylist || effectiveResponse.code == 401 || effectiveResponse.code == 403) {
+                    SnrtChannels.logI(
+                        "[STEP 3/3] HTTP ${effectiveResponse.code} for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
+                    )
+                    runCatching {
+                        activeSnrtHttpCallback?.invoke(request.url.toString(), effectiveResponse.code)
+                    }
+                }
+                effectiveResponse
+            }
+            .build()
+    }
+
     fun clearPauseFlags() {
         pausedByAudioFocusLoss = false
         pausedByUser = false
@@ -167,77 +247,9 @@ object PlayerHolder {
         tokenQueryString: String? = null,
         onManifestHttpStatus: ((url: String, code: Int) -> Unit)? = null
     ): DefaultMediaSourceFactory {
-        val snrtClient: OkHttpClient = NetworkClient.okHttp.newBuilder()
-            .addInterceptor { chain ->
-                val original = chain.request()
-                var targetUrl = original.url.toString()
-
-                // Append token query params to EasyBroadcast child playlists & segments
-                if (!tokenQueryString.isNullOrBlank() &&
-                    original.url.host.contains("easybroadcast.io", ignoreCase = true) &&
-                    original.url.queryParameter("token") == null &&
-                    original.url.queryParameter("hdnts") == null
-                ) {
-                    targetUrl = SnrtChannels.appendQueryString(targetUrl, tokenQueryString)
-                }
-
-                val request = original.newBuilder()
-                    .url(targetUrl)
-                    .header("User-Agent", SnrtChannels.HEADER_USER_AGENT)
-                    .header("Referer", SnrtChannels.HEADER_REFERER)
-                    .build()
-
-                val response = chain.proceed(request)
-                val path = request.url.encodedPath
-                val isPlaylist = path.endsWith(".m3u8", ignoreCase = true)
-                val isSegment = path.endsWith(".ts", ignoreCase = true) || path.endsWith(".m4s", ignoreCase = true)
-
-                val effectiveResponse = if (
-                    response.code == 403 &&
-                    request.url.host.contains("easybroadcast.io", ignoreCase = true) &&
-                    (isPlaylist || isSegment)
-                ) {
-                    val hasValidMedia = if (isPlaylist) {
-                        runCatching {
-                            val snippet = response.peekBody(64).string().trimStart()
-                            snippet.startsWith("#EXTM3U")
-                        }.getOrDefault(false)
-                    } else {
-                        runCatching {
-                            val len = response.header("Content-Length")?.toLongOrNull()
-                            val sample = response.peekBody(192).bytes()
-                            val hasTsSync = sample.firstOrNull() == 0x47.toByte() &&
-                                (sample.size <= 188 || sample[188] == 0x47.toByte())
-                            if (path.endsWith(".ts", ignoreCase = true)) {
-                                hasTsSync && (len == null || len > 1_000L)
-                            } else {
-                                (len ?: 0L) > 1_000L && sample.isNotEmpty()
-                            }
-                        }.getOrDefault(false)
-                    }
-                    if (hasValidMedia) {
-                        SnrtChannels.logW(
-                            "[STEP 3/3] EasyBroadcast returned HTTP 403 with valid ${if (isPlaylist) "#EXTM3U" else "MPEG-TS"} body — accepting stream for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
-                        )
-                        response.newBuilder().code(200).message("OK").build()
-                    } else {
-                        response
-                    }
-                } else {
-                    response
-                }
-
-                if (isPlaylist || effectiveResponse.code == 401 || effectiveResponse.code == 403) {
-                    SnrtChannels.logI(
-                        "[STEP 3/3] HTTP ${effectiveResponse.code} for ${SnrtChannels.redactTokenForLog(request.url.toString())}"
-                    )
-                    onManifestHttpStatus?.invoke(request.url.toString(), effectiveResponse.code)
-                }
-                effectiveResponse
-            }
-            .build()
-
-        val factory = OkHttpDataSource.Factory(snrtClient)
+        activeSnrtTokenQuery = tokenQueryString
+        activeSnrtHttpCallback = onManifestHttpStatus
+        val factory = OkHttpDataSource.Factory(snrtOkHttpClient)
             .setDefaultRequestProperties(SnrtChannels.REQUIRED_HEADERS)
         return DefaultMediaSourceFactory(factory)
     }
@@ -253,20 +265,32 @@ object PlayerHolder {
             .setDefaultRequestProperties(headers)
     }
 
+    fun isActiveInstance(candidate: ExoPlayer): Boolean = player === candidate
+
     fun setVideoTrackEnabled(enabled: Boolean) {
         val p = player ?: return
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
-            .build()
+        runCatching {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+                .build()
+        }
     }
 
     fun release(context: Context? = null) {
-        internalFocusListener?.let { listener ->
-            player?.removeListener(listener)
-        }
-        internalFocusListener = null
-        player?.release()
+        val existing = player
         player = null
+        val listener = internalFocusListener
+        internalFocusListener = null
+        activeSnrtTokenQuery = null
+        activeSnrtHttpCallback = null
+        if (existing != null) {
+            runCatching {
+                if (listener != null) existing.removeListener(listener)
+                existing.stop()
+                existing.clearMediaItems()
+                existing.release()
+            }
+        }
         currentBufferPreset = null
         currentHeadersKey = null
         keepAlive = false
@@ -353,12 +377,16 @@ object PlayerHolder {
                 super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             } catch (e: AudioSink.UnexpectedDiscontinuityException) {
                 logDiscontinuityQuietly(e)
-                super.handleDiscontinuity()
+                runCatching { super.handleDiscontinuity() }
                 try {
                     super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-                } catch (_: AudioSink.UnexpectedDiscontinuityException) {
+                } catch (_: Throwable) {
                     true
                 }
+            } catch (e: IllegalStateException) {
+                Log.w("LiveSafeAudioSink", "Recovering AudioSink state during channel switch: ${e.message}")
+                runCatching { super.handleDiscontinuity() }
+                true
             }
         }
 

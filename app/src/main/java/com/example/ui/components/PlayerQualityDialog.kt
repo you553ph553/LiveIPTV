@@ -181,7 +181,11 @@ fun PlayerQualityDialog(
                     }
                 } else {
                     val autoSubtitle = if (selectedQualityHeight == null && currentVideoHeight > 0) {
-                        "${VideoQualityHelper.formatShortBadge(currentVideoHeight)} actif • ${stringResource(R.string.player_quality_auto_desc)}"
+                        stringResource(
+                            R.string.player_quality_active,
+                            VideoQualityHelper.formatShortBadge(currentVideoHeight),
+                            stringResource(R.string.player_quality_auto_desc)
+                        )
                     } else {
                         stringResource(R.string.player_quality_auto_desc)
                     }
@@ -289,7 +293,7 @@ private fun QualityOptionRow(
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "Sélectionnée",
+                    contentDescription = stringResource(R.string.player_selected),
                     tint = Color(0xFF93C5FD),
                     modifier = Modifier.size(18.dp)
                 )

@@ -117,13 +117,13 @@ fun OtaUpdateDialog(
                 shadowElevation = if (palette.isDark) 0.dp else 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp)
+                    .widthIn(min = 280.dp, max = 410.dp)
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = 22.dp)
+                        .padding(horizontal = 22.dp, vertical = 18.dp)
                         .focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Compact Google TV App Update Header
                     Row(
@@ -168,7 +168,7 @@ fun OtaUpdateDialog(
 
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "MISE À JOUR DE L'APPLICATION",
+                                text = stringResource(R.string.ota_header_eyebrow),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 1.0.sp,
@@ -177,12 +177,12 @@ fun OtaUpdateDialog(
                             Text(
                                 text = when (updateState) {
                                     is UpdateUiState.Available -> stringResource(R.string.update_dialog_title)
-                                    is UpdateUiState.Downloading -> "Téléchargement…"
-                                    is UpdateUiState.ReadyToInstall -> "Prête à installer"
-                                    is UpdateUiState.NeedsInstallPermission -> "Autorisation requise"
-                                    is UpdateUiState.UpToDate -> "Application à jour"
+                                    is UpdateUiState.Downloading -> stringResource(R.string.ota_downloading)
+                                    is UpdateUiState.ReadyToInstall -> stringResource(R.string.ota_ready)
+                                    is UpdateUiState.NeedsInstallPermission -> stringResource(R.string.ota_permission_needed)
+                                    is UpdateUiState.UpToDate -> stringResource(R.string.ota_uptodate)
                                     is UpdateUiState.Error -> updateState.title
-                                    else -> "Recherche…"
+                                    else -> stringResource(R.string.ota_checking)
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Medium,
@@ -198,7 +198,7 @@ fun OtaUpdateDialog(
                         UpdateUiState.Idle,
                         UpdateUiState.Checking -> {
                             Text(
-                                text = "Vérification des mises à jour…",
+                                text = stringResource(R.string.ota_checking_desc),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = secondaryText
                             )
@@ -214,7 +214,7 @@ fun OtaUpdateDialog(
 
                         is UpdateUiState.UpToDate -> {
                             Text(
-                                text = "Live IPTV v${updateState.currentVersion} est à jour.",
+                                text = stringResource(R.string.ota_uptodate_desc, updateState.currentVersion),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = primaryText
                             )
@@ -223,9 +223,9 @@ fun OtaUpdateDialog(
                         is UpdateUiState.Available -> {
                             val rel = updateState.release
                             val sizeLabel = if (rel.apkSizeBytes > 0L) {
-                                String.format(Locale.US, "%.1f Mo", rel.apkSizeBytes / (1024f * 1024f))
+                                String.format(Locale.US, "%.1f MB", rel.apkSizeBytes / (1024f * 1024f))
                             } else {
-                                "Taille inconnue"
+                                stringResource(R.string.ota_unknown_size)
                             }
 
                             Surface(
@@ -244,7 +244,7 @@ fun OtaUpdateDialog(
                                         color = primaryText
                                     )
                                     Text(
-                                        text = "Vos listes et favoris seront conservés.",
+                                        text = stringResource(R.string.ota_keep_data_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = secondaryText,
                                         maxLines = 1,
@@ -274,7 +274,7 @@ fun OtaUpdateDialog(
 
                         is UpdateUiState.Downloading -> {
                             Text(
-                                text = "Téléchargement de ${updateState.release.tagName}…",
+                                text = stringResource(R.string.ota_downloading_tag, updateState.release.tagName),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = secondaryText
                             )
@@ -295,9 +295,8 @@ fun OtaUpdateDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "%.1f Mo sur %.1f Mo",
+                                        text = stringResource(
+                                            R.string.ota_downloading_mb,
                                             updateState.downloadedMb,
                                             updateState.totalMb
                                         ),
@@ -323,7 +322,7 @@ fun OtaUpdateDialog(
                                 )
                                 if (updateState.downloadedMb > 0f) {
                                     Text(
-                                        text = String.format(Locale.US, "%.1f Mo téléchargés…", updateState.downloadedMb),
+                                        text = stringResource(R.string.ota_downloading_single_mb, updateState.downloadedMb),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = secondaryText
                                     )
@@ -333,7 +332,7 @@ fun OtaUpdateDialog(
 
                         is UpdateUiState.ReadyToInstall -> {
                             Text(
-                                text = "Version ${updateState.release.tagName} prête à installer.",
+                                text = stringResource(R.string.ota_ready_desc, updateState.release.tagName),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = primaryText
                             )
@@ -341,7 +340,7 @@ fun OtaUpdateDialog(
 
                         is UpdateUiState.NeedsInstallPermission -> {
                             Text(
-                                text = "Autorisez l'installation d'applications inconnues pour Live IPTV.",
+                                text = stringResource(R.string.ota_permission_desc),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = primaryText
                             )
@@ -356,7 +355,7 @@ fun OtaUpdateDialog(
                                     .testTag("ota_error_card")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier.padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
@@ -382,7 +381,7 @@ fun OtaUpdateDialog(
                                                 text = if (showTechDetails) {
                                                     updateState.technicalDetail
                                                 } else {
-                                                    "Afficher les détails techniques"
+                                                    stringResource(R.string.ota_show_tech_details)
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = secondaryText,

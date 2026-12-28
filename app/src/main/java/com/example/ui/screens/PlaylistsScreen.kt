@@ -36,9 +36,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,7 +46,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +90,8 @@ import com.example.ui.components.LauncherQuickPillsRow
 import com.example.ui.components.LauncherSeeAllCard
 import com.example.ui.components.QuickJumpPill
 import com.example.ui.components.TopTab
+import com.example.ui.components.TvAlertDialog
+import com.example.ui.components.TvDialogPillButton
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
@@ -217,9 +215,16 @@ fun PlaylistsScreen(
             heroTitle = sel.channel.name
             heroSubtitle = buildString {
                 append(sel.channel.groupTitle)
-                if (totalCount > 0) append("  •  $totalCount chaînes")
+                if (totalCount > 0) {
+                    append("  •  ")
+                    append(stringResource(R.string.settings_channels_count, totalCount))
+                }
             }
-            heroKicker = if (sel.channel.id == recentChannels.firstOrNull()?.id) "REPRENDRE LA LECTURE" else "EN DIRECT"
+            heroKicker = if (sel.channel.id == recentChannels.firstOrNull()?.id) {
+                stringResource(R.string.home_resume_kicker)
+            } else {
+                stringResource(R.string.home_live_kicker)
+            }
             heroQualityTag = MarocBouquetBuilder.qualityTagForName(sel.channel.name, defaultTag = "LIVE")
             heroAccentHex = MarocBouquetBuilder.accentForChannel(sel.channel.name, "#3B82F6")
             heroLogoUrl = sel.channel.logoUrl
@@ -230,8 +235,8 @@ fun PlaylistsScreen(
         is HeroFocusSelection.Maroc -> {
             heroHasChannel = true
             heroTitle = sel.entry.name
-            heroSubtitle = "${sel.entry.groupTitle}  •  Bouquet national en direct"
-            heroKicker = "BOUQUET MAROC"
+            heroSubtitle = "${sel.entry.groupTitle}  •  ${stringResource(R.string.home_maroc_subtitle)}"
+            heroKicker = stringResource(R.string.home_maroc_kicker)
             heroQualityTag = sel.entry.qualityTag
             heroAccentHex = sel.entry.accentColor
             heroLogoUrl = sel.entry.logoUrl
@@ -241,20 +246,23 @@ fun PlaylistsScreen(
         }
         null -> {
             heroHasChannel = defaultEntity != null
-            heroTitle = defaultEntity?.name ?: "Bienvenue sur Live IPTV"
+            heroTitle = defaultEntity?.name ?: stringResource(R.string.home_welcome_title)
             heroSubtitle = if (defaultEntity != null) {
                 buildString {
                     append(defaultEntity.groupTitle)
-                    if (totalCount > 0) append("  •  $totalCount chaînes disponibles")
+                    if (totalCount > 0) {
+                        append("  •  ")
+                        append(stringResource(R.string.home_channels_available, totalCount))
+                    }
                 }
             } else {
-                "Importez votre première liste M3U depuis les Réglages."
+                stringResource(R.string.home_welcome_subtitle)
             }
             heroKicker = when {
-                recentChannels.isNotEmpty() -> "DERNIÈRE CHAÎNE"
-                favoriteChannels.isNotEmpty() -> "CHAÎNE FAVORITE"
-                defaultEntity != null -> "EN DIRECT MAINTENANT"
-                else -> "BIENVENUE"
+                recentChannels.isNotEmpty() -> stringResource(R.string.home_last_channel_kicker)
+                favoriteChannels.isNotEmpty() -> stringResource(R.string.home_fav_channel_kicker)
+                defaultEntity != null -> stringResource(R.string.home_live_now_kicker)
+                else -> stringResource(R.string.home_welcome_kicker)
             }
             heroQualityTag = defaultEntity?.let {
                 MarocBouquetBuilder.qualityTagForName(it.name, defaultTag = "LIVE")
@@ -274,6 +282,12 @@ fun PlaylistsScreen(
             .getOrDefault(Color(0xFF3B82F6))
     }
 
+    val pillMarocLabel = stringResource(R.string.home_pill_maroc)
+    val pillAllLabel = stringResource(R.string.home_pill_all)
+    val pillFavsLabel = stringResource(R.string.nav_favorites)
+    val pillRecLabel = stringResource(R.string.nav_recordings)
+    val pillSourcesLabel = stringResource(R.string.home_pill_sources)
+
     val quickPills = remember(
         primaryMarocBouquet.size,
         totalCount,
@@ -282,14 +296,19 @@ fun PlaylistsScreen(
         palette.liveEmerald,
         palette.broadcastBlue,
         palette.favoriteGold,
-        palette.accentIndigo
+        palette.accentIndigo,
+        pillMarocLabel,
+        pillAllLabel,
+        pillFavsLabel,
+        pillRecLabel,
+        pillSourcesLabel
     ) {
         buildList {
             if (primaryMarocBouquet.isNotEmpty()) {
                 add(
                     QuickJumpPill(
                         id = "pill_maroc",
-                        label = "Maroc",
+                        label = pillMarocLabel,
                         badge = "${primaryMarocBouquet.size}",
                         icon = AppIcons.LiveTv,
                         accent = palette.liveEmerald,
@@ -301,7 +320,7 @@ fun PlaylistsScreen(
             add(
                 QuickJumpPill(
                     id = "pill_all",
-                    label = "Toutes",
+                    label = pillAllLabel,
                     badge = if (totalCount > 0) "$totalCount" else null,
                     icon = AppIcons.Tv,
                     accent = palette.broadcastBlue,
@@ -312,7 +331,7 @@ fun PlaylistsScreen(
             add(
                 QuickJumpPill(
                     id = "pill_favs",
-                    label = "Favoris",
+                    label = pillFavsLabel,
                     badge = if (favoriteChannels.isNotEmpty()) "${favoriteChannels.size}" else null,
                     icon = Icons.Rounded.Star,
                     accent = palette.favoriteGold,
@@ -323,7 +342,7 @@ fun PlaylistsScreen(
             add(
                 QuickJumpPill(
                     id = "pill_rec",
-                    label = "Enregistrements",
+                    label = pillRecLabel,
                     icon = AppIcons.VideoLibrary,
                     accent = palette.accentIndigo,
                     testTag = "home_pill_recordings",
@@ -334,7 +353,7 @@ fun PlaylistsScreen(
                 add(
                     QuickJumpPill(
                         id = "pill_sources",
-                        label = "Sources",
+                        label = pillSourcesLabel,
                         badge = "${playlists.size}",
                         icon = AppIcons.PlaylistPlay,
                         accent = Color(0xFF0EA5E9),
@@ -453,10 +472,10 @@ fun PlaylistsScreen(
                                     .offset(y = (-10).dp)
                             ) {
                                 HomeSectionHeader(
-                                    title = "Maroc",
-                                    subtitle = "Al Aoula, 2M, Arryadia et chaînes nationales en direct",
+                                    title = stringResource(R.string.home_pill_maroc),
+                                    subtitle = stringResource(R.string.home_maroc_section_subtitle),
                                     accentDotColor = palette.liveEmerald,
-                                    actionLabel = "Tout voir",
+                                    actionLabel = stringResource(R.string.home_see_all),
                                     actionTestTag = "open_snrt_screen_button",
                                     onAction = onOpenSnrtScreen,
                                     modifier = Modifier.padding(start = 18.dp, end = 24.dp)
@@ -493,7 +512,7 @@ fun PlaylistsScreen(
                             ) {
                                 HomeSectionHeader(
                                     title = stringResource(R.string.recent_section),
-                                    subtitle = "Vos dernières chaînes regardées",
+                                    subtitle = stringResource(R.string.home_recent_subtitle),
                                     accentDotColor = palette.broadcastBlue,
                                     modifier = Modifier.padding(start = 18.dp, end = 24.dp)
                                 )
@@ -572,10 +591,10 @@ fun PlaylistsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             HomeSectionHeader(
-                                title = "Toutes les chaînes",
-                                subtitle = if (totalCount > 0) "$totalCount chaînes fusionnées • Zapping continu" else null,
+                                title = stringResource(R.string.all_groups),
+                                subtitle = if (totalCount > 0) stringResource(R.string.home_channels_merged, totalCount) else null,
                                 accentDotColor = palette.accentIndigo,
-                                actionLabel = if (playlists.isNotEmpty()) "Sources (${playlists.size})" else null,
+                                actionLabel = if (playlists.isNotEmpty()) stringResource(R.string.home_sources_action, playlists.size) else null,
                                 actionTestTag = "manage_sources_button",
                                 onAction = if (playlists.isNotEmpty()) ({ showSourcesDialog = true }) else null,
                                 modifier = Modifier.padding(start = 18.dp, end = 24.dp)
@@ -617,7 +636,7 @@ fun PlaylistsScreen(
                                             color = palette.textPrimary
                                         )
                                         Text(
-                                            text = "Ajoutez une liste M3U par URL ou fichier depuis les Réglages.",
+                                            text = stringResource(R.string.home_empty_subtitle),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = palette.textSecondary
                                         )
@@ -654,10 +673,12 @@ fun PlaylistsScreen(
     }
 
     if (showSourcesDialog) {
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { showSourcesDialog = false },
-            title = { Text("Gérer les sources M3U (${playlists.size})") },
-            text = {
+            title = stringResource(R.string.home_manage_sources, playlists.size),
+            maxWidth = 480.dp,
+            scrollableContent = false,
+            content = {
                 if (playlists.isEmpty()) {
                     Text(
                         text = stringResource(R.string.empty_playlists),
@@ -669,8 +690,7 @@ fun PlaylistsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .widthIn(max = 520.dp)
+                            .heightIn(max = 260.dp)
                     ) {
                         items(playlists, key = { "src_${it.id}" }) { playlist ->
                             PlaylistRowCard(
@@ -693,42 +713,35 @@ fun PlaylistsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                TvDialogPillButton(
+                    label = stringResource(R.string.home_add_in_settings),
+                    isPrimary = true,
+                    testTag = "sources_dialog_settings_button",
                     onClick = {
                         showSourcesDialog = false
                         onNavigateSettings()
-                    },
-                    modifier = Modifier.testTag("sources_dialog_settings_button")
-                ) {
-                    Text("Ajouter dans Réglages")
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showSourcesDialog = false },
-                    modifier = Modifier.testTag("sources_dialog_close_button")
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    testTag = "sources_dialog_close_button",
+                    onClick = { showSourcesDialog = false }
+                )
             }
         )
     }
 
     optionsPlaylist?.let { target ->
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { optionsPlaylist = null },
-            title = {
-                Text(
-                    text = target.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
+            title = target.name,
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OptionActionRow(
                         icon = Icons.Rounded.PlayArrow,
-                        label = "Ouvrir",
+                        label = stringResource(R.string.action_open),
                         testTag = "option_open_button",
                         onClick = {
                             optionsPlaylist = null
@@ -768,9 +781,10 @@ fun PlaylistsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { optionsPlaylist = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { optionsPlaylist = null }
+                )
             }
         )
     }
@@ -787,28 +801,31 @@ fun PlaylistsScreen(
     }
 
     deletePlaylist?.let { target ->
-        AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { deletePlaylist = null },
-            title = { Text("Supprimer « ${target.name} » ?") },
-            text = {
-                Text("Voulez-vous supprimer « ${target.name} » et ses ${target.channelCount} chaînes ?")
+            title = stringResource(R.string.delete_playlist_title, target.name),
+            content = {
+                Text(
+                    text = stringResource(R.string.delete_playlist_msg, target.name, target.channelCount),
+                    color = if (palette.isDark) Color(0xFFBDC1C6) else palette.textSecondary
+                )
             },
             confirmButton = {
-                Button(
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_delete),
+                    isDestructive = true,
+                    testTag = "confirm_delete_button",
                     onClick = {
                         deletePlaylist = null
                         onDeletePlaylist(target)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_delete_button")
-                ) {
-                    Text(stringResource(R.string.action_delete))
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deletePlaylist = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { deletePlaylist = null }
+                )
             }
         )
     }
@@ -1068,15 +1085,14 @@ private fun PlaylistRowCard(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 val kindLabel = if (playlist.isLocalFile) {
-                    "Fichier M3U"
+                    stringResource(R.string.add_m3u_file)
                 } else if (playlist.source.startsWith("liveiptv://")) {
-                    "Liste intégrée"
+                    stringResource(R.string.settings_version_value)
                 } else {
                     playlist.source
                 }
-                val countUnit = if (playlist.channelCount <= 1) "chaîne" else "chaînes"
                 Text(
-                    text = "${playlist.channelCount} $countUnit • $kindLabel",
+                    text = "${stringResource(R.string.settings_channels_count, playlist.channelCount)} • $kindLabel",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary,
                     maxLines = 1,
@@ -1152,14 +1168,14 @@ private fun RenamePlaylistDialog(
 ) {
     var name by rememberSaveable(currentName) { mutableStateOf(currentName) }
 
-    AlertDialog(
+    TvAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Renommer la liste") },
-        text = {
+        title = stringResource(R.string.rename_playlist_title),
+        content = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Nom de la liste") },
+                label = { Text(stringResource(R.string.playlist_name_label)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1167,18 +1183,19 @@ private fun RenamePlaylistDialog(
             )
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name) },
+            TvDialogPillButton(
+                label = stringResource(R.string.action_save),
+                isPrimary = true,
                 enabled = name.isNotBlank(),
-                modifier = Modifier.testTag("confirm_rename_button")
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
+                testTag = "confirm_rename_button",
+                onClick = { onConfirm(name) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            TvDialogPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss
+            )
         }
     )
 }
