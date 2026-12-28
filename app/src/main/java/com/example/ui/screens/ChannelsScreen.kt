@@ -1078,7 +1078,7 @@ private fun ChannelsBody(
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(columnCount),
-                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier

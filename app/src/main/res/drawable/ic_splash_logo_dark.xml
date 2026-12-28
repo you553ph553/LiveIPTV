@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="344dp"
+    android:height="192dp"
+    android:viewportWidth="1376"
+    android:viewportHeight="768">
+
+    <!-- TV Body with 6 seamless cutouts (evenOdd) -->
+    <path
+        android:fillColor="#298CF1"
+        android:fillType="evenOdd"
+        android:pathData="M325,238 L608,238 A28,28 0 0,1 636,266 L636,459 A28,28 0 0,1 608,487 L325,487 A28,28 0 0,1 297,459 L297,266 A28,28 0 0,1 325,238 Z M374,303 L418,303 A4,4 0 0,1 422,307 L422,351 A4,4 0 0,1 418,355 L374,355 A4,4 0 0,1 370,351 L370,307 A4,4 0 0,1 374,303 Z M447,303 L491,303 A4,4 0 0,1 495,307 L495,351 A4,4 0 0,1 491,355 L447,355 A4,4 0 0,1 443,351 L443,307 A4,4 0 0,1 447,303 Z M519,303 L563,303 A4,4 0 0,1 567,307 L567,351 A4,4 0 0,1 563,355 L519,355 A4,4 0 0,1 515,351 L515,307 A4,4 0 0,1 519,303 Z M374,370 L418,370 A4,4 0 0,1 422,374 L422,418 A4,4 0 0,1 418,422 L374,422 A4,4 0 0,1 370,418 L370,374 A4,4 0 0,1 374,370 Z M447,370 L491,370 A4,4 0 0,1 495,374 L495,418 A4,4 0 0,1 491,422 L447,422 A4,4 0 0,1 443,418 L443,374 A4,4 0 0,1 447,370 Z M519,370 L563,370 A4,4 0 0,1 567,374 L567,418 A4,4 0 0,1 563,422 L519,422 A4,4 0 0,1 515,418 L515,374 A4,4 0 0,1 519,370 Z" />
+
+    <!-- Left & Right TV Legs -->
+    <path
+        android:fillColor="#298CF1"
+        android:pathData="M393,487 L422,487 L404,530 L375,530 Z" />
+    <path
+        android:fillColor="#298CF1"
+        android:pathData="M510,487 L539,487 L559,530 L530,530 Z" />
+
+    <!-- Wordmark: T -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M675,251 L871,251 L860,302 L799,302 L799,517 L748,517 L748,302 L663,302 Z" />
+
+    <!-- Wordmark: V -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M890,251 L941,251 L944.5,439 L1026,251 L1078,251 L964,517 L893,517 Z" />
+</vector>

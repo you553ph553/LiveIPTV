@@ -700,8 +700,8 @@ private fun SplashBannerScreen(isDarkMode: Boolean) {
     ) {
         Image(
             painter = painterResource(
-                if (isDarkMode) R.drawable.img_splash_hd_dark
-                else R.drawable.img_splash_hd_1797618395277
+                if (isDarkMode) R.drawable.ic_splash_logo_dark
+                else R.drawable.ic_splash_logo_light
             ),
             contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Fit,

@@ -548,8 +548,8 @@ fun PlaylistsScreen(
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier
+                                    .fillMaxWidth()
                                     .offset(y = (-10).dp)
-                                    .padding(start = 18.dp, end = 24.dp)
                             ) {
                                 HomeSectionHeader(
                                     title = "Maroc",
@@ -557,11 +557,12 @@ fun PlaylistsScreen(
                                     accentDotColor = palette.liveEmerald,
                                     actionLabel = "Tout voir",
                                     actionTestTag = "open_snrt_screen_button",
-                                    onAction = onOpenSnrtScreen
+                                    onAction = onOpenSnrtScreen,
+                                    modifier = Modifier.padding(start = 18.dp, end = 24.dp)
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
+                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
                                 ) {
                                     items(primaryMarocBouquet, key = { it.id }) { entry ->
                                         LauncherMarocTile(
@@ -587,16 +588,17 @@ fun PlaylistsScreen(
                         item(key = "recent_section") {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 HomeSectionHeader(
                                     title = stringResource(R.string.recent_section),
                                     subtitle = "Vos dernières chaînes regardées",
-                                    accentDotColor = palette.broadcastBlue
+                                    accentDotColor = palette.broadcastBlue,
+                                    modifier = Modifier.padding(start = 18.dp, end = 24.dp)
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
+                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
                                 ) {
                                     items(recentChannels, key = { "rec_${it.id}" }) { ch ->
                                         LauncherChannelCard(
@@ -617,11 +619,12 @@ fun PlaylistsScreen(
                         item(key = "favorites_section") {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(start = 18.dp, end = 24.dp)
                                 ) {
                                     Surface(
                                         shape = CircleShape,
@@ -645,7 +648,7 @@ fun PlaylistsScreen(
                                 }
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
+                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
                                 ) {
                                     items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
                                         LauncherChannelCard(
@@ -665,7 +668,7 @@ fun PlaylistsScreen(
                     item(key = "unified_channels_section") {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             HomeSectionHeader(
                                 title = "Toutes les chaînes",
@@ -673,7 +676,8 @@ fun PlaylistsScreen(
                                 accentDotColor = palette.accentIndigo,
                                 actionLabel = if (playlists.isNotEmpty()) "Sources (${playlists.size})" else null,
                                 actionTestTag = "manage_sources_button",
-                                onAction = if (playlists.isNotEmpty()) ({ showSourcesDialog = true }) else null
+                                onAction = if (playlists.isNotEmpty()) ({ showSourcesDialog = true }) else null,
+                                modifier = Modifier.padding(start = 18.dp, end = 24.dp)
                             )
 
                             if (playlists.isEmpty() && allChannelCount == 0 && homeChannelsPreview.isEmpty()) {
@@ -681,7 +685,9 @@ fun PlaylistsScreen(
                                     color = palette.surface,
                                     border = BorderStroke(1.dp, palette.outlineSubtle),
                                     shape = RoundedCornerShape(22.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 18.dp, end = 24.dp)
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -719,7 +725,7 @@ fun PlaylistsScreen(
                             } else {
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)
+                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
                                 ) {
                                     itemsIndexed(homeChannelsPreview, key = { _, ch -> "all_${ch.id}" }) { idx, ch ->
                                         LauncherChannelCard(
@@ -928,13 +934,14 @@ private fun HomeSectionHeader(
     accentDotColor: Color? = null,
     actionLabel: String? = null,
     actionTestTag: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalAppColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.weight(1f),

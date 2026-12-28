@@ -127,9 +127,11 @@ fun TvSideNavScaffold(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompact = maxWidth < 540.dp
         val isTightHeight = maxHeight < 500.dp
+        val railStartOffset: Dp = 10.dp
         val collapsedWidth: Dp = if (isCompact) 62.dp else 70.dp
-        val expandedWidth: Dp = if (isCompact) 220.dp else 248.dp
-        val contentStartPadding: Dp = collapsedWidth + 18.dp
+        val expandedWidth: Dp = if (isCompact) 228.dp else 256.dp
+        val railGutter: Dp = if (isCompact) 14.dp else 18.dp
+        val contentStartPadding: Dp = railStartOffset + collapsedWidth + railGutter
 
         val railWidth by animateDpAsState(
             targetValue = if (isExpanded) expandedWidth else collapsedWidth,
@@ -187,7 +189,7 @@ fun TvSideNavScaffold(
             onClickUpdateBadge = onClickUpdateBadge,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
+                .padding(start = railStartOffset, top = 12.dp, bottom = 12.dp)
                 .zIndex(10f)
                 .hoverable(railHoverSource)
                 .onFocusChanged { focusState ->
@@ -219,10 +221,14 @@ private fun TvFloatingRail(
 ) {
     val palette = LocalAppColors.current
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFormatter = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
     var clockText by remember { mutableStateOf(timeFormatter.format(Date())) }
-    LaunchedEffect(timeFormatter) {
+    var dateText by remember { mutableStateOf(dateFormatter.format(Date())) }
+    LaunchedEffect(timeFormatter, dateFormatter) {
         while (true) {
-            clockText = timeFormatter.format(Date())
+            val now = Date()
+            clockText = timeFormatter.format(now)
+            dateText = dateFormatter.format(now)
             delay(30_000L)
         }
     }
@@ -515,23 +521,15 @@ private fun TvFloatingRail(
                         enter = fadeIn(tween(180)) + expandHorizontally(tween(180)),
                         exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(palette.liveEmerald, CircleShape)
-                            )
-                            Text(
-                                text = "En direct",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.liveEmerald,
-                                maxLines = 1
-                            )
-                        }
+                        Text(
+                            text = dateText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("topbar_date")
+                        )
                     }
                 }
             }
