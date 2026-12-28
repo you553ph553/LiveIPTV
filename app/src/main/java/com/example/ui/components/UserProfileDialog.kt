@@ -1,41 +1,29 @@
 package com.example.ui.components
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,15 +33,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
-import com.example.data.GoogleProfileHelper
 import com.example.ui.theme.LocalAppColors
-import kotlinx.coroutines.launch
 
+/**
+ * Clean Google TV dialog displaying the mirrored Play Store account and allowing
+ * one-tap selection via Android's zero-permission system account chooser.
+ */
 @Composable
 fun UserProfileDialog(
     initialFirstName: String,
@@ -68,30 +59,13 @@ fun UserProfileDialog(
 ) {
     val context = LocalContext.current
     val palette = LocalAppColors.current
-    val scope = rememberCoroutineScope()
+    val displayName = initialFirstName.trim()
+    val hasAccount = displayName.isNotBlank()
 
-    var nameInput by remember(initialFirstName) { mutableStateOf(initialFirstName) }
-    var photoUri by remember(initialPhotoUri) { mutableStateOf(initialPhotoUri) }
-    var photoChangedLocally by remember { mutableStateOf(false) }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val copied = GoogleProfileHelper.copyAvatarToInternal(context, uri)
-                if (copied != null) {
-                    photoUri = copied
-                    photoChangedLocally = true
-                }
-            }
-        }
-    }
-
-    val avatarRequest = remember(photoUri) {
-        if (photoUri.isNullOrBlank()) null
+    val avatarRequest = remember(initialPhotoUri) {
+        if (initialPhotoUri.isNullOrBlank()) null
         else ImageRequest.Builder(context)
-            .data(photoUri)
+            .data(initialPhotoUri)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
@@ -99,11 +73,14 @@ fun UserProfileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = if (palette.isDark) Color(0xFF1E1F22) else palette.surface,
+        shape = RoundedCornerShape(24.dp),
         title = {
             Text(
-                text = "Profil Google",
+                text = "Compte Play Store",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold,
+                color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
             )
         },
         text = {
@@ -114,145 +91,121 @@ fun UserProfileDialog(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = palette.broadcastBlue.copy(alpha = 0.2f),
-                    border = BorderStroke(2.dp, palette.broadcastBlue),
-                    modifier = Modifier.size(76.dp)
+                    color = if (palette.isDark) Color(0xFF243552) else palette.broadcastBlue.copy(alpha = 0.16f),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (palette.isDark) Color(0xFF8AB4F8).copy(alpha = 0.6f) else palette.broadcastBlue
+                    ),
+                    modifier = Modifier.size(72.dp)
                 ) {
                     if (avatarRequest != null) {
                         AsyncImage(
                             model = avatarRequest,
-                            contentDescription = "Photo de profil",
+                            contentDescription = "Photo du compte Play Store",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(CircleShape)
                         )
+                    } else if (hasAccount) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(if (palette.isDark) Color(0xFF243552) else palette.broadcastBlue)
+                        ) {
+                            Text(
+                                text = displayName.take(1).uppercase(),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (palette.isDark) Color(0xFF8AB4F8) else Color.White
+                            )
+                        }
                     } else {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
                                 contentDescription = null,
-                                tint = palette.broadcastBlue,
-                                modifier = Modifier.size(52.dp)
+                                tint = if (palette.isDark) Color(0xFF8AB4F8) else palette.broadcastBlue,
+                                modifier = Modifier.size(44.dp)
                             )
                         }
                     }
                 }
 
-                // Official Google Sign-In via Credential Manager
-                Button(
-                    onClick = onConnectGoogle,
-                    enabled = !isGoogleConnecting,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.broadcastBlue,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("profile_google_signin_button")
-                ) {
-                    if (isGoogleConnecting) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Connexion…")
-                    } else {
-                        Text(
-                            text = if (isGoogleLinked) "Changer de compte Google" else "Connecter mon compte Google",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                Text(
+                    text = if (hasAccount) displayName else "Aucun compte sélectionné",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+                )
 
-                if (!GoogleProfileHelper.isGoogleSignInConfigured()) {
-                    Text(
-                        text = "Pour importer automatiquement le prénom et la photo depuis Google Play, ajoutez GOOGLE_WEB_CLIENT_ID dans les Secrets AI Studio. Vous pouvez aussi personnaliser votre profil ci-dessous.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
-                    )
-                }
+                Text(
+                    text = if (hasAccount && isGoogleLinked) {
+                        "Compte Play Store synchronisé sur cet appareil."
+                    } else {
+                        "Android exige une confirmation unique dans le sélecteur système pour refléter le compte connecté sur Google Play."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary,
+                    textAlign = TextAlign.Center
+                )
 
                 if (!statusMessage.isNullOrBlank()) {
                     Text(
                         text = statusMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = palette.broadcastBlue
+                        color = if (palette.isDark) Color(0xFF8AB4F8) else palette.broadcastBlue,
+                        textAlign = TextAlign.Center
                     )
                 }
 
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text("Prénom") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_first_name_input")
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    shape = RoundedCornerShape(12.dp),
+                Button(
+                    onClick = onConnectGoogle,
+                    enabled = !isGoogleConnecting,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (palette.isDark) Color(0xFF8AB4F8) else Color(0xFF1A73E8),
+                        contentColor = if (palette.isDark) Color(0xFF0A192F) else Color.White
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("profile_pick_photo_button")
+                        .testTag("profile_mirror_playstore_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Choisir une photo")
+                    if (isGoogleConnecting) {
+                        CircularProgressIndicator(
+                            color = if (palette.isDark) Color(0xFF0A192F) else Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = if (hasAccount) "Changer de compte Play Store" else "Afficher mon compte Play Store",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
-                if (initialFirstName.isNotBlank() || !initialPhotoUri.isNullOrBlank()) {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
+                if (hasAccount) {
+                    TextButton(
+                        onClick = {
+                            onDisconnect()
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("profile_disconnect_button")
                     ) {
-                        TextButton(
-                            onClick = {
-                                onDisconnect()
-                                onDismiss()
-                            },
-                            modifier = Modifier.testTag("profile_disconnect_button")
-                        ) {
-                            Text(
-                                text = "Réinitialiser le profil",
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
+                        Text(
+                            text = "Retirer le compte affiché",
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
         confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = nameInput.trim()
-                    val stillGoogle = isGoogleLinked && !photoChangedLocally && trimmed == initialFirstName
-                    onSaveProfile(trimmed, photoUri, stillGoogle)
-                    onDismiss()
-                },
-                modifier = Modifier.testTag("profile_save_button")
-            ) {
-                Text(stringResource(R.string.action_save))
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.player_quality_close))
             }
         }
     )

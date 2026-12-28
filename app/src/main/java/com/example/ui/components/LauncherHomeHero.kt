@@ -365,7 +365,7 @@ fun LauncherAmbientHero(
                 label = "profile_pill_scale"
             )
             val context = LocalContext.current
-            val displayFirstName = profileFirstName.trim().ifEmpty { "Profil" }
+            val displayFirstName = profileFirstName.trim().ifEmpty { "Play Store" }
             val hasPhoto = !profilePhotoUri.isNullOrBlank()
             val avatarRequest = remember(profilePhotoUri) {
                 if (profilePhotoUri.isNullOrBlank()) null

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -164,43 +167,60 @@ fun PlaylistsScreen(
     var focusedHero by remember { mutableStateOf<HeroFocusSelection?>(null) }
     val heroPlayFocusRequester = remember { FocusRequester() }
 
-    fun launchGoogleSignIn(openDialogOnFallback: Boolean = true) {
+    val playStoreAccountLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val mirroredName = GoogleProfileHelper.extractFirstNameFromAccountResult(result.data)
+            if (!mirroredName.isNullOrBlank()) {
+                onSaveUserProfile(mirroredName, profilePhotoUri, true)
+                showProfileDialog = false
+            }
+        }
+    }
+
+    fun launchPlayStoreAccountMirror(openDialogOnFallback: Boolean = true) {
         val activity = GoogleProfileHelper.findActivity(context)
         if (activity == null) {
-            profileStatusMessage = "Impossible d'ouvrir le sélecteur Google."
+            profileStatusMessage = "Impossible d'ouvrir le sélecteur de compte Play Store."
             if (openDialogOnFallback) showProfileDialog = true
             return
         }
-        if (!GoogleProfileHelper.isGoogleSignInConfigured()) {
+        if (GoogleProfileHelper.isGoogleSignInConfigured()) {
+            isGoogleConnecting = true
             profileStatusMessage = null
-            if (openDialogOnFallback) showProfileDialog = true
-            return
-        }
-        isGoogleConnecting = true
-        profileStatusMessage = null
-        scope.launch {
-            val result = GoogleProfileHelper.fetchGoogleProfile(
-                activity = activity,
-                filterByAuthorizedAccounts = false
-            )
-            isGoogleConnecting = false
-            when (result) {
-                is GoogleProfileResult.Success -> {
-                    onSaveUserProfile(result.firstName, result.photoUri, true)
-                    showProfileDialog = false
+            scope.launch {
+                val result = GoogleProfileHelper.fetchGoogleProfile(
+                    activity = activity,
+                    filterByAuthorizedAccounts = false
+                )
+                isGoogleConnecting = false
+                when (result) {
+                    is GoogleProfileResult.Success -> {
+                        onSaveUserProfile(result.firstName, result.photoUri, true)
+                        showProfileDialog = false
+                    }
+                    GoogleProfileResult.Cancelled -> Unit
+                    else -> {
+                        runCatching {
+                            playStoreAccountLauncher.launch(
+                                GoogleProfileHelper.createSystemGoogleAccountPickerIntent()
+                            )
+                        }.onFailure {
+                            profileStatusMessage = "Aucun compte Google disponible sur cet appareil."
+                            if (openDialogOnFallback) showProfileDialog = true
+                        }
+                    }
                 }
-                GoogleProfileResult.Cancelled -> Unit
-                GoogleProfileResult.NoCredential -> {
-                    profileStatusMessage = "Aucun compte Google disponible sur cet appareil."
-                    if (openDialogOnFallback) showProfileDialog = true
-                }
-                GoogleProfileResult.MissingClientId -> {
-                    if (openDialogOnFallback) showProfileDialog = true
-                }
-                is GoogleProfileResult.Error -> {
-                    profileStatusMessage = result.message
-                    if (openDialogOnFallback) showProfileDialog = true
-                }
+            }
+        } else {
+            runCatching {
+                playStoreAccountLauncher.launch(
+                    GoogleProfileHelper.createSystemGoogleAccountPickerIntent()
+                )
+            }.onFailure {
+                profileStatusMessage = "Aucun compte Google trouvé sur cet appareil."
+                if (openDialogOnFallback) showProfileDialog = true
             }
         }
     }
@@ -492,8 +512,8 @@ fun PlaylistsScreen(
                                 profileFirstName = profileFirstName,
                                 profilePhotoUri = profilePhotoUri,
                                 onProfileClick = {
-                                    if (profileFirstName.isBlank() && GoogleProfileHelper.isGoogleSignInConfigured()) {
-                                        launchGoogleSignIn(openDialogOnFallback = true)
+                                    if (profileFirstName.isBlank()) {
+                                        launchPlayStoreAccountMirror(openDialogOnFallback = true)
                                     } else {
                                         profileStatusMessage = null
                                         showProfileDialog = true
@@ -794,7 +814,7 @@ fun PlaylistsScreen(
             isGoogleLinked = profileIsGoogleLinked,
             isGoogleConnecting = isGoogleConnecting,
             statusMessage = profileStatusMessage,
-            onConnectGoogle = { launchGoogleSignIn(openDialogOnFallback = true) },
+            onConnectGoogle = { launchPlayStoreAccountMirror(openDialogOnFallback = true) },
             onSaveProfile = onSaveUserProfile,
             onDisconnect = onClearUserProfile,
             onDismiss = { showProfileDialog = false }

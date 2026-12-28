@@ -1,8 +1,10 @@
 package com.example.data
 
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.net.Uri
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -32,12 +34,34 @@ sealed interface GoogleProfileResult {
 }
 
 /**
- * Retrieves the user's Google profile first name and photo using Jetpack Credential Manager
- * (official privacy-preserving Google Sign-In flow — zero GET_ACCOUNTS permission).
+ * Mirrors the device's Play Store Google account using either:
+ * 1. Android's zero-permission system account picker (AccountManager.newChooseAccountIntent),
+ *    which works on any Android / Android TV device without a Web Client ID or GET_ACCOUNTS.
+ * 2. Jetpack Credential Manager when GOOGLE_WEB_CLIENT_ID is configured (to also fetch photo).
  */
 object GoogleProfileHelper {
 
     fun isGoogleSignInConfigured(): Boolean = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+
+    /**
+     * Zero-permission system chooser displaying the Google account(s) signed into Play Store.
+     */
+    fun createSystemGoogleAccountPickerIntent(): Intent =
+        AccountManager.newChooseAccountIntent(
+            /* selectedAccount = */ null,
+            /* allowableAccounts = */ null,
+            /* allowableAccountTypes = */ arrayOf("com.google"),
+            /* descriptionOverrideText = */ "Sélectionnez votre compte Play Store",
+            /* addAccountAuthTokenType = */ null,
+            /* addAccountRequiredFeatures = */ null,
+            /* addAccountOptions = */ null
+        )
+
+    fun extractFirstNameFromAccountResult(data: Intent?): String? {
+        val accountName = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim()
+        if (accountName.isNullOrEmpty()) return null
+        return extractFirstName(givenName = null, displayName = null, email = accountName)
+    }
 
     fun findActivity(context: Context): Activity? {
         var ctx: Context? = context
