@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -107,14 +108,14 @@ private val RECORD_LIMIT_OPTIONS = listOf(
 private val OVERLAY_TIMEOUT_OPTIONS = listOf(2, 4, 6, 7, 10)
 
 private enum class TvSettingsCategory(
-    val title: String,
+    @StringRes val titleRes: Int,
     val icon: ImageVector
 ) {
-    SOURCES("Sources & Listes", AppIcons.PlaylistPlay),
-    DISPLAY("Affichage", AppIcons.GridView),
-    PLAYBACK("Lecture", Icons.Rounded.PlayArrow),
-    RECORDING("Enregistrement", AppIcons.FiberManualRecord),
-    ABOUT("À propos", Icons.Rounded.Info)
+    SOURCES(R.string.settings_cat_sources, AppIcons.PlaylistPlay),
+    DISPLAY(R.string.settings_cat_display, AppIcons.GridView),
+    PLAYBACK(R.string.settings_cat_playback, Icons.Rounded.PlayArrow),
+    RECORDING(R.string.settings_cat_recording, AppIcons.FiberManualRecord),
+    ABOUT(R.string.settings_cat_about, Icons.Rounded.Info)
 }
 
 /**
@@ -247,16 +248,10 @@ fun SettingsScreen(
                                 .focusGroup()
                         ) {
                             Text(
-                                text = "Paramètres",
+                                text = stringResource(R.string.nav_settings),
                                 style = MaterialTheme.typography.displaySmall,
                                 fontWeight = FontWeight.Normal,
                                 color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary,
-                                modifier = Modifier.padding(start = 18.dp, bottom = 6.dp)
-                            )
-                            Text(
-                                text = "Préférences Google TV • Live IPTV",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary,
                                 modifier = Modifier.padding(start = 18.dp, bottom = 24.dp)
                             )
 
@@ -268,7 +263,7 @@ fun SettingsScreen(
                                 items(TvSettingsCategory.entries, key = { it.name }) { category ->
                                     val isSelected = selectedCategory == category
                                     TvSettingsCategoryRow(
-                                        title = category.title,
+                                        title = stringResource(category.titleRes),
                                         subtitle = categorySubtitle(category),
                                         icon = category.icon,
                                         selected = isSelected,
@@ -314,7 +309,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 Text(
-                                    text = selectedCategory.title,
+                                    text = stringResource(selectedCategory.titleRes),
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary,
@@ -370,22 +365,16 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         item(key = "compact_title") {
-                            Column(modifier = Modifier.padding(start = 8.dp, bottom = 10.dp)) {
-                                Text(
-                                    text = "Paramètres",
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
-                                )
-                                Text(
-                                    text = "Préférences Google TV • Live IPTV",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.nav_settings),
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary,
+                                modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)
+                            )
                         }
                         TvSettingsCategory.entries.forEach { category ->
                             item(key = "compact_hdr_${category.name}") {
-                                TvPreferenceSectionHeader(title = category.title)
+                                TvPreferenceSectionHeader(title = stringResource(category.titleRes))
                             }
                             item(key = "compact_body_${category.name}") {
                                 TvSettingsCategoryBodyItems(

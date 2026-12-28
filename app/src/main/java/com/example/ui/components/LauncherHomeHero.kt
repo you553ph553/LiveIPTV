@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -143,10 +142,7 @@ fun LauncherAmbientHero(
     onOpenAllChannels: () -> Unit,
     onOpenDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    primaryFocusRequester: FocusRequester? = null,
-    profileFirstName: String = "",
-    profilePhotoUri: String? = null,
-    onProfileClick: () -> Unit = {}
+    primaryFocusRequester: FocusRequester? = null
 ) {
     val palette = LocalAppColors.current
     var btnFocused by remember { mutableStateOf(false) }
@@ -345,7 +341,7 @@ fun LauncherAmbientHero(
                 .background(bottomFade)
         )
 
-        // Floating ambient top bar (Google TV style user profile avatar + first name & live clock)
+        // Floating ambient top bar (live status badge & live clock)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -358,124 +354,29 @@ fun LauncherAmbientHero(
                     top = 14.dp
                 )
         ) {
-            var profileFocused by remember { mutableStateOf(false) }
-            val profileScale by animateFloatAsState(
-                targetValue = if (profileFocused) 1.06f else 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-                label = "profile_pill_scale"
-            )
-            val context = LocalContext.current
-            val displayFirstName = profileFirstName.trim().ifEmpty { "Play Store" }
-            val hasPhoto = !profilePhotoUri.isNullOrBlank()
-            val avatarRequest = remember(profilePhotoUri) {
-                if (profilePhotoUri.isNullOrBlank()) null
-                else ImageRequest.Builder(context)
-                    .data(profilePhotoUri)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .crossfade(160)
-                    .build()
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0x66060D1B),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
             ) {
-                Surface(
-                    onClick = onProfileClick,
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (profileFocused) Color(0xCC16243D) else Color(0x70060D1B),
-                    border = BorderStroke(
-                        width = if (profileFocused) 2.dp else 1.dp,
-                        color = if (profileFocused) Color.White else Color.White.copy(alpha = 0.22f)
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .graphicsLayer {
-                            scaleX = profileScale
-                            scaleY = profileScale
-                        }
-                        .onFocusChanged { profileFocused = it.isFocused }
-                        .testTag("home_profile_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(start = 6.dp, end = 16.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = animatedAccent.copy(alpha = 0.88f),
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.75f)),
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            if (hasPhoto && avatarRequest != null) {
-                                AsyncImage(
-                                    model = avatarRequest,
-                                    contentDescription = "Photo de profil de $displayFirstName",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                )
-                            } else if (profileFirstName.isNotBlank()) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Text(
-                                        text = profileFirstName.trim().first().uppercase(),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            } else {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AccountCircle,
-                                        contentDescription = "Connecter le profil Google",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = displayFirstName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (!isCompact) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0x66060D1B),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(Color(0xFF34D399), CircleShape)
-                            )
-                            Text(
-                                text = "DIRECT",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.9.sp,
-                                color = Color.White.copy(alpha = 0.92f)
-                            )
-                        }
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(Color(0xFF34D399), CircleShape)
+                    )
+                    Text(
+                        text = stringResource(R.string.live_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp,
+                        color = Color.White.copy(alpha = 0.92f)
+                    )
                 }
             }
 

@@ -378,7 +378,7 @@ private fun TvFloatingRail(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "DIRECT • TV",
+                            text = "${stringResource(R.string.live_badge)} • TV",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp,
@@ -424,7 +424,7 @@ private fun TvFloatingRail(
                     onClick = onNavigateHome
                 )
                 TvRailItem(
-                    label = "Chaînes",
+                    label = stringResource(R.string.nav_channels),
                     icon = if (activeTab == TopTab.CHANNELS) AppIcons.LiveTv else AppIcons.Tv,
                     selected = activeTab == TopTab.CHANNELS,
                     expanded = isExpanded,

@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -59,7 +56,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,8 +81,6 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.data.ChannelLogoResolver
-import com.example.data.GoogleProfileHelper
-import com.example.data.GoogleProfileResult
 import com.example.data.MarocBouquetBuilder
 import com.example.data.MarocBouquetEntry
 import com.example.data.PlaylistEntity
@@ -101,12 +95,10 @@ import com.example.ui.components.LauncherSeeAllCard
 import com.example.ui.components.QuickJumpPill
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
-import com.example.ui.components.UserProfileDialog
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private val ThumbBoxShape = RoundedCornerShape(12.dp)
 
@@ -144,105 +136,24 @@ fun PlaylistsScreen(
     onOpenSnrtScreen: () -> Unit = {},
     allChannelCount: Int = 0,
     onOpenAllChannels: () -> Unit = onNavigateChannels,
-    onOpenChannelDetails: ((Long) -> Unit)? = null,
-    profileFirstName: String = "",
-    profilePhotoUri: String? = null,
-    profileIsGoogleLinked: Boolean = false,
-    onSaveUserProfile: (String, String?, Boolean) -> Unit = { _, _, _ -> },
-    onClearUserProfile: () -> Unit = {}
+    onOpenChannelDetails: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val palette = LocalAppColors.current
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
 
     var showSourcesDialog by remember { mutableStateOf(false) }
-    var showProfileDialog by remember { mutableStateOf(false) }
-    var isGoogleConnecting by remember { mutableStateOf(false) }
-    var profileStatusMessage by remember { mutableStateOf<String?>(null) }
     var optionsPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var renamePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var deletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
     var focusedHero by remember { mutableStateOf<HeroFocusSelection?>(null) }
     val heroPlayFocusRequester = remember { FocusRequester() }
 
-    val playStoreAccountLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val mirroredName = GoogleProfileHelper.extractFirstNameFromAccountResult(result.data)
-            if (!mirroredName.isNullOrBlank()) {
-                onSaveUserProfile(mirroredName, profilePhotoUri, true)
-                showProfileDialog = false
-            }
-        }
-    }
-
-    fun launchPlayStoreAccountMirror(openDialogOnFallback: Boolean = true) {
-        val activity = GoogleProfileHelper.findActivity(context)
-        if (activity == null) {
-            profileStatusMessage = "Impossible d'ouvrir le sélecteur de compte Play Store."
-            if (openDialogOnFallback) showProfileDialog = true
-            return
-        }
-        if (GoogleProfileHelper.isGoogleSignInConfigured()) {
-            isGoogleConnecting = true
-            profileStatusMessage = null
-            scope.launch {
-                val result = GoogleProfileHelper.fetchGoogleProfile(
-                    activity = activity,
-                    filterByAuthorizedAccounts = false
-                )
-                isGoogleConnecting = false
-                when (result) {
-                    is GoogleProfileResult.Success -> {
-                        onSaveUserProfile(result.firstName, result.photoUri, true)
-                        showProfileDialog = false
-                    }
-                    GoogleProfileResult.Cancelled -> Unit
-                    else -> {
-                        runCatching {
-                            playStoreAccountLauncher.launch(
-                                GoogleProfileHelper.createSystemGoogleAccountPickerIntent()
-                            )
-                        }.onFailure {
-                            profileStatusMessage = "Aucun compte Google disponible sur cet appareil."
-                            if (openDialogOnFallback) showProfileDialog = true
-                        }
-                    }
-                }
-            }
-        } else {
-            runCatching {
-                playStoreAccountLauncher.launch(
-                    GoogleProfileHelper.createSystemGoogleAccountPickerIntent()
-                )
-            }.onFailure {
-                profileStatusMessage = "Aucun compte Google trouvé sur cet appareil."
-                if (openDialogOnFallback) showProfileDialog = true
-            }
-        }
-    }
-
     // Keep initial/return focus on the main hero play button so the left rail stays collapsed.
     LaunchedEffect(Unit) {
         delay(60L)
         runCatching { heroPlayFocusRequester.requestFocus() }
-    }
-
-    // Silently restore an already-authorized Google profile when GOOGLE_WEB_CLIENT_ID is configured.
-    LaunchedEffect(Unit) {
-        if (profileFirstName.isBlank() && GoogleProfileHelper.isGoogleSignInConfigured()) {
-            val activity = GoogleProfileHelper.findActivity(context) ?: return@LaunchedEffect
-            val result = GoogleProfileHelper.fetchGoogleProfile(
-                activity = activity,
-                filterByAuthorizedAccounts = true
-            )
-            if (result is GoogleProfileResult.Success) {
-                onSaveUserProfile(result.firstName, result.photoUri, true)
-            }
-        }
     }
 
     LaunchedEffect(feedbackMessage) {
@@ -508,17 +419,7 @@ fun PlaylistsScreen(
                                         { onOpenChannelDetails(detailId) }
                                     } else null
                                 },
-                                primaryFocusRequester = heroPlayFocusRequester,
-                                profileFirstName = profileFirstName,
-                                profilePhotoUri = profilePhotoUri,
-                                onProfileClick = {
-                                    if (profileFirstName.isBlank()) {
-                                        launchPlayStoreAccountMirror(openDialogOnFallback = true)
-                                    } else {
-                                        profileStatusMessage = null
-                                        showProfileDialog = true
-                                    }
-                                }
+                                primaryFocusRequester = heroPlayFocusRequester
                             )
 
                             if (isBusy) {
@@ -810,20 +711,6 @@ fun PlaylistsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
-        )
-    }
-
-    if (showProfileDialog) {
-        UserProfileDialog(
-            initialFirstName = profileFirstName,
-            initialPhotoUri = profilePhotoUri,
-            isGoogleLinked = profileIsGoogleLinked,
-            isGoogleConnecting = isGoogleConnecting,
-            statusMessage = profileStatusMessage,
-            onConnectGoogle = { launchPlayStoreAccountMirror(openDialogOnFallback = true) },
-            onSaveProfile = onSaveUserProfile,
-            onDisconnect = onClearUserProfile,
-            onDismiss = { showProfileDialog = false }
         )
     }
 
