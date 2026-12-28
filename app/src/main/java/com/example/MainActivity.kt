@@ -46,7 +46,9 @@ import com.example.data.UpdateUiState
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
 import com.example.ui.StartupTarget
+import com.example.player.LivePreviewStore
 import com.example.ui.components.OtaUpdateDialog
+import com.example.ui.navigation.ChannelDetailRoute
 import com.example.ui.navigation.ChannelsRoute
 import com.example.ui.navigation.FavoritesRoute
 import com.example.ui.navigation.PlayerRoute
@@ -56,6 +58,7 @@ import com.example.ui.navigation.RecordingsRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.SnrtRoute
 import com.example.ui.navigation.VenolieRoute
+import com.example.ui.screens.ChannelDetailScreen
 import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
@@ -275,12 +278,72 @@ private fun LiveIptvNavHost(
                 },
                 allChannelCount = allChannelCount,
                 onOpenAllChannels = { navigateToChannelsGrid() },
+                onOpenChannelDetails = { channelId ->
+                    navController.navigate(ChannelDetailRoute(channelId = channelId))
+                },
                 profileFirstName = settings.profileFirstName,
                 profilePhotoUri = settings.profilePhotoUri.ifBlank { null },
                 profileIsGoogleLinked = settings.profileIsGoogleLinked,
                 onSaveUserProfile = viewModel::setUserProfile,
                 onClearUserProfile = viewModel::clearUserProfile
             )
+        }
+
+        composable<ChannelDetailRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<ChannelDetailRoute>()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val previewVersion by LivePreviewStore.previewVersion.collectAsStateWithLifecycle()
+            val favoriteChannels by viewModel.favoriteChannels.collectAsStateWithLifecycle()
+            val homePreview by viewModel.homeChannelsPreview.collectAsStateWithLifecycle()
+            var targetChannel by remember(route.channelId) { mutableStateOf<com.example.data.ChannelEntity?>(null) }
+            var relatedChannels by remember(route.channelId) { mutableStateOf<List<com.example.data.ChannelEntity>>(emptyList()) }
+
+            LaunchedEffect(route.channelId) {
+                val loaded = viewModel.getChannelById(route.channelId)
+                targetChannel = loaded
+                if (loaded != null) {
+                    val sameGroup = viewModel.getFilteredChannelsForPlayer(
+                        playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                        selectedGroup = loaded.groupTitle.takeIf { it.isNotBlank() },
+                        searchQuery = "",
+                        favoritesOnly = false
+                    ).filter { it.id != loaded.id }
+                    relatedChannels = if (sameGroup.isNotEmpty()) {
+                        sameGroup.take(18)
+                    } else {
+                        homePreview.filter { it.id != loaded.id }.take(18)
+                    }
+                }
+            }
+
+            val currentChannel = targetChannel?.let { loaded ->
+                val isFav = favoriteChannels.any { it.id == loaded.id }
+                loaded.copy(isFavorite = isFav)
+            }
+
+            if (currentChannel != null) {
+                ChannelDetailScreen(
+                    channel = currentChannel,
+                    relatedChannels = relatedChannels,
+                    showLogos = settings.showLogos,
+                    previewVersion = previewVersion,
+                    onPlay = { ch ->
+                        navController.navigate(
+                            PlayerRoute(
+                                playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                                channelId = ch.id
+                            )
+                        )
+                    },
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onStartRecording = viewModel::toggleRecording,
+                    onOpenRelatedChannel = { rel ->
+                        navController.navigate(ChannelDetailRoute(channelId = rel.id))
+                    },
+                    onOpenAllChannels = { navigateToChannelsGrid() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
 
         composable<SnrtRoute> {

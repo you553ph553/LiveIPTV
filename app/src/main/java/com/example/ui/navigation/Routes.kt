@@ -40,3 +40,8 @@ data object SnrtRoute
 
 @Serializable
 data object VenolieRoute
+
+@Serializable
+data class ChannelDetailRoute(
+    val channelId: Long
+)

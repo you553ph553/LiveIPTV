@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -140,6 +141,7 @@ fun LauncherAmbientHero(
     hasRealSnapshot: Boolean,
     onPrimaryAction: () -> Unit,
     onOpenAllChannels: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     primaryFocusRequester: FocusRequester? = null,
     profileFirstName: String = "",
@@ -148,6 +150,7 @@ fun LauncherAmbientHero(
 ) {
     val palette = LocalAppColors.current
     var btnFocused by remember { mutableStateOf(false) }
+    var detailsBtnFocused by remember { mutableStateOf(false) }
     var gridBtnFocused by remember { mutableStateOf(false) }
     var clockTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -655,6 +658,51 @@ fun LauncherAmbientHero(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                if (hasChannel && onOpenDetails != null) {
+                    val detailsScale by animateFloatAsState(
+                        targetValue = if (detailsBtnFocused) 1.055f else 1f,
+                        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
+                        label = "hero_details_scale"
+                    )
+                    Surface(
+                        onClick = onOpenDetails,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (detailsBtnFocused) Color.White else Color(0x5E121B2C),
+                        border = BorderStroke(
+                            if (detailsBtnFocused) 2.dp else 1.dp,
+                            if (detailsBtnFocused) Color.White else Color.White.copy(alpha = 0.30f)
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .graphicsLayer {
+                                scaleX = detailsScale
+                                scaleY = detailsScale
+                            }
+                            .onFocusChanged { detailsBtnFocused = it.isFocused }
+                            .testTag("hero_details_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "Détails de la chaîne",
+                                tint = if (detailsBtnFocused) Color(0xFF060B14) else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = "Détails",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (detailsBtnFocused) Color(0xFF060B14) else Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
 
                 if (hasChannel) {

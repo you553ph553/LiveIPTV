@@ -141,6 +141,7 @@ fun PlaylistsScreen(
     onOpenSnrtScreen: () -> Unit = {},
     allChannelCount: Int = 0,
     onOpenAllChannels: () -> Unit = onNavigateChannels,
+    onOpenChannelDetails: ((Long) -> Unit)? = null,
     profileFirstName: String = "",
     profilePhotoUri: String? = null,
     profileIsGoogleLinked: Boolean = false,
@@ -477,6 +478,16 @@ fun PlaylistsScreen(
                                     }
                                 },
                                 onOpenAllChannels = onOpenAllChannels,
+                                onOpenDetails = run {
+                                    val detailId = when (val sel = focusedHero) {
+                                        is HeroFocusSelection.Entity -> sel.channel.id
+                                        is HeroFocusSelection.Maroc -> sel.entry.entityId
+                                        null -> defaultEntity?.id
+                                    }
+                                    if (detailId != null && onOpenChannelDetails != null) {
+                                        { onOpenChannelDetails(detailId) }
+                                    } else null
+                                },
                                 primaryFocusRequester = heroPlayFocusRequester,
                                 profileFirstName = profileFirstName,
                                 profilePhotoUri = profilePhotoUri,

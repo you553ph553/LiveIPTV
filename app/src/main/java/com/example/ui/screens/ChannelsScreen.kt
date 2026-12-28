@@ -91,6 +91,7 @@ import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
 import androidx.compose.runtime.snapshotFlow
 import com.example.ui.components.AppIcons
+import com.example.ui.components.GoogleTvTopTabBar
 import com.example.ui.components.LeanbackChannelCard
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
@@ -473,33 +474,31 @@ fun ChannelsScreen(
                         } else {
                             // Compact Phone / Narrow Window Layout
                             Column(modifier = Modifier.fillMaxSize()) {
-                                Row(
+                                val tabEntries = remember(state.groups, state.totalCount) {
+                                    buildList {
+                                        add(null to "Toutes (${state.totalCount})")
+                                        state.groups.forEach { grp ->
+                                            val key = if (grp.isFavoritesCategory) IptvViewModel.GROUP_FAVORITES else grp.name
+                                            add(key to "${grp.name} (${grp.count})")
+                                        }
+                                    }
+                                }
+                                val selectedTabIdx = remember(tabEntries, state.selectedGroup) {
+                                    tabEntries.indexOfFirst { it.first == state.selectedGroup }.coerceAtLeast(0)
+                                }
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .horizontalScroll(rememberScrollState())
                                 ) {
-                                    FilterChip(
-                                        selected = state.selectedGroup == null,
-                                        onClick = { onSelectGroup(null) },
-                                        label = { Text("${stringResource(R.string.all_groups)} (${state.totalCount})") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = CinemaSurfaceElevated,
-                                            selectedLabelColor = BroadcastBlue
-                                        )
+                                    GoogleTvTopTabBar(
+                                        tabs = tabEntries.map { it.second },
+                                        selectedIndex = selectedTabIdx,
+                                        onSelectTab = { idx ->
+                                            tabEntries.getOrNull(idx)?.let { onSelectGroup(it.first) }
+                                        },
+                                        testTagPrefix = "channels_group_tab"
                                     )
-                                    state.groups.forEach { grp ->
-                                        val key = if (grp.isFavoritesCategory) IptvViewModel.GROUP_FAVORITES else grp.name
-                                        FilterChip(
-                                            selected = state.selectedGroup == key,
-                                            onClick = { onSelectGroup(key) },
-                                            label = { Text("${grp.name} (${grp.count})") },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = CinemaSurfaceElevated,
-                                                selectedLabelColor = BroadcastBlue
-                                            )
-                                        )
-                                    }
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 ChannelsBody(
