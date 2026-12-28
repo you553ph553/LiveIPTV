@@ -75,24 +75,24 @@ fun PlayerQualityDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.scrimOverlay)
+            .background(Color(0x40000000))
             .testTag("player_quality_dialog"),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = palette.surface,
-            border = BorderStroke(1.dp, palette.outlineSubtle),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xA60E121B),
+            border = BorderStroke(1.dp, Color(0x3DFFFFFF)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .widthIn(max = 460.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .widthIn(max = 310.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
                     .focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -101,14 +101,15 @@ fun PlayerQualityDialog(
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
-                        tint = palette.broadcastBlue,
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.player_quality_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = palette.textPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
@@ -121,7 +122,8 @@ fun PlayerQualityDialog(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.player_quality_close),
-                            tint = palette.textSecondary
+                            tint = Color(0xCCFFFFFF),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -143,25 +145,25 @@ fun PlayerQualityDialog(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.surfaceElevated,
-                        border = BorderStroke(1.dp, palette.outlineSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0x1CFFFFFF),
+                        border = BorderStroke(1.dp, Color(0x28FFFFFF)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = palette.textPrimary
+                                color = Color.White
                             )
                             Text(
                                 text = subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xCCFFFFFF)
                             )
                         }
                     }
@@ -174,7 +176,7 @@ fun PlayerQualityDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("player_quality_close_button")
                         ) {
-                            Text(stringResource(R.string.player_quality_close), color = palette.broadcastBlue)
+                            Text(stringResource(R.string.player_quality_close), color = Color.White)
                         }
                     }
                 } else {
@@ -187,9 +189,9 @@ fun PlayerQualityDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 320.dp)
+                            .heightIn(max = 230.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         QualityOptionRow(
                             label = stringResource(R.string.player_quality_auto),
@@ -239,21 +241,21 @@ private fun QualityOptionRow(
     var isFocused by remember { mutableStateOf(false) }
 
     val containerColor = when {
-        isFocused -> palette.surfaceElevated
-        isSelected -> palette.broadcastBlue.copy(alpha = 0.14f)
-        else -> palette.surfaceVariant
+        isFocused -> Color(0x36FFFFFF)
+        isSelected -> palette.broadcastBlue.copy(alpha = 0.24f)
+        else -> Color(0x14FFFFFF)
     }
     val borderColor = when {
-        isFocused -> palette.focusBorder
+        isFocused -> Color.White
         isSelected -> palette.broadcastBlue
-        else -> palette.outlineSubtle
+        else -> Color(0x26FFFFFF)
     }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
+        border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -263,33 +265,33 @@ private fun QualityOptionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isSelected) palette.broadcastBlue else palette.textPrimary,
+                    color = if (isSelected) Color(0xFF93C5FD) else Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary,
-                    maxLines = 2,
+                    color = Color(0xBBFFFFFF),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (isSelected) {
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Sélectionnée",
-                    tint = palette.broadcastBlue,
-                    modifier = Modifier.size(22.dp)
+                    tint = Color(0xFF93C5FD),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

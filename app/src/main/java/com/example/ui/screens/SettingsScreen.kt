@@ -87,6 +87,7 @@ import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.BufferPreset
 import com.example.data.GitHubUpdateManager
+import com.example.data.PlaylistEntity
 import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
 import com.example.ui.components.AppIcons
@@ -149,6 +150,8 @@ fun SettingsScreen(
     onCheckUpdates: () -> Unit,
     onOpenUpdateDialog: () -> Unit = onCheckUpdates,
     isBusy: Boolean = false,
+    playlists: List<PlaylistEntity> = emptyList(),
+    onDeletePlaylist: (PlaylistEntity) -> Unit = {},
     onAddUrl: (url: String, customName: String?) -> Unit = { _, _ -> },
     onAddFileUri: (uri: Uri) -> Unit = {}
 ) {
@@ -159,6 +162,7 @@ fun SettingsScreen(
     var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var pendingDeletePlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
 
     val leftActiveFocusRequester = remember { FocusRequester() }
 
@@ -335,6 +339,8 @@ fun SettingsScreen(
                                     recordingsPath = recordingsPath,
                                     recLimitLabel = recLimitLabel,
                                     isBusy = isBusy,
+                                    playlists = playlists,
+                                    onRequestDeletePlaylist = { pendingDeletePlaylist = it },
                                     onOpenAddUrlDialog = { showAddUrlDialog = true },
                                     onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
                                     onThemeModeChange = onThemeModeChange,
@@ -389,6 +395,8 @@ fun SettingsScreen(
                                     recordingsPath = recordingsPath,
                                     recLimitLabel = recLimitLabel,
                                     isBusy = isBusy,
+                                    playlists = playlists,
+                                    onRequestDeletePlaylist = { pendingDeletePlaylist = it },
                                     onOpenAddUrlDialog = { showAddUrlDialog = true },
                                     onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
                                     onThemeModeChange = onThemeModeChange,
@@ -494,6 +502,45 @@ fun SettingsScreen(
             }
         )
     }
+
+    pendingDeletePlaylist?.let { target ->
+        val dialogBg = if (palette.isDark) Color(0xFF1E1F22) else palette.surface
+        AlertDialog(
+            onDismissRequest = { pendingDeletePlaylist = null },
+            containerColor = dialogBg,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    "Supprimer cette source ?",
+                    color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    "La liste « ${target.name} » (${target.channelCount} chaînes) sera supprimée.",
+                    color = if (palette.isDark) Color(0xFFBDC1C6) else palette.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeletePlaylist = null
+                        onDeletePlaylist(target)
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.recordingRed),
+                    modifier = Modifier.testTag("confirm_delete_source_button")
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePlaylist = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -504,6 +551,8 @@ private fun TvSettingsCategoryDetailPane(
     recordingsPath: String,
     recLimitLabel: String,
     isBusy: Boolean,
+    playlists: List<PlaylistEntity>,
+    onRequestDeletePlaylist: (PlaylistEntity) -> Unit,
     onOpenAddUrlDialog: () -> Unit,
     onOpenFilePicker: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -535,6 +584,8 @@ private fun TvSettingsCategoryDetailPane(
                 recordingsPath = recordingsPath,
                 recLimitLabel = recLimitLabel,
                 isBusy = isBusy,
+                playlists = playlists,
+                onRequestDeletePlaylist = onRequestDeletePlaylist,
                 onOpenAddUrlDialog = onOpenAddUrlDialog,
                 onOpenFilePicker = onOpenFilePicker,
                 onThemeModeChange = onThemeModeChange,
@@ -565,6 +616,8 @@ private fun TvSettingsCategoryBodyItems(
     recordingsPath: String,
     recLimitLabel: String,
     isBusy: Boolean,
+    playlists: List<PlaylistEntity>,
+    onRequestDeletePlaylist: (PlaylistEntity) -> Unit,
     onOpenAddUrlDialog: () -> Unit,
     onOpenFilePicker: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -605,6 +658,18 @@ private fun TvSettingsCategoryBodyItems(
                     testTag = "add_file_button",
                     onClick = onOpenFilePicker
                 )
+
+                if (playlists.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TvPreferenceSectionHeader(title = "Mes sources enregistrées (${playlists.size})")
+                    playlists.forEach { playlist ->
+                        TvPreferenceSourceRow(
+                            playlist = playlist,
+                            enabled = !isBusy,
+                            onDelete = { onRequestDeletePlaylist(playlist) }
+                        )
+                    }
+                }
             }
 
             TvSettingsCategory.DISPLAY -> {
@@ -753,18 +818,8 @@ private fun TvSettingsCategoryBodyItems(
                 Spacer(modifier = Modifier.height(10.dp))
                 TvPreferenceSectionHeader(title = "Informations sur l'application")
                 TvPreferenceActionRow(
-                    title = "Application",
-                    subtitle = stringResource(R.string.app_name),
-                    onClick = {}
-                )
-                TvPreferenceActionRow(
                     title = "Version",
                     subtitle = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    onClick = onClickCheckUpdates
-                )
-                TvPreferenceActionRow(
-                    title = "Source des mises à jour",
-                    subtitle = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
                     onClick = onClickCheckUpdates
                 )
 
@@ -1349,4 +1404,88 @@ private fun SettingsAddUrlDialog(
             }
         }
     )
+}
+
+@Composable
+private fun TvPreferenceSourceRow(
+    playlist: PlaylistEntity,
+    enabled: Boolean,
+    onDelete: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    var isDeleteFocused by remember { mutableStateOf(false) }
+    val deleteScale by animateFloatAsState(
+        targetValue = if (isDeleteFocused) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "source_delete_scale"
+    )
+    val primaryInk = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+    val secondaryInk = if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (palette.isDark) Color(0xFF1D1F25) else palette.surface,
+        border = BorderStroke(
+            width = if (isDeleteFocused) 1.5.dp else 1.dp,
+            color = if (isDeleteFocused) palette.recordingRed else if (palette.isDark) Color(0xFF2D3038) else palette.outlineSubtle
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_source_row_${playlist.id}")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+        ) {
+            Icon(
+                imageVector = AppIcons.PlaylistPlay,
+                contentDescription = null,
+                tint = if (palette.isDark) Color(0xFF8AB4F8) else palette.broadcastBlue,
+                modifier = Modifier.size(21.dp)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = primaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${playlist.channelCount} chaînes",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryInk,
+                    maxLines = 1
+                )
+            }
+            Surface(
+                onClick = onDelete,
+                enabled = enabled,
+                shape = CircleShape,
+                color = if (isDeleteFocused) palette.recordingRed else palette.recordingRed.copy(alpha = 0.14f),
+                border = if (isDeleteFocused) BorderStroke(1.5.dp, Color.White) else null,
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = deleteScale
+                        scaleY = deleteScale
+                    }
+                    .onFocusChanged { isDeleteFocused = it.isFocused }
+                    .testTag("settings_delete_playlist_${playlist.id}")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.DeleteOutline,
+                        contentDescription = "Supprimer ${playlist.name}",
+                        tint = if (isDeleteFocused) Color.White else palette.recordingRed,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+        }
+    }
 }

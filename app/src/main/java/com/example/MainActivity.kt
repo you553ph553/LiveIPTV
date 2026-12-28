@@ -629,6 +629,7 @@ private fun LiveIptvNavHost(
         }
 
         composable<SettingsRoute> {
+            val playlists by viewModel.playlists.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -639,6 +640,8 @@ private fun LiveIptvNavHost(
                 updateState = updateState,
                 recordingsPath = viewModel.recordingsFolderPath(),
                 isBusy = isBusy,
+                playlists = playlists,
+                onDeletePlaylist = { playlist -> viewModel.deletePlaylist(playlist.id) },
                 onAddUrl = { url, name -> viewModel.addPlaylistFromUrl(url, name) },
                 onAddFileUri = { uri -> viewModel.addPlaylistFromUri(uri) },
                 feedbackMessage = feedbackMessage,
