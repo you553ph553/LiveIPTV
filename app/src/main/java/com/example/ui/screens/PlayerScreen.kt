@@ -990,8 +990,7 @@ fun PlayerScreen(
                             .size(48.dp)
                             .focusRequester(topBackFocusRequester)
                             .focusProperties {
-                                right = qualityFocusRequester
-                                down = recFocusRequester
+                                down = qualityFocusRequester
                             }
                             .testTag("player_back_button")
                     ) {
@@ -1018,67 +1017,6 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    if (showOverlay) {
-                        var isQualityFocused by remember { mutableStateOf(false) }
-                        val hasMultipleQualities = availableQualities.size > 1
-                        val qualityBadgeLabel = when {
-                            selectedQualityHeight != null ->
-                                VideoQualityHelper.formatShortBadge(selectedQualityHeight!!)
-                            currentVideoHeight > 0 && hasMultipleQualities ->
-                                "Auto · ${VideoQualityHelper.formatShortBadge(currentVideoHeight)}"
-                            currentVideoHeight > 0 ->
-                                VideoQualityHelper.formatShortBadge(currentVideoHeight)
-                            else -> stringResource(R.string.player_quality_button)
-                        }
-                        val qualityBorderColor = when {
-                            isQualityFocused -> Color.White
-                            selectedQualityHeight != null || hasMultipleQualities -> BroadcastBlue
-                            else -> Color(0x66FFFFFF)
-                        }
-                        Surface(
-                            onClick = {
-                                overlayInteractionTick++
-                                showQualityDialog = true
-                            },
-                            shape = RoundedCornerShape(24.dp),
-                            color = when {
-                                isQualityFocused -> Color(0x554DA3FF)
-                                selectedQualityHeight != null -> Color(0x44142438)
-                                else -> Color(0x55000000)
-                            },
-                            border = BorderStroke(if (isQualityFocused) 2.dp else 1.dp, qualityBorderColor),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .focusRequester(qualityFocusRequester)
-                                .focusProperties {
-                                    left = topBackFocusRequester
-                                    down = pipFocusRequester
-                                }
-                                .onFocusChanged { isQualityFocused = it.isFocused }
-                                .testTag("overlay_quality_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = stringResource(R.string.player_quality_title),
-                                    tint = if (selectedQualityHeight != null || hasMultipleQualities) BroadcastBlue else Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = qualityBadgeLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
                     }
                     if (pipSupported()) {
                         IconButton(
@@ -1154,8 +1092,8 @@ fun PlayerScreen(
             }
         }
 
-        // Bottom 4 frameless colored buttons in exact remote order:
-        // Rouge = Enregistrer | Vert = PIP | Jaune = Favoris | Bleu = Liste
+        // Bottom 5 frameless buttons in exact order:
+        // Blanc = Qualité | Rouge = Enregistrer | Vert = PIP | Jaune = Favoris | Bleu = Liste
         AnimatedVisibility(
             visible = !isInPipMode && showOverlay && currentChannel != null,
             enter = fadeIn(),
@@ -1167,16 +1105,41 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(BottomHudScrim)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(horizontal = 12.dp, vertical = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.focusGroup()
                 ) {
                     val ch = currentChannel!!
                     val isRec = recordingProgress != null
+                    val qualityLabel = if (selectedQualityHeight != null) {
+                        VideoQualityHelper.formatShortBadge(selectedQualityHeight!!)
+                    } else {
+                        stringResource(R.string.player_quality_button)
+                    }
+
+                    // 0. Blanc = Qualité
+                    TransparentColoredButton(
+                        icon = Icons.Rounded.Settings,
+                        label = qualityLabel,
+                        remoteColor = Color.White,
+                        testTag = "overlay_quality_button",
+                        modifier = Modifier
+                            .focusRequester(qualityFocusRequester)
+                            .focusProperties {
+                                left = listFocusRequester
+                                right = recFocusRequester
+                                up = topBackFocusRequester
+                                down = qualityFocusRequester
+                            },
+                        onClick = {
+                            overlayInteractionTick++
+                            showQualityDialog = true
+                        }
+                    )
 
                     // 1. Rouge = Enregistrer
                     TransparentColoredButton(
@@ -1187,7 +1150,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .focusRequester(recFocusRequester)
                             .focusProperties {
-                                left = listFocusRequester
+                                left = qualityFocusRequester
                                 right = pipFocusRequester
                                 up = topBackFocusRequester
                                 down = recFocusRequester
@@ -1247,7 +1210,7 @@ fun PlayerScreen(
                             .focusRequester(listFocusRequester)
                             .focusProperties {
                                 left = favFocusRequester
-                                right = recFocusRequester
+                                right = qualityFocusRequester
                                 up = topBackFocusRequester
                                 down = listFocusRequester
                             },
@@ -1791,7 +1754,7 @@ private fun TransparentColoredButton(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Icon(
                 imageVector = icon,

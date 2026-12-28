@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -44,8 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -267,12 +270,20 @@ private fun RecordingRowCard(
     onDelete: () -> Unit
 ) {
     val palette = LocalAppColors.current
-    var isFocused by remember { mutableStateOf(false) }
+    var isPlayFocused by remember { mutableStateOf(false) }
+    var isDeleteFocused by remember { mutableStateOf(false) }
+    val playFocus = remember { FocusRequester() }
+    val deleteFocus = remember { FocusRequester() }
 
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.015f else 1f,
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPlayFocused || isDeleteFocused) 1.015f else 1f,
         animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
         label = "recording_card_scale"
+    )
+    val deleteScale by animateFloatAsState(
+        targetValue = if (isDeleteFocused) 1.10f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "recording_delete_scale"
     )
 
     val sizeMb = String.format(Locale.getDefault(), "%.1f Mo", recording.fileSizeBytes / (1024f * 1024f))
@@ -282,82 +293,114 @@ private fun RecordingRowCard(
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(recording.createdAt))
     }
 
+    val cardBorderColor = when {
+        isDeleteFocused -> palette.recordingRed
+        isPlayFocused -> palette.focusBorder
+        else -> palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.80f)
+    }
+
     Surface(
         shape = RecordingCardShape,
-        color = if (isFocused) palette.surfaceVariant else palette.surface,
+        color = if (isPlayFocused || isDeleteFocused) palette.surfaceVariant else palette.surface,
         border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.80f)
+            if (isPlayFocused || isDeleteFocused) 2.dp else 1.dp,
+            cardBorderColor
         ),
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = cardScale
+                scaleY = cardScale
             }
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(RecordingCardShape)
-            .clickable(onClick = onPlay)
-            .testTag("recording_card_${recording.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Play area (sibling to delete button so D-pad Right jumps straight to the trash icon)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .focusRequester(playFocus)
+                    .focusProperties { right = deleteFocus }
+                    .onFocusChanged { isPlayFocused = it.isFocused }
+                    .clickable(onClick = onPlay)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .testTag("recording_card_${recording.id}"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (isPlayFocused) palette.broadcastBlue else palette.broadcastBlue.copy(alpha = 0.14f),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Lire ${recording.channelName}",
+                            tint = if (isPlayFocused) palette.onPrimaryAction else palette.broadcastBlue,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = recording.channelName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RecordingMetaPill(text = durationLabel)
+                        RecordingMetaPill(text = sizeMb)
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Independently focusable trash delete button (no long-press required)
             Surface(
+                onClick = onDelete,
                 shape = CircleShape,
-                color = if (isFocused) palette.broadcastBlue else palette.broadcastBlue.copy(alpha = 0.14f),
-                modifier = Modifier.size(46.dp)
+                color = if (isDeleteFocused) palette.recordingRed else palette.recordingRed.copy(alpha = 0.12f),
+                border = if (isDeleteFocused) BorderStroke(1.5.dp, Color.White) else null,
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = deleteScale
+                        scaleY = deleteScale
+                    }
+                    .focusRequester(deleteFocus)
+                    .focusProperties { left = playFocus }
+                    .onFocusChanged { isDeleteFocused = it.isFocused }
+                    .testTag("delete_recording_${recording.id}")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Lire ${recording.channelName}",
-                        tint = if (isFocused) palette.onPrimaryAction else palette.broadcastBlue,
-                        modifier = Modifier.size(26.dp)
+                        imageVector = AppIcons.DeleteOutline,
+                        contentDescription = "Supprimer ${recording.channelName}",
+                        tint = if (isDeleteFocused) Color.White else palette.recordingRed,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(
-                    text = recording.channelName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RecordingMetaPill(text = durationLabel)
-                    RecordingMetaPill(text = sizeMb)
-                    Text(
-                        text = dateLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary,
-                        maxLines = 1
-                    )
-                }
-            }
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("delete_recording_${recording.id}")
-            ) {
-                Icon(
-                    imageVector = AppIcons.DeleteOutline,
-                    contentDescription = "Supprimer",
-                    tint = palette.recordingRed
-                )
             }
         }
     }

@@ -90,6 +90,14 @@ enum class TopTab {
 private val RailShape = RoundedCornerShape(34.dp)
 private val RailItemShape = RoundedCornerShape(999.dp)
 
+// Matches PlayerScreen remote button colors 1:1
+private val RailRemoteRed = Color(0xFFFF6B6B)
+private val RailRemoteGreen = Color(0xFF5CE07D)
+private val RailRemoteYellow = Color(0xFFFFD93D)
+private val RailRemoteBlue = Color(0xFF60A5FA)
+private val RailRemoteWhite = Color.White
+private val RailOnBrightInk = Color(0xFF0B0F17)
+
 /**
  * Floating Google TV 2027 glass capsule navigation shell:
  * - Collapsed by default into an iconic vertically-centered floating pill rail.
@@ -411,6 +419,7 @@ private fun TvFloatingRail(
                     selected = activeTab == TopTab.HOME,
                     expanded = isExpanded,
                     isCompact = isCompact,
+                    activeAccent = RailRemoteGreen,
                     testTag = "nav_home",
                     onClick = onNavigateHome
                 )
@@ -420,6 +429,7 @@ private fun TvFloatingRail(
                     selected = activeTab == TopTab.CHANNELS,
                     expanded = isExpanded,
                     isCompact = isCompact,
+                    activeAccent = RailRemoteBlue,
                     testTag = "nav_channels",
                     onClick = onNavigateChannels
                 )
@@ -429,7 +439,7 @@ private fun TvFloatingRail(
                     selected = activeTab == TopTab.FAVORITES,
                     expanded = isExpanded,
                     isCompact = isCompact,
-                    activeAccent = palette.favoriteGold,
+                    activeAccent = RailRemoteYellow,
                     testTag = "nav_favorites",
                     onClick = onNavigateFavorites
                 )
@@ -439,7 +449,7 @@ private fun TvFloatingRail(
                     selected = activeTab == TopTab.RECORDINGS,
                     expanded = isExpanded,
                     isCompact = isCompact,
-                    activeAccent = palette.recordingRed,
+                    activeAccent = RailRemoteRed,
                     testTag = "nav_recordings",
                     onClick = onNavigateRecordings
                 )
@@ -449,8 +459,9 @@ private fun TvFloatingRail(
                     selected = activeTab == TopTab.SETTINGS,
                     expanded = isExpanded,
                     isCompact = isCompact,
+                    activeAccent = RailRemoteWhite,
                     showBadgeDot = !updateBadgeTag.isNullOrBlank() && !isExpanded,
-                    badgeDotColor = palette.liveEmerald,
+                    badgeDotColor = RailRemoteGreen,
                     testTag = "nav_settings",
                     onClick = onNavigateSettings
                 )
@@ -464,9 +475,9 @@ private fun TvFloatingRail(
                     selected = false,
                     expanded = isExpanded,
                     isCompact = isCompact,
-                    activeAccent = palette.liveEmerald,
+                    activeAccent = RailRemoteGreen,
                     showBadgeDot = !isExpanded,
-                    badgeDotColor = palette.liveEmerald,
+                    badgeDotColor = RailRemoteGreen,
                     testTag = "nav_update_badge",
                     onClick = onClickUpdateBadge
                 )
@@ -565,23 +576,40 @@ private fun TvRailItem(
     )
 
     val containerColor = when {
-        highlighted -> palette.focusBorder
-        selected -> accent.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
+        highlighted -> accent
+        selected -> if (accent == RailRemoteWhite && !palette.isDark) {
+            Color(0xFF1F2937).copy(alpha = 0.12f)
+        } else {
+            accent.copy(alpha = if (palette.isDark) 0.22f else 0.18f)
+        }
         else -> Color.Transparent
     }
+    val selectedReadableAccent = if (accent == RailRemoteWhite && !palette.isDark) {
+        palette.textPrimary
+    } else if (accent == RailRemoteYellow && !palette.isDark) {
+        Color(0xFFB45309)
+    } else {
+        accent
+    }
     val contentColor = when {
-        highlighted -> palette.onFocusPill
-        selected -> if (palette.isDark) Color.White else accent
+        highlighted -> RailOnBrightInk
+        selected -> if (palette.isDark) Color.White else selectedReadableAccent
         else -> palette.textSecondary
     }
     val iconColor = when {
-        highlighted -> palette.onFocusPill
-        selected -> accent
+        highlighted -> RailOnBrightInk
+        selected -> selectedReadableAccent
         else -> palette.textSecondary
     }
     val border = when {
-        isFocused -> BorderStroke(1.5.dp, Color.White)
-        selected -> BorderStroke(1.dp, accent.copy(alpha = if (palette.isDark) 0.45f else 0.34f))
+        isFocused -> BorderStroke(
+            width = 1.5.dp,
+            color = if (accent == RailRemoteWhite && !palette.isDark) Color(0xFF334155) else Color.White
+        )
+        selected -> BorderStroke(
+            width = 1.dp,
+            color = selectedReadableAccent.copy(alpha = if (palette.isDark) 0.52f else 0.38f)
+        )
         else -> null
     }
 
@@ -671,7 +699,7 @@ private fun TvRailItem(
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
-                                    .background(if (highlighted) palette.onFocusPill else accent, CircleShape)
+                                    .background(if (highlighted) RailOnBrightInk else selectedReadableAccent, CircleShape)
                             )
                         }
                     }
