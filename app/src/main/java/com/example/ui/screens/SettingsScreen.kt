@@ -1,14 +1,18 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,13 +32,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,8 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +93,7 @@ import com.example.ui.components.AppIcons
 import com.example.ui.components.TopTab
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.LocalAppColors
+import kotlinx.coroutines.delay
 
 private val RECORD_LIMIT_OPTIONS = listOf(
     0 to "Illimitée",
@@ -95,9 +104,25 @@ private val RECORD_LIMIT_OPTIONS = listOf(
 )
 
 private val OVERLAY_TIMEOUT_OPTIONS = listOf(2, 4, 6, 7, 10)
-private val SettingCardShape = RoundedCornerShape(18.dp)
-private val ThemePillShape = RoundedCornerShape(12.dp)
 
+private enum class TvSettingsCategory(
+    val title: String,
+    val icon: ImageVector
+) {
+    SOURCES("Sources & Listes", AppIcons.PlaylistPlay),
+    DISPLAY("Affichage", AppIcons.GridView),
+    PLAYBACK("Lecture", Icons.Rounded.PlayArrow),
+    RECORDING("Enregistrement", AppIcons.FiberManualRecord),
+    SYSTEM("Système", AppIcons.SystemUpdate),
+    ABOUT("À propos", Icons.Rounded.Info)
+}
+
+/**
+ * Authentic Google TV / Android TV two-panel Settings UI (TvSettings style):
+ * - Matte charcoal background, crisp 3-meter legibility, zero noisy gradients
+ * - Left pane: clean category list with high-contrast white focus pill (#F1F3F4 / #1F1F1F)
+ * - Right pane: native-style Android TV preference rows, switches, radio selectors, and System Update block
+ */
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -129,20 +154,23 @@ fun SettingsScreen(
     onAddFileUri: (uri: Uri) -> Unit = {}
 ) {
     val palette = LocalAppColors.current
-    val bgBrush = remember(palette.backgroundTop, palette.background) {
-        Brush.verticalGradient(colors = listOf(palette.backgroundTop, palette.background))
-    }
     val snackbarHostState = remember { SnackbarHostState() }
+    var selectedCategory by rememberSaveable { mutableStateOf(TvSettingsCategory.SOURCES) }
+    var focusInRightPane by remember { mutableStateOf(false) }
     var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
     var showUserAgentDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
+    val leftActiveFocusRequester = remember { FocusRequester() }
+
+    val surfaceBg = if (palette.isDark) Color(0xFF0E0F12) else palette.background
+    val rightPaneBg = if (palette.isDark) Color(0xFF141519) else palette.surfaceVariant.copy(alpha = 0.55f)
+    val dividerColor = if (palette.isDark) Color(0x1FFFFFFF) else palette.outlineSubtle
+
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            onAddFileUri(uri)
-        }
+        if (uri != null) onAddFileUri(uri)
     }
 
     LaunchedEffect(feedbackMessage) {
@@ -152,8 +180,38 @@ fun SettingsScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { leftActiveFocusRequester.requestFocus() }
+    }
+
+    // Back from right detail pane returns cleanly to the left category list first.
+    BackHandler(enabled = focusInRightPane) {
+        runCatching { leftActiveFocusRequester.requestFocus() }
+    }
+
+    val hasUpdateBadge = updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall
+    val recLimitLabel = remember(settings.recLimitMinutes) {
+        RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
+    }
+
+    fun categorySubtitle(category: TvSettingsCategory): String = when (category) {
+        TvSettingsCategory.SOURCES -> "Listes M3U et fichiers"
+        TvSettingsCategory.DISPLAY -> settings.themeMode.label
+        TvSettingsCategory.PLAYBACK -> "${settings.aspectMode.label} • ${settings.bufferPreset.label}"
+        TvSettingsCategory.RECORDING -> recLimitLabel
+        TvSettingsCategory.SYSTEM -> when (updateState) {
+            is UpdateUiState.Available -> "Mise à jour ${updateState.release.tagName}"
+            is UpdateUiState.ReadyToInstall -> "Prête à installer"
+            UpdateUiState.Checking -> "Recherche en cours…"
+            is UpdateUiState.Downloading -> "Téléchargement ${(updateState.progress * 100).toInt()}%"
+            else -> "Mises à jour et réseau"
+        }
+        TvSettingsCategory.ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
+    }
+
     Scaffold(
-        containerColor = palette.background,
+        containerColor = surfaceBg,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -166,174 +224,192 @@ fun SettingsScreen(
             onNavigateSettings = {},
             modifier = Modifier
                 .fillMaxSize()
-                .background(bgBrush)
+                .background(surfaceBg)
                 .padding(innerPadding)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 1240.dp)
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    val useTwoColumns = maxWidth >= 740.dp
-                    if (useTwoColumns) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            // Left TV branding & quick status panel
-                            Column(
-                                modifier = Modifier
-                                    .width(292.dp)
-                                    .fillMaxHeight()
-                                    .padding(top = 12.dp, end = 26.dp),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useTwoPane = maxWidth >= 680.dp
+
+                if (useTwoPane) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 1320.dp)
+                    ) {
+                        // Left Pane: Authentic Google TV Settings Category Column
+                        Column(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .fillMaxHeight()
+                                .padding(start = 28.dp, end = 24.dp, top = 36.dp, bottom = 24.dp)
+                                .focusGroup()
+                        ) {
+                            Text(
+                                text = "Paramètres",
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Normal,
+                                color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary,
+                                modifier = Modifier.padding(start = 18.dp, bottom = 6.dp)
+                            )
+                            Text(
+                                text = "Préférences Google TV • Live IPTV",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary,
+                                modifier = Modifier.padding(start = 18.dp, bottom = 24.dp)
+                            )
+
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = if (palette.isDark) 0.36f else 0.72f),
-                                                palette.broadcastBlue.copy(alpha = 0.32f)
-                                            )
-                                        )
-                                    ),
-                                    shadowElevation = if (palette.isDark) 8.dp else 2.dp,
-                                    modifier = Modifier.size(64.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Settings,
-                                            contentDescription = null,
-                                            tint = palette.broadcastBlue,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
-                                }
-
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.nav_settings),
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary
+                                items(TvSettingsCategory.entries, key = { it.name }) { category ->
+                                    val isSelected = selectedCategory == category
+                                    TvSettingsCategoryRow(
+                                        title = category.title,
+                                        subtitle = categorySubtitle(category),
+                                        icon = category.icon,
+                                        selected = isSelected,
+                                        showDot = category == TvSettingsCategory.SYSTEM && hasUpdateBadge,
+                                        dotColor = palette.liveEmerald,
+                                        modifier = if (isSelected) {
+                                            Modifier.focusRequester(leftActiveFocusRequester)
+                                        } else {
+                                            Modifier
+                                        },
+                                        onFocused = {
+                                            selectedCategory = category
+                                            focusInRightPane = false
+                                        },
+                                        onClick = {
+                                            selectedCategory = category
+                                        }
                                     )
-                                    Text(
-                                        text = stringResource(R.string.settings_subtitle),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = palette.textSecondary
-                                    )
-                                }
-
-                                // Status summary frosted glass card
-                                Surface(
-                                    shape = RoundedCornerShape(26.dp),
-                                    color = palette.surface.copy(alpha = if (palette.isDark) 0.68f else 0.94f),
-                                    border = BorderStroke(1.dp, palette.glassBorder.copy(alpha = if (palette.isDark) 0.22f else 0.72f)),
-                                    shadowElevation = if (palette.isDark) 10.dp else 2.dp
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        SidebarStatRow(
-                                            label = "Version",
-                                            value = "v${BuildConfig.VERSION_NAME}",
-                                            valueColor = palette.liveEmerald
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(1.dp)
-                                                .background(palette.outlineSubtle.copy(alpha = 0.5f))
-                                        )
-                                        SidebarStatRow(
-                                            label = "Thème",
-                                            value = settings.themeMode.label,
-                                            valueColor = palette.broadcastBlue
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(1.dp)
-                                                .background(palette.outlineSubtle.copy(alpha = 0.5f))
-                                        )
-                                        SidebarStatRow(
-                                            label = "Format vidéo",
-                                            value = settings.aspectMode.label,
-                                            valueColor = palette.textPrimary
-                                        )
-                                    }
                                 }
                             }
-
-                            SettingsListColumn(
-                                settings = settings,
-                                updateState = updateState,
-                                recordingsPath = recordingsPath,
-                                isBusy = isBusy,
-                                onOpenAddUrlDialog = { showAddUrlDialog = true },
-                                onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
-                                onThemeModeChange = onThemeModeChange,
-                                onResumeLastChange = onResumeLastChange,
-                                onPipEnabledChange = onPipEnabledChange,
-                                onBgAudioEnabledChange = onBgAudioEnabledChange,
-                                onShowLogosChange = onShowLogosChange,
-                                onBufferPresetChange = onBufferPresetChange,
-                                onRecLimitMinutesChange = onRecLimitMinutesChange,
-                                onRequestClearHistory = { showClearHistoryDialog = true },
-                                onAspectModeChange = onAspectModeChange,
-                                onKeepScreenOnChange = onKeepScreenOnChange,
-                                onAutoPlayNextChange = onAutoPlayNextChange,
-                                onOverlayTimeoutChange = onOverlayTimeoutChange,
-                                onOpenUserAgentDialog = { showUserAgentDialog = true },
-                                onClickCheckUpdates = onCheckUpdates,
-                                modifier = Modifier.weight(1f)
-                            )
                         }
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                text = stringResource(R.string.nav_settings),
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            SettingsListColumn(
-                                settings = settings,
-                                updateState = updateState,
-                                recordingsPath = recordingsPath,
-                                isBusy = isBusy,
-                                onOpenAddUrlDialog = { showAddUrlDialog = true },
-                                onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
-                                onThemeModeChange = onThemeModeChange,
-                                onResumeLastChange = onResumeLastChange,
-                                onPipEnabledChange = onPipEnabledChange,
-                                onBgAudioEnabledChange = onBgAudioEnabledChange,
-                                onShowLogosChange = onShowLogosChange,
-                                onBufferPresetChange = onBufferPresetChange,
-                                onRecLimitMinutesChange = onRecLimitMinutesChange,
-                                onRequestClearHistory = { showClearHistoryDialog = true },
-                                onAspectModeChange = onAspectModeChange,
-                                onKeepScreenOnChange = onKeepScreenOnChange,
-                                onAutoPlayNextChange = onAutoPlayNextChange,
-                                onOverlayTimeoutChange = onOverlayTimeoutChange,
-                                onOpenUserAgentDialog = { showUserAgentDialog = true },
-                                onClickCheckUpdates = onCheckUpdates,
-                                modifier = Modifier.weight(1f)
-                            )
+
+                        // Subtle system vertical hairline
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(dividerColor)
+                        )
+
+                        // Right Pane: Authentic Android TV Detail / Preference Pane
+                        Box(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight()
+                                .background(rightPaneBg)
+                                .onFocusChanged { if (it.hasFocus) focusInRightPane = true }
+                                .padding(horizontal = 32.dp, vertical = 36.dp)
+                                .focusGroup()
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                Text(
+                                    text = selectedCategory.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary,
+                                    modifier = Modifier.padding(start = 16.dp)
+                                )
+
+                                if (isBusy && selectedCategory == TvSettingsCategory.SOURCES) {
+                                    LinearProgressIndicator(
+                                        color = if (palette.isDark) Color(0xFF8AB4F8) else palette.broadcastBlue,
+                                        trackColor = if (palette.isDark) Color(0xFF282A2F) else palette.outlineSubtle,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                    )
+                                }
+
+                                TvSettingsCategoryDetailPane(
+                                    category = selectedCategory,
+                                    settings = settings,
+                                    updateState = updateState,
+                                    recordingsPath = recordingsPath,
+                                    recLimitLabel = recLimitLabel,
+                                    isBusy = isBusy,
+                                    onOpenAddUrlDialog = { showAddUrlDialog = true },
+                                    onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
+                                    onThemeModeChange = onThemeModeChange,
+                                    onResumeLastChange = onResumeLastChange,
+                                    onPipEnabledChange = onPipEnabledChange,
+                                    onBgAudioEnabledChange = onBgAudioEnabledChange,
+                                    onShowLogosChange = onShowLogosChange,
+                                    onBufferPresetChange = onBufferPresetChange,
+                                    onRecLimitMinutesChange = onRecLimitMinutesChange,
+                                    onRequestClearHistory = { showClearHistoryDialog = true },
+                                    onAspectModeChange = onAspectModeChange,
+                                    onKeepScreenOnChange = onKeepScreenOnChange,
+                                    onAutoPlayNextChange = onAutoPlayNextChange,
+                                    onOverlayTimeoutChange = onOverlayTimeoutChange,
+                                    onOpenUserAgentDialog = { showUserAgentDialog = true },
+                                    onClickCheckUpdates = onCheckUpdates,
+                                    onOpenUpdateDialog = onOpenUpdateDialog
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Compact single-column fallback preserving the exact Google TV matte style
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        item(key = "compact_title") {
+                            Column(modifier = Modifier.padding(start = 8.dp, bottom = 10.dp)) {
+                                Text(
+                                    text = "Paramètres",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+                                )
+                                Text(
+                                    text = "Préférences Google TV • Live IPTV",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary
+                                )
+                            }
+                        }
+                        TvSettingsCategory.entries.forEach { category ->
+                            item(key = "compact_hdr_${category.name}") {
+                                TvPreferenceSectionHeader(title = category.title)
+                            }
+                            item(key = "compact_body_${category.name}") {
+                                TvSettingsCategoryBodyItems(
+                                    category = category,
+                                    settings = settings,
+                                    updateState = updateState,
+                                    recordingsPath = recordingsPath,
+                                    recLimitLabel = recLimitLabel,
+                                    isBusy = isBusy,
+                                    onOpenAddUrlDialog = { showAddUrlDialog = true },
+                                    onOpenFilePicker = { filePickerLauncher.launch(arrayOf("*/*")) },
+                                    onThemeModeChange = onThemeModeChange,
+                                    onResumeLastChange = onResumeLastChange,
+                                    onPipEnabledChange = onPipEnabledChange,
+                                    onBgAudioEnabledChange = onBgAudioEnabledChange,
+                                    onShowLogosChange = onShowLogosChange,
+                                    onBufferPresetChange = onBufferPresetChange,
+                                    onRecLimitMinutesChange = onRecLimitMinutesChange,
+                                    onRequestClearHistory = { showClearHistoryDialog = true },
+                                    onAspectModeChange = onAspectModeChange,
+                                    onKeepScreenOnChange = onKeepScreenOnChange,
+                                    onAutoPlayNextChange = onAutoPlayNextChange,
+                                    onOverlayTimeoutChange = onOverlayTimeoutChange,
+                                    onOpenUserAgentDialog = { showUserAgentDialog = true },
+                                    onClickCheckUpdates = onCheckUpdates,
+                                    onOpenUpdateDialog = onOpenUpdateDialog
+                                )
+                            }
                         }
                     }
                 }
@@ -353,9 +429,12 @@ fun SettingsScreen(
 
     if (showUserAgentDialog) {
         var uaText by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
+        val dialogBg = if (palette.isDark) Color(0xFF1E1F22) else palette.surface
         AlertDialog(
             onDismissRequest = { showUserAgentDialog = false },
-            title = { Text("User-Agent HTTP") },
+            containerColor = dialogBg,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("User-Agent HTTP", color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary) },
             text = {
                 OutlinedTextField(
                     value = uaText,
@@ -370,7 +449,8 @@ fun SettingsScreen(
                     onClick = {
                         onUserAgentChange(uaText)
                         showUserAgentDialog = false
-                    }
+                    },
+                    shape = RoundedCornerShape(999.dp)
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
@@ -384,11 +464,17 @@ fun SettingsScreen(
     }
 
     if (showClearHistoryDialog) {
+        val dialogBg = if (palette.isDark) Color(0xFF1E1F22) else palette.surface
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            title = { Text("Effacer l'historique ?") },
+            containerColor = dialogBg,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Effacer l'historique ?", color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary) },
             text = {
-                Text("Supprime la liste « Récemment regardées » et la reprise automatique de la dernière chaîne.")
+                Text(
+                    "Supprime la liste « Récemment regardées » et la reprise automatique de la dernière chaîne.",
+                    color = if (palette.isDark) Color(0xFFBDC1C6) else palette.textSecondary
+                )
             },
             confirmButton = {
                 Button(
@@ -396,6 +482,7 @@ fun SettingsScreen(
                         showClearHistoryDialog = false
                         onClearRecents()
                     },
+                    shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.recordingRed),
                     modifier = Modifier.testTag("confirm_clear_history_button")
                 ) {
@@ -412,37 +499,12 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SidebarStatRow(
-    label: String,
-    value: String,
-    valueColor: Color
-) {
-    val palette = LocalAppColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.textSecondary
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = valueColor,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun SettingsListColumn(
+private fun TvSettingsCategoryDetailPane(
+    category: TvSettingsCategory,
     settings: AppSettings,
     updateState: UpdateUiState,
     recordingsPath: String,
+    recLimitLabel: String,
     isBusy: Boolean,
     onOpenAddUrlDialog: () -> Unit,
     onOpenFilePicker: () -> Unit,
@@ -460,297 +522,409 @@ private fun SettingsListColumn(
     onOverlayTimeoutChange: (Int) -> Unit,
     onOpenUserAgentDialog: () -> Unit,
     onClickCheckUpdates: () -> Unit,
-    modifier: Modifier = Modifier
+    onOpenUpdateDialog: () -> Unit
 ) {
-    val palette = LocalAppColors.current
-    val recLimitLabel = remember(settings.recLimitMinutes) {
-        RECORD_LIMIT_OPTIONS.firstOrNull { it.first == settings.recLimitMinutes }?.second ?: "Illimitée"
-    }
-    val updateValueText = when (updateState) {
-        is UpdateUiState.Available -> "Maj ${updateState.release.tagName}"
-        UpdateUiState.Checking -> "Vérification…"
-        is UpdateUiState.Downloading -> "${(updateState.progress * 100).toInt()}%"
-        is UpdateUiState.ReadyToInstall -> "Installer"
-        is UpdateUiState.Error -> "Réessayer"
-        else -> "Vérifier"
-    }
-    val updateValueColor = when (updateState) {
-        is UpdateUiState.Available,
-        is UpdateUiState.ReadyToInstall -> palette.liveEmerald
-        is UpdateUiState.Error -> palette.recordingRed
-        else -> palette.broadcastBlue
-    }
-    val updateDescription = when (updateState) {
-        is UpdateUiState.Error -> "${updateState.title} — ${updateState.message}"
-        else -> "Dépôt officiel fixe • ${GitHubUpdateManager.DEFAULT_GITHUB_REPO}"
-    }
-
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         contentPadding = PaddingValues(bottom = 32.dp),
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
     ) {
-        item(key = "header_playlists") {
-            SettingsSectionHeader(title = "Listes de lecture (M3U)", topPadding = 0)
-        }
-
-        if (isBusy) {
-            item(key = "playlists_busy") {
-                LinearProgressIndicator(
-                    color = palette.broadcastBlue,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                )
-            }
-        }
-
-        item(key = "add_m3u_url") {
-            SettingValueRow(
-                title = stringResource(R.string.add_m3u_url),
-                description = "Importez une playlist IPTV depuis un lien HTTP ou HTTPS.",
-                valueText = "Ajouter",
-                valueColor = palette.broadcastBlue,
-                leadingIcon = AppIcons.AddLink,
-                enabled = !isBusy,
-                testTag = "add_url_button",
-                onClick = onOpenAddUrlDialog
-            )
-        }
-
-        item(key = "add_m3u_file") {
-            SettingValueRow(
-                title = stringResource(R.string.add_m3u_file),
-                description = "Sélectionnez un fichier .m3u ou .m3u8 sur l'appareil.",
-                valueText = "Importer",
-                valueColor = palette.liveEmerald,
-                leadingIcon = AppIcons.FolderOpen,
-                enabled = !isBusy,
-                testTag = "add_file_button",
-                onClick = onOpenFilePicker
-            )
-        }
-
-        item(key = "header_updates") {
-            SettingsSectionHeader(title = "Version & Mises à jour")
-        }
-
-        item(key = "github_update_check") {
-            VersionUpdateSpotlightCard(
-                versionName = BuildConfig.VERSION_NAME,
-                description = updateDescription,
-                actionLabel = updateValueText,
-                accentColor = updateValueColor,
-                testTag = "setting_check_updates",
-                onClick = onClickCheckUpdates
-            )
-        }
-
-        item(key = "header_appearance") {
-            SettingsSectionHeader(title = "Apparence")
-        }
-
-        item(key = "theme_mode") {
-            ThemeModeSelectorCard(
-                selectedMode = settings.themeMode,
-                onSelectMode = onThemeModeChange
-            )
-        }
-
-        item(key = "show_logos") {
-            SettingSwitchRow(
-                title = "Afficher les logos des chaînes",
-                description = "Désactivez pour accélérer les très grandes listes.",
-                leadingIcon = AppIcons.Tv,
-                checked = settings.showLogos,
-                testTag = "setting_show_logos",
-                onToggle = { onShowLogosChange(!settings.showLogos) }
-            )
-        }
-
-        item(key = "header_playback") {
-            SettingsSectionHeader(title = "Lecture & Lecteur")
-        }
-
-        item(key = "resume_last") {
-            SettingSwitchRow(
-                title = "Reprendre la dernière chaîne",
-                description = "Ouvre directement la dernière chaîne regardée au lancement.",
-                leadingIcon = Icons.Rounded.PlayArrow,
-                checked = settings.resumeLast,
-                testTag = "setting_resume_last",
-                onToggle = { onResumeLastChange(!settings.resumeLast) }
-            )
-        }
-
-        item(key = "pip") {
-            SettingSwitchRow(
-                title = "Picture-in-Picture (PiP)",
-                description = "La chaîne continue dans une fenêtre flottante quand vous quittez.",
-                leadingIcon = AppIcons.PictureInPictureAlt,
-                checked = settings.pipEnabled,
-                testTag = "setting_pip",
-                onToggle = { onPipEnabledChange(!settings.pipEnabled) }
-            )
-        }
-
-        item(key = "bg_audio") {
-            SettingSwitchRow(
-                title = "Audio en arrière-plan",
-                description = "Le son continue dans les menus d'Android TV (sans PiP).",
-                leadingIcon = AppIcons.LiveTv,
-                checked = settings.bgAudioEnabled,
-                testTag = "setting_bg_audio",
-                onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
-            )
-        }
-
-        item(key = "buffer") {
-            SettingValueRow(
-                title = "Mémoire tampon (buffer)",
-                description = "Plus élevée = lecture plus stable, démarrage plus lent.",
-                valueText = settings.bufferPreset.label,
-                leadingIcon = AppIcons.PlaylistPlay,
-                testTag = "setting_buffer",
-                onClick = {
-                    val presets = BufferPreset.entries
-                    val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
-                    onBufferPresetChange(next)
-                }
-            )
-        }
-
-        item(key = "aspect_mode") {
-            SettingValueRow(
-                title = "Format vidéo",
-                description = "Ajuster, remplir ou étirer l'image du lecteur.",
-                valueText = settings.aspectMode.label,
-                leadingIcon = AppIcons.GridView,
-                testTag = "setting_aspect_mode",
-                onClick = {
-                    val modes = AspectMode.entries
-                    val next = modes[(modes.indexOf(settings.aspectMode) + 1) % modes.size]
-                    onAspectModeChange(next)
-                }
-            )
-        }
-
-        item(key = "keep_screen_on") {
-            SettingSwitchRow(
-                title = "Garder l'écran allumé",
-                description = "Empêcher la mise en veille pendant la lecture TV.",
-                leadingIcon = AppIcons.Tv,
-                checked = settings.keepScreenOn,
-                testTag = "setting_keep_screen_on",
-                onToggle = { onKeepScreenOnChange(!settings.keepScreenOn) }
-            )
-        }
-
-        item(key = "auto_next") {
-            SettingSwitchRow(
-                title = "Zapping automatique sur erreur",
-                description = "Passe à la chaîne suivante si un flux ne répond pas.",
-                leadingIcon = AppIcons.LiveTv,
-                checked = settings.autoPlayNextOnError,
-                testTag = "setting_auto_next",
-                onToggle = { onAutoPlayNextChange(!settings.autoPlayNextOnError) }
-            )
-        }
-
-        item(key = "overlay_timeout") {
-            SettingValueRow(
-                title = "Durée de l'overlay lecteur",
-                description = "Délai avant le masquage automatique des contrôles.",
-                valueText = "${settings.overlayTimeoutSeconds} s",
-                leadingIcon = AppIcons.ViewList,
-                testTag = "setting_overlay_timeout",
-                onClick = {
-                    val idx = OVERLAY_TIMEOUT_OPTIONS.indexOf(settings.overlayTimeoutSeconds)
-                    val next = OVERLAY_TIMEOUT_OPTIONS[(idx + 1) % OVERLAY_TIMEOUT_OPTIONS.size]
-                    onOverlayTimeoutChange(next)
-                }
-            )
-        }
-
-        item(key = "header_system") {
-            SettingsSectionHeader(title = "Enregistrements & Système")
-        }
-
-        item(key = "rec_limit") {
-            SettingValueRow(
-                title = "Durée maximale d'enregistrement",
-                description = "Arrêt automatique passé ce délai.",
-                valueText = recLimitLabel,
-                valueColor = palette.recordingRed,
-                leadingIcon = AppIcons.FiberManualRecord,
-                testTag = "setting_rec_limit",
-                onClick = {
-                    val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
-                    val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
-                    onRecLimitMinutesChange(next)
-                }
-            )
-        }
-
-        item(key = "user_agent") {
-            SettingValueRow(
-                title = "User-Agent réseau",
-                description = "En-tête HTTP par défaut pour les flux et listes M3U.",
-                valueText = settings.customUserAgent,
-                leadingIcon = AppIcons.Public,
-                testTag = "setting_user_agent",
-                onClick = onOpenUserAgentDialog
-            )
-        }
-
-        item(key = "rec_folder") {
-            SettingValueRow(
-                title = "Dossier des enregistrements",
-                description = recordingsPath,
-                valueText = "",
-                leadingIcon = AppIcons.FolderOpen,
-                testTag = "setting_rec_folder",
-                onClick = {}
-            )
-        }
-
-        item(key = "clear_history") {
-            SettingValueRow(
-                title = "Effacer l'historique « Récemment regardées »",
-                description = "Supprime aussi la reprise automatique de la dernière chaîne.",
-                valueText = "Effacer",
-                valueColor = palette.recordingRed,
-                leadingIcon = AppIcons.DeleteOutline,
-                testTag = "setting_clear_history",
-                onClick = onRequestClearHistory
+        item(key = "pane_${category.name}") {
+            TvSettingsCategoryBodyItems(
+                category = category,
+                settings = settings,
+                updateState = updateState,
+                recordingsPath = recordingsPath,
+                recLimitLabel = recLimitLabel,
+                isBusy = isBusy,
+                onOpenAddUrlDialog = onOpenAddUrlDialog,
+                onOpenFilePicker = onOpenFilePicker,
+                onThemeModeChange = onThemeModeChange,
+                onResumeLastChange = onResumeLastChange,
+                onPipEnabledChange = onPipEnabledChange,
+                onBgAudioEnabledChange = onBgAudioEnabledChange,
+                onShowLogosChange = onShowLogosChange,
+                onBufferPresetChange = onBufferPresetChange,
+                onRecLimitMinutesChange = onRecLimitMinutesChange,
+                onRequestClearHistory = onRequestClearHistory,
+                onAspectModeChange = onAspectModeChange,
+                onKeepScreenOnChange = onKeepScreenOnChange,
+                onAutoPlayNextChange = onAutoPlayNextChange,
+                onOverlayTimeoutChange = onOverlayTimeoutChange,
+                onOpenUserAgentDialog = onOpenUserAgentDialog,
+                onClickCheckUpdates = onClickCheckUpdates,
+                onOpenUpdateDialog = onOpenUpdateDialog
             )
         }
     }
 }
 
 @Composable
-private fun SettingsSectionHeader(
+private fun TvSettingsCategoryBodyItems(
+    category: TvSettingsCategory,
+    settings: AppSettings,
+    updateState: UpdateUiState,
+    recordingsPath: String,
+    recLimitLabel: String,
+    isBusy: Boolean,
+    onOpenAddUrlDialog: () -> Unit,
+    onOpenFilePicker: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onResumeLastChange: (Boolean) -> Unit,
+    onPipEnabledChange: (Boolean) -> Unit,
+    onBgAudioEnabledChange: (Boolean) -> Unit,
+    onShowLogosChange: (Boolean) -> Unit,
+    onBufferPresetChange: (BufferPreset) -> Unit,
+    onRecLimitMinutesChange: (Int) -> Unit,
+    onRequestClearHistory: () -> Unit,
+    onAspectModeChange: (AspectMode) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onAutoPlayNextChange: (Boolean) -> Unit,
+    onOverlayTimeoutChange: (Int) -> Unit,
+    onOpenUserAgentDialog: () -> Unit,
+    onClickCheckUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when (category) {
+            TvSettingsCategory.SOURCES -> {
+                TvPreferenceSectionHeader(title = "Importer une playlist")
+                TvPreferenceActionRow(
+                    title = stringResource(R.string.add_m3u_url),
+                    subtitle = "Ajouter une liste IPTV via une adresse HTTP ou HTTPS",
+                    icon = AppIcons.AddLink,
+                    enabled = !isBusy,
+                    showChevron = true,
+                    testTag = "add_url_button",
+                    onClick = onOpenAddUrlDialog
+                )
+                TvPreferenceActionRow(
+                    title = stringResource(R.string.add_m3u_file),
+                    subtitle = "Sélectionner un fichier .m3u ou .m3u8 local",
+                    icon = AppIcons.FolderOpen,
+                    enabled = !isBusy,
+                    showChevron = true,
+                    testTag = "add_file_button",
+                    onClick = onOpenFilePicker
+                )
+            }
+
+            TvSettingsCategory.DISPLAY -> {
+                TvPreferenceSectionHeader(title = "Thème de l'interface")
+                ThemeMode.entries.forEach { mode ->
+                    val tag = when (mode) {
+                        ThemeMode.DARK -> "theme_mode_dark"
+                        ThemeMode.LIGHT -> "theme_mode_light"
+                        ThemeMode.SYSTEM -> "theme_mode_system"
+                    }
+                    TvPreferenceRadioRow(
+                        title = mode.label,
+                        subtitle = mode.description,
+                        selected = settings.themeMode == mode,
+                        testTag = tag,
+                        onClick = { onThemeModeChange(mode) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                TvPreferenceSectionHeader(title = "Chaînes")
+                TvPreferenceSwitchRow(
+                    title = "Afficher les logos des chaînes",
+                    subtitle = "Désactiver pour alléger les très grandes listes",
+                    checked = settings.showLogos,
+                    testTag = "setting_show_logos",
+                    onToggle = { onShowLogosChange(!settings.showLogos) }
+                )
+            }
+
+            TvSettingsCategory.PLAYBACK -> {
+                TvPreferenceSectionHeader(title = "Comportement")
+                TvPreferenceSwitchRow(
+                    title = "Reprendre la dernière chaîne",
+                    subtitle = "Ouvre automatiquement la dernière chaîne au démarrage",
+                    checked = settings.resumeLast,
+                    testTag = "setting_resume_last",
+                    onToggle = { onResumeLastChange(!settings.resumeLast) }
+                )
+                TvPreferenceSwitchRow(
+                    title = "Picture-in-Picture (PiP)",
+                    subtitle = "Poursuit la lecture en fenêtre flottante",
+                    checked = settings.pipEnabled,
+                    testTag = "setting_pip",
+                    onToggle = { onPipEnabledChange(!settings.pipEnabled) }
+                )
+                TvPreferenceSwitchRow(
+                    title = "Audio en arrière-plan",
+                    subtitle = "Conserve le son dans les menus TV (sans PiP)",
+                    checked = settings.bgAudioEnabled,
+                    testTag = "setting_bg_audio",
+                    onToggle = { onBgAudioEnabledChange(!settings.bgAudioEnabled) }
+                )
+                TvPreferenceSwitchRow(
+                    title = "Garder l'écran allumé",
+                    subtitle = "Empêche la mise en veille pendant la lecture",
+                    checked = settings.keepScreenOn,
+                    testTag = "setting_keep_screen_on",
+                    onToggle = { onKeepScreenOnChange(!settings.keepScreenOn) }
+                )
+                TvPreferenceSwitchRow(
+                    title = "Zapping automatique sur erreur",
+                    subtitle = "Passe à la chaîne suivante si un flux ne répond pas",
+                    checked = settings.autoPlayNextOnError,
+                    testTag = "setting_auto_next",
+                    onToggle = { onAutoPlayNextChange(!settings.autoPlayNextOnError) }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                TvPreferenceSectionHeader(title = "Réglages avancés du lecteur")
+                TvPreferenceActionRow(
+                    title = "Mémoire tampon (buffer)",
+                    subtitle = "Stabilité face aux micro-coupures",
+                    valueText = settings.bufferPreset.label,
+                    testTag = "setting_buffer",
+                    onClick = {
+                        val presets = BufferPreset.entries
+                        val next = presets[(presets.indexOf(settings.bufferPreset) + 1) % presets.size]
+                        onBufferPresetChange(next)
+                    }
+                )
+                TvPreferenceActionRow(
+                    title = "Format vidéo",
+                    subtitle = "Ajuster, remplir ou étirer l'image",
+                    valueText = settings.aspectMode.label,
+                    testTag = "setting_aspect_mode",
+                    onClick = {
+                        val modes = AspectMode.entries
+                        val next = modes[(modes.indexOf(settings.aspectMode) + 1) % modes.size]
+                        onAspectModeChange(next)
+                    }
+                )
+                TvPreferenceActionRow(
+                    title = "Durée de l'overlay lecteur",
+                    subtitle = "Délai avant masquage des contrôles",
+                    valueText = "${settings.overlayTimeoutSeconds} s",
+                    testTag = "setting_overlay_timeout",
+                    onClick = {
+                        val idx = OVERLAY_TIMEOUT_OPTIONS.indexOf(settings.overlayTimeoutSeconds)
+                        val next = OVERLAY_TIMEOUT_OPTIONS[(idx + 1) % OVERLAY_TIMEOUT_OPTIONS.size]
+                        onOverlayTimeoutChange(next)
+                    }
+                )
+            }
+
+            TvSettingsCategory.RECORDING -> {
+                TvPreferenceSectionHeader(title = "Stockage & durée")
+                TvPreferenceActionRow(
+                    title = "Durée maximale d'enregistrement",
+                    subtitle = "Arrêt automatique passé ce délai",
+                    valueText = recLimitLabel,
+                    icon = AppIcons.FiberManualRecord,
+                    testTag = "setting_rec_limit",
+                    onClick = {
+                        val idx = RECORD_LIMIT_OPTIONS.indexOfFirst { it.first == settings.recLimitMinutes }
+                        val next = RECORD_LIMIT_OPTIONS[(idx + 1) % RECORD_LIMIT_OPTIONS.size].first
+                        onRecLimitMinutesChange(next)
+                    }
+                )
+                TvPreferenceActionRow(
+                    title = "Dossier des enregistrements",
+                    subtitle = recordingsPath,
+                    icon = AppIcons.FolderOpen,
+                    testTag = "setting_rec_folder",
+                    onClick = {}
+                )
+            }
+
+            TvSettingsCategory.SYSTEM -> {
+                TvPreferenceSectionHeader(title = "Mise à jour du système")
+                SystemUpdateSummaryRow(
+                    versionName = BuildConfig.VERSION_NAME,
+                    updateState = updateState,
+                    testTag = "setting_check_updates",
+                    onClick = {
+                        when (updateState) {
+                            is UpdateUiState.Available,
+                            is UpdateUiState.ReadyToInstall,
+                            is UpdateUiState.NeedsInstallPermission,
+                            is UpdateUiState.Downloading -> onOpenUpdateDialog()
+                            else -> onClickCheckUpdates()
+                        }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                TvPreferenceSectionHeader(title = "Réseau")
+                TvPreferenceActionRow(
+                    title = "User-Agent HTTP",
+                    subtitle = settings.customUserAgent,
+                    icon = AppIcons.Public,
+                    showChevron = true,
+                    testTag = "setting_user_agent",
+                    onClick = onOpenUserAgentDialog
+                )
+            }
+
+            TvSettingsCategory.ABOUT -> {
+                TvPreferenceSectionHeader(title = "Informations système")
+                TvPreferenceActionRow(
+                    title = "Application",
+                    subtitle = stringResource(R.string.app_name),
+                    onClick = {}
+                )
+                TvPreferenceActionRow(
+                    title = "Version",
+                    subtitle = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    onClick = onClickCheckUpdates
+                )
+                TvPreferenceActionRow(
+                    title = "Source des mises à jour",
+                    subtitle = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
+                    onClick = onClickCheckUpdates
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                TvPreferenceSectionHeader(title = "Historique")
+                TvPreferenceActionRow(
+                    title = "Effacer l'historique « Récemment regardées »",
+                    subtitle = "Supprime aussi la reprise automatique de la dernière chaîne",
+                    icon = AppIcons.DeleteOutline,
+                    testTag = "setting_clear_history",
+                    onClick = onRequestClearHistory
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSettingsCategoryRow(
     title: String,
-    topPadding: Int = 14
+    subtitle: String,
+    icon: ImageVector,
+    selected: Boolean,
+    showDot: Boolean,
+    dotColor: Color,
+    modifier: Modifier = Modifier,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
 ) {
     val palette = LocalAppColors.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.02f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "tv_cat_scale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color(0xFFF1F3F4)
+            selected -> if (palette.isDark) Color(0xFF23252B) else palette.surfaceElevated
+            else -> Color.Transparent
+        },
+        animationSpec = tween(140),
+        label = "tv_cat_bg"
+    )
+    val primaryInk = when {
+        isFocused -> Color(0xFF1F1F1F)
+        palette.isDark -> Color(0xFFF1F3F4)
+        else -> palette.textPrimary
+    }
+    val secondaryInk = when {
+        isFocused -> Color(0xFF444746)
+        palette.isDark -> Color(0xFF9AA0A6)
+        else -> palette.textSecondary
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isFocused) Color(0xFF1F1F1F) else if (selected) Color(0xFF8AB4F8) else secondaryInk,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = primaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (showDot) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = secondaryInk.copy(alpha = if (isFocused || selected) 0.95f else 0.5f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvPreferenceSectionHeader(title: String) {
+    val palette = LocalAppColors.current
     Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.sp,
-        color = palette.broadcastBlue,
-        modifier = Modifier.padding(start = 6.dp, top = topPadding.dp, bottom = 2.dp)
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.2.sp,
+        color = if (palette.isDark) Color(0xFF8AB4F8) else palette.broadcastBlue,
+        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp)
     )
 }
 
 @Composable
-private fun VersionUpdateSpotlightCard(
-    versionName: String,
-    description: String,
-    actionLabel: String,
-    accentColor: Color,
-    testTag: String,
+private fun TvPreferenceActionRow(
+    title: String,
+    subtitle: String = "",
+    valueText: String = "",
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    showChevron: Boolean = false,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     val palette = LocalAppColors.current
@@ -759,276 +933,65 @@ private fun VersionUpdateSpotlightCard(
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.015f else 1f,
         animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
-        label = "update_card_scale"
+        label = "tv_pref_scale"
     )
-    val bgBrush = remember(isFocused, palette.surface, palette.surfaceElevated, palette.broadcastBlueDeep, palette.isDark) {
-        if (isFocused) {
-            Brush.horizontalGradient(listOf(palette.broadcastBlueDeep, palette.surfaceElevated))
-        } else {
-            Brush.horizontalGradient(
-                listOf(
-                    palette.surface,
-                    if (palette.isDark) palette.surfaceVariant else palette.surfaceElevated.copy(alpha = 0.5f)
-                )
-            )
-        }
+    val bgColor = when {
+        isFocused -> Color(0xFFF1F3F4)
+        else -> Color.Transparent
+    }
+    val primaryInk = when {
+        isFocused -> Color(0xFF1F1F1F)
+        palette.isDark -> Color(0xFFF1F3F4)
+        else -> palette.textPrimary
+    }
+    val secondaryInk = when {
+        isFocused -> Color(0xFF444746)
+        palette.isDark -> Color(0xFF9AA0A6)
+        else -> palette.textSecondary
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Color.Transparent,
-        border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else accentColor.copy(alpha = 0.36f)
-        ),
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(20.dp))
-            .background(bgBrush)
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.14f),
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = AppIcons.SystemUpdate,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Live IPTV v$versionName",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(accentColor, CircleShape)
-                    )
-                }
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = accentColor.copy(alpha = if (palette.isDark) 0.22f else 0.15f)
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeModeSelectorCard(
-    selectedMode: ThemeMode,
-    onSelectMode: (ThemeMode) -> Unit
-) {
-    val palette = LocalAppColors.current
-    Surface(
-        shape = SettingCardShape,
-        color = palette.surface,
-        border = BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.72f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Thème de l'interface",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary
-                )
-                Text(
-                    text = selectedMode.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    var isFocused by remember { mutableStateOf(false) }
-                    val isSelected = mode == selectedMode
-                    val scale by animateFloatAsState(
-                        targetValue = if (isFocused) 1.04f else 1f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-                        label = "theme_pill_scale"
-                    )
-                    val bgColor = when {
-                        isFocused -> palette.focusBorder
-                        isSelected -> palette.broadcastBlue.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
-                        else -> palette.surfaceVariant
-                    }
-                    val border = when {
-                        isFocused -> BorderStroke(2.dp, palette.focusBorder)
-                        isSelected -> BorderStroke(1.5.dp, palette.broadcastBlue)
-                        else -> BorderStroke(1.dp, palette.outlineSubtle.copy(alpha = 0.65f))
-                    }
-                    val labelColor = when {
-                        isFocused -> palette.onFocusPill
-                        isSelected -> palette.broadcastBlue
-                        else -> palette.textPrimary
-                    }
-                    val tag = when (mode) {
-                        ThemeMode.DARK -> "theme_mode_dark"
-                        ThemeMode.LIGHT -> "theme_mode_light"
-                        ThemeMode.SYSTEM -> "theme_mode_system"
-                    }
-
-                    Surface(
-                        shape = ThemePillShape,
-                        color = bgColor,
-                        border = border,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .onFocusChanged { isFocused = it.isFocused }
-                            .clip(ThemePillShape)
-                            .clickable { onSelectMode(mode) }
-                            .testTag(tag)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = mode.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
-                                color = labelColor,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingValueRow(
-    title: String,
-    description: String,
-    valueText: String,
-    valueColor: Color = LocalAppColors.current.broadcastBlue,
-    leadingIcon: ImageVector? = null,
-    enabled: Boolean = true,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val palette = LocalAppColors.current
-    var isFocused by remember { mutableStateOf(false) }
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.012f else 1f,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
-        label = "setting_row_scale"
-    )
-
-    Surface(
-        shape = SettingCardShape,
-        color = if (isFocused) palette.surfaceVariant else palette.surface,
-        border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.78f)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .clip(SettingCardShape)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .testTag(testTag)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            if (leadingIcon != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = valueColor.copy(alpha = if (palette.isDark) 0.14f else 0.11f),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = leadingIcon,
-                            contentDescription = null,
-                            tint = if (enabled) valueColor else palette.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isFocused) Color(0xFF1F1F1F) else secondaryInk,
+                    modifier = Modifier.size(21.dp)
+                )
                 Spacer(modifier = Modifier.width(14.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textPrimary
+                    fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (enabled) primaryInk else secondaryInk
                 )
-                if (description.isNotBlank()) {
+                if (subtitle.isNotBlank()) {
                     Text(
-                        text = description,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary,
+                        color = secondaryInk,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1036,98 +999,79 @@ private fun SettingValueRow(
             }
             if (valueText.isNotBlank()) {
                 Spacer(modifier = Modifier.width(12.dp))
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = valueColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
-                ) {
-                    Text(
-                        text = valueText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = valueColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .widthIn(max = 180.dp)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isFocused) Color(0xFF1F1F1F) else Color(0xFF8AB4F8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (showChevron) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = secondaryInk,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SettingSwitchRow(
+private fun TvPreferenceSwitchRow(
     title: String,
-    description: String,
+    subtitle: String,
     checked: Boolean,
     testTag: String,
-    leadingIcon: ImageVector? = null,
     onToggle: () -> Unit
 ) {
     val palette = LocalAppColors.current
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.012f else 1f,
+        targetValue = if (isFocused) 1.015f else 1f,
         animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
-        label = "setting_switch_scale"
+        label = "tv_switch_scale"
     )
-    val tint = if (checked) palette.broadcastBlue else palette.textSecondary
+    val primaryInk = if (isFocused) Color(0xFF1F1F1F) else if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+    val secondaryInk = if (isFocused) Color(0xFF444746) else if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary
 
     Surface(
-        shape = SettingCardShape,
-        color = if (isFocused) palette.surfaceVariant else palette.surface,
-        border = BorderStroke(
-            if (isFocused) 2.dp else 1.dp,
-            if (isFocused) palette.focusBorder else palette.outlineSubtle.copy(alpha = if (palette.isDark) 0.55f else 0.78f)
-        ),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isFocused) Color(0xFFF1F3F4) else Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 58.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(SettingCardShape)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onToggle)
             .testTag(testTag)
     ) {
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            if (leadingIcon != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = tint.copy(alpha = if (palette.isDark) 0.14f else 0.11f),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = leadingIcon,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textPrimary
+                    fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = primaryInk
                 )
                 Text(
-                    text = description,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary,
+                    color = secondaryInk,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1137,9 +1081,203 @@ private fun SettingSwitchRow(
                 checked = checked,
                 onCheckedChange = null,
                 colors = SwitchDefaults.colors(
-                    checkedTrackColor = palette.broadcastBlue,
-                    checkedThumbColor = palette.onPrimaryAction
+                    checkedTrackColor = if (isFocused) Color(0xFF1A73E8) else Color(0xFF8AB4F8),
+                    checkedThumbColor = if (isFocused) Color.White else Color(0xFF0A192F),
+                    uncheckedTrackColor = if (isFocused) Color(0xFFDADCE0) else Color(0xFF3C4043),
+                    uncheckedThumbColor = if (isFocused) Color(0xFF5F6368) else Color(0xFFBDC1C6),
+                    uncheckedBorderColor = Color.Transparent
                 )
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvPreferenceRadioRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "tv_radio_scale"
+    )
+    val primaryInk = if (isFocused) Color(0xFF1F1F1F) else if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+    val secondaryInk = if (isFocused) Color(0xFF444746) else if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isFocused) Color(0xFFF1F3F4) else Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(24.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) {
+                        if (isFocused) Color(0xFF1A73E8) else Color(0xFF8AB4F8)
+                    } else {
+                        Color.Transparent
+                    },
+                    border = BorderStroke(
+                        2.dp,
+                        if (selected) Color.Transparent else secondaryInk
+                    ),
+                    modifier = Modifier.size(20.dp)
+                ) {
+                    if (selected) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = if (isFocused) Color.White else Color(0xFF0A192F),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = primaryInk
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemUpdateSummaryRow(
+    versionName: String,
+    updateState: UpdateUiState,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val statusTitle = when (updateState) {
+        is UpdateUiState.Available -> "Mise à jour disponible (${updateState.release.tagName})"
+        UpdateUiState.Checking -> "Recherche de mises à jour…"
+        is UpdateUiState.Downloading -> "Téléchargement de la mise à jour… ${(updateState.progress * 100).toInt()}%"
+        is UpdateUiState.ReadyToInstall -> "Mise à jour prête à installer"
+        is UpdateUiState.NeedsInstallPermission -> "Autorisation requise pour installer"
+        is UpdateUiState.UpToDate -> "Votre application est à jour"
+        is UpdateUiState.Error -> updateState.title
+        else -> "Mise à jour du système"
+    }
+    val statusSub = when (updateState) {
+        is UpdateUiState.Available -> "Appuyez sur OK pour consulter et installer"
+        is UpdateUiState.Error -> updateState.message
+        else -> "Version actuelle : v$versionName  •  ${GitHubUpdateManager.DEFAULT_GITHUB_REPO}"
+    }
+    val badgeColor = when (updateState) {
+        is UpdateUiState.Available,
+        is UpdateUiState.ReadyToInstall -> palette.liveEmerald
+        is UpdateUiState.Error -> palette.recordingRed
+        else -> if (palette.isDark) Color(0xFF8AB4F8) else palette.broadcastBlue
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+        label = "sys_update_scale"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isFocused) Color(0xFFF1F3F4) else if (palette.isDark) Color(0xFF1E1F24) else palette.surface,
+        border = BorderStroke(
+            1.dp,
+            if (isFocused) Color.Transparent else if (palette.isDark) Color(0xFF2F3138) else palette.outlineSubtle
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (isFocused) Color(0xFF1A73E8).copy(alpha = 0.14f) else badgeColor.copy(alpha = 0.16f),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (updateState is UpdateUiState.UpToDate) Icons.Rounded.Check else AppIcons.SystemUpdate,
+                        contentDescription = null,
+                        tint = if (isFocused) Color(0xFF1A73E8) else badgeColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = statusTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isFocused) Color(0xFF1F1F1F) else if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+                )
+                Text(
+                    text = statusSub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isFocused) Color(0xFF444746) else if (palette.isDark) Color(0xFF9AA0A6) else palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (isFocused) Color(0xFF1F1F1F) else Color(0xFF9AA0A6)
             )
         }
     }
@@ -1150,12 +1288,20 @@ private fun SettingsAddUrlDialog(
     onDismiss: () -> Unit,
     onConfirm: (url: String, customName: String?) -> Unit
 ) {
+    val palette = LocalAppColors.current
     var url by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ajouter une adresse M3U") },
+        containerColor = if (palette.isDark) Color(0xFF1E1F22) else palette.surface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                "Ajouter une adresse M3U",
+                color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -1194,6 +1340,7 @@ private fun SettingsAddUrlDialog(
             Button(
                 onClick = { onConfirm(url, name.ifBlank { null }) },
                 enabled = url.isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("confirm_add_url_button")
             ) {
                 Text(stringResource(R.string.action_add))
