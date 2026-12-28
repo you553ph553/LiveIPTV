@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,8 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,7 +68,6 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SnrtScreen
 import com.example.ui.screens.VenoliePlayerScreen
 import com.example.data.ThemeMode
-import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LiveIptvTheme
 import kotlinx.coroutines.delay
 
@@ -695,40 +691,23 @@ private fun LiveIptvNavHost(
 
 @Composable
 private fun SplashBannerScreen(isDarkMode: Boolean) {
-    if (isDarkMode) {
-        Box(
-            contentAlignment = Alignment.Center,
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (isDarkMode) Color.Black else Color.White)
+            .testTag("splash_screen")
+    ) {
+        Image(
+            painter = painterResource(
+                if (isDarkMode) R.drawable.img_splash_hd_dark
+                else R.drawable.img_splash_hd_1797618395277
+            ),
+            contentDescription = stringResource(R.string.app_name),
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
-                .testTag("splash_screen")
-        ) {
-            Text(
-                text = "TV",
-                fontFamily = DisplayFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 84.sp,
-                letterSpacing = 6.sp,
-                color = Color.White,
-                modifier = Modifier.testTag("splash_tv_wordmark")
-            )
-        }
-    } else {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White)
-                .testTag("splash_screen")
-        ) {
-            Image(
-                painter = painterResource(R.drawable.img_splash_hd_1797618395277),
-                contentDescription = stringResource(R.string.app_name),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("splash_banner_image")
-            )
-        }
+                .testTag("splash_banner_image")
+        )
     }
 }

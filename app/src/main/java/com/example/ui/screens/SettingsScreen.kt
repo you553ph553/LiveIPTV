@@ -113,7 +113,6 @@ private enum class TvSettingsCategory(
     DISPLAY("Affichage", AppIcons.GridView),
     PLAYBACK("Lecture", Icons.Rounded.PlayArrow),
     RECORDING("Enregistrement", AppIcons.FiberManualRecord),
-    SYSTEM("Système", AppIcons.SystemUpdate),
     ABOUT("À propos", Icons.Rounded.Info)
 }
 
@@ -200,14 +199,13 @@ fun SettingsScreen(
         TvSettingsCategory.DISPLAY -> settings.themeMode.label
         TvSettingsCategory.PLAYBACK -> "${settings.aspectMode.label} • ${settings.bufferPreset.label}"
         TvSettingsCategory.RECORDING -> recLimitLabel
-        TvSettingsCategory.SYSTEM -> when (updateState) {
+        TvSettingsCategory.ABOUT -> when (updateState) {
             is UpdateUiState.Available -> "Mise à jour ${updateState.release.tagName}"
             is UpdateUiState.ReadyToInstall -> "Prête à installer"
             UpdateUiState.Checking -> "Recherche en cours…"
             is UpdateUiState.Downloading -> "Téléchargement ${(updateState.progress * 100).toInt()}%"
-            else -> "Mises à jour et réseau"
+            else -> "Version ${BuildConfig.VERSION_NAME} • Mises à jour"
         }
-        TvSettingsCategory.ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
     }
 
     Scaffold(
@@ -270,7 +268,7 @@ fun SettingsScreen(
                                         subtitle = categorySubtitle(category),
                                         icon = category.icon,
                                         selected = isSelected,
-                                        showDot = category == TvSettingsCategory.SYSTEM && hasUpdateBadge,
+                                        showDot = category == TvSettingsCategory.ABOUT && hasUpdateBadge,
                                         dotColor = palette.liveEmerald,
                                         modifier = if (isSelected) {
                                             Modifier.focusRequester(leftActiveFocusRequester)
@@ -735,8 +733,8 @@ private fun TvSettingsCategoryBodyItems(
                 )
             }
 
-            TvSettingsCategory.SYSTEM -> {
-                TvPreferenceSectionHeader(title = "Mise à jour du système")
+            TvSettingsCategory.ABOUT -> {
+                TvPreferenceSectionHeader(title = "Mise à jour de l'application")
                 SystemUpdateSummaryRow(
                     versionName = BuildConfig.VERSION_NAME,
                     updateState = updateState,
@@ -753,19 +751,7 @@ private fun TvSettingsCategoryBodyItems(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                TvPreferenceSectionHeader(title = "Réseau")
-                TvPreferenceActionRow(
-                    title = "User-Agent HTTP",
-                    subtitle = settings.customUserAgent,
-                    icon = AppIcons.Public,
-                    showChevron = true,
-                    testTag = "setting_user_agent",
-                    onClick = onOpenUserAgentDialog
-                )
-            }
-
-            TvSettingsCategory.ABOUT -> {
-                TvPreferenceSectionHeader(title = "Informations système")
+                TvPreferenceSectionHeader(title = "Informations sur l'application")
                 TvPreferenceActionRow(
                     title = "Application",
                     subtitle = stringResource(R.string.app_name),
@@ -780,6 +766,17 @@ private fun TvSettingsCategoryBodyItems(
                     title = "Source des mises à jour",
                     subtitle = GitHubUpdateManager.DEFAULT_GITHUB_REPO,
                     onClick = onClickCheckUpdates
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                TvPreferenceSectionHeader(title = "Réseau")
+                TvPreferenceActionRow(
+                    title = "User-Agent HTTP",
+                    subtitle = settings.customUserAgent,
+                    icon = AppIcons.Public,
+                    showChevron = true,
+                    testTag = "setting_user_agent",
+                    onClick = onOpenUserAgentDialog
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1199,7 +1196,7 @@ private fun SystemUpdateSummaryRow(
         is UpdateUiState.NeedsInstallPermission -> "Autorisation requise pour installer"
         is UpdateUiState.UpToDate -> "Votre application est à jour"
         is UpdateUiState.Error -> updateState.title
-        else -> "Mise à jour du système"
+        else -> "Mise à jour de l'application"
     }
     val statusSub = when (updateState) {
         is UpdateUiState.Available -> "Appuyez sur OK pour consulter et installer"

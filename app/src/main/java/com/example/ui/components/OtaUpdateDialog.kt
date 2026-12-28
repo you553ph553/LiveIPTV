@@ -62,9 +62,9 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
- * Authentic Google TV / Android TV System Update dialog.
- * Mirrors the calm matte charcoal surface, circular system icon, uppercase eyebrow label,
- * clean linear progress bar, and pill-shaped D-pad buttons (#F1F3F4 / #1F1F1F focus inversion).
+ * Compact Google TV-styled Application Update dialog.
+ * Matte charcoal surface, circular app-update icon, uppercase eyebrow label,
+ * linear progress bar, and pill-shaped D-pad buttons (#F1F3F4 / #1F1F1F focus inversion).
  */
 @Composable
 fun OtaUpdateDialog(
@@ -117,15 +117,15 @@ fun OtaUpdateDialog(
                 shadowElevation = if (palette.isDark) 0.dp else 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 440.dp)
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 32.dp, vertical = 28.dp)
+                        .padding(horizontal = 24.dp, vertical = 22.dp)
                         .focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Authentic Google TV System Update Header
+                    // Compact Google TV App Update Header
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -148,7 +148,7 @@ fun OtaUpdateDialog(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(46.dp)
                                 .clip(CircleShape)
                                 .background(iconBg)
                         ) {
@@ -160,31 +160,31 @@ fun OtaUpdateDialog(
                                 },
                                 contentDescription = null,
                                 tint = iconTint,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(18.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
 
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "MISE À JOUR DU SYSTÈME",
+                                text = "MISE À JOUR DE L'APPLICATION",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
-                                letterSpacing = 1.1.sp,
+                                letterSpacing = 1.0.sp,
                                 color = secondaryText
                             )
                             Text(
                                 text = when (updateState) {
                                     is UpdateUiState.Available -> stringResource(R.string.update_dialog_title)
-                                    is UpdateUiState.Downloading -> "Téléchargement de la mise à jour…"
-                                    is UpdateUiState.ReadyToInstall -> "Prête à être installée"
-                                    is UpdateUiState.NeedsInstallPermission -> "Autorisation d'installation requise"
-                                    is UpdateUiState.UpToDate -> "Votre application est à jour"
+                                    is UpdateUiState.Downloading -> "Téléchargement…"
+                                    is UpdateUiState.ReadyToInstall -> "Prête à installer"
+                                    is UpdateUiState.NeedsInstallPermission -> "Autorisation requise"
+                                    is UpdateUiState.UpToDate -> "Application à jour"
                                     is UpdateUiState.Error -> updateState.title
-                                    else -> "Recherche de mises à jour…"
+                                    else -> "Recherche…"
                                 },
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Medium,
                                 color = primaryText,
                                 maxLines = 1,
@@ -193,13 +193,13 @@ fun OtaUpdateDialog(
                         }
                     }
 
-                    // Body content matching Android TV OS layout
+                    // Compact body content
                     when (updateState) {
                         UpdateUiState.Idle,
                         UpdateUiState.Checking -> {
                             Text(
-                                text = "Vérification auprès du serveur de mises à jour ($githubRepo)…",
-                                style = MaterialTheme.typography.bodyLarge,
+                                text = "Vérification des mises à jour…",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = secondaryText
                             )
                             LinearProgressIndicator(
@@ -214,14 +214,9 @@ fun OtaUpdateDialog(
 
                         is UpdateUiState.UpToDate -> {
                             Text(
-                                text = "Vous disposez déjà de la version la plus récente de Live IPTV (v${updateState.currentVersion}).",
-                                style = MaterialTheme.typography.bodyLarge,
+                                text = "Live IPTV v${updateState.currentVersion} est à jour.",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = primaryText
-                            )
-                            Text(
-                                text = "Dernière vérification : ${updateState.latestVersion}  •  $githubRepo",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = secondaryText
                             )
                         }
 
@@ -233,32 +228,23 @@ fun OtaUpdateDialog(
                                 "Taille inconnue"
                             }
 
-                            Text(
-                                text = "Une nouvelle version de Live IPTV est prête à être téléchargée et installée. Vos listes, favoris et réglages seront conservés.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = secondaryText
-                            )
-
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = insetSurface,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Live IPTV  •  v${updateState.currentVersion} → ${rel.tagName}",
+                                        text = "v${updateState.currentVersion} → ${rel.tagName}  •  $sizeLabel",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = primaryText
                                     )
                                     Text(
-                                        text = buildString {
-                                            append("${rel.apkName}  •  $sizeLabel")
-                                            if (!rel.sha256.isNullOrBlank()) append("  •  SHA-256 vérifié")
-                                        },
+                                        text = "Vos listes et favoris seront conservés.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = secondaryText,
                                         maxLines = 1,
@@ -268,39 +254,30 @@ fun OtaUpdateDialog(
                             }
 
                             if (rel.notes.isNotBlank()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = insetSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Text(
-                                        text = "Contenu de la mise à jour",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = primaryText
+                                        text = rel.notes.take(600),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = secondaryText,
+                                        modifier = Modifier
+                                            .heightIn(max = 96.dp)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(12.dp)
                                     )
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = insetSurface,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = rel.notes.take(1500),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = secondaryText,
-                                            modifier = Modifier
-                                                .heightIn(max = 150.dp)
-                                                .verticalScroll(rememberScrollState())
-                                                .padding(14.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
 
                         is UpdateUiState.Downloading -> {
                             Text(
-                                text = "Téléchargement de ${updateState.release.tagName}. Ne quittez pas cette fenêtre avant la fin de la récupération.",
+                                text = "Téléchargement de ${updateState.release.tagName}…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = secondaryText
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
                             if (updateState.totalMb > 0f) {
                                 val pct = (updateState.progress * 100).toInt().coerceIn(0, 100)
                                 LinearProgressIndicator(
@@ -356,15 +333,15 @@ fun OtaUpdateDialog(
 
                         is UpdateUiState.ReadyToInstall -> {
                             Text(
-                                text = "Le paquet ${updateState.release.tagName} est prêt. Sélectionnez « Installer » pour terminer la mise à jour sans perdre vos listes ni vos favoris.",
-                                style = MaterialTheme.typography.bodyLarge,
+                                text = "Version ${updateState.release.tagName} prête à installer.",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = primaryText
                             )
                         }
 
                         is UpdateUiState.NeedsInstallPermission -> {
                             Text(
-                                text = "Pour installer la mise à jour sur Android TV, autorisez « Installer des applications inconnues » pour Live IPTV dans les paramètres système. L'installation reprendra automatiquement à votre retour.",
+                                text = "Autorisez l'installation d'applications inconnues pour Live IPTV.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = primaryText
                             )
