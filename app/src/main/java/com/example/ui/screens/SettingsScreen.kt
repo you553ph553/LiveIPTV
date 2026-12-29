@@ -288,9 +288,9 @@ fun SettingsScreen(
                         // Left Pane: Authentic Google TV Settings Category Column
                         Column(
                             modifier = Modifier
-                                .weight(0.42f)
+                                .weight(0.38f)
                                 .fillMaxHeight()
-                                .padding(start = 28.dp, end = 24.dp, top = 36.dp, bottom = 24.dp)
+                                .padding(start = 24.dp, end = 20.dp, top = 24.dp, bottom = 20.dp)
                                 .focusGroup()
                         ) {
                             Text(
@@ -298,7 +298,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.displaySmall,
                                 fontWeight = FontWeight.Normal,
                                 color = if (palette.isDark) Color(0xFFF1F3F4) else palette.textPrimary,
-                                modifier = Modifier.padding(start = 18.dp, bottom = 24.dp)
+                                modifier = Modifier.padding(start = 18.dp, bottom = 16.dp)
                             )
 
                             LazyColumn(
@@ -344,16 +344,16 @@ fun SettingsScreen(
                         // Right Pane: Authentic Android TV Detail / Preference Pane
                         Box(
                             modifier = Modifier
-                                .weight(0.58f)
+                                .weight(0.62f)
                                 .fillMaxHeight()
                                 .background(rightPaneBg)
                                 .onFocusChanged { if (it.hasFocus) focusInRightPane = true }
-                                .padding(horizontal = 32.dp, vertical = 36.dp)
+                                .padding(start = 28.dp, end = 32.dp, top = 24.dp, bottom = 20.dp)
                                 .focusGroup()
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Text(
                                     text = stringResource(selectedCategory.titleRes),

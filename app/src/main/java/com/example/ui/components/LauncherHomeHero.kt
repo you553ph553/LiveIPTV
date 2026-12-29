@@ -87,8 +87,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val LauncherTileShape = RoundedCornerShape(18.dp)
-private val LauncherLogoTileShape = RoundedCornerShape(20.dp)
+private val LauncherTileShape = RoundedCornerShape(14.dp)
+private val LauncherLogoTileShape = RoundedCornerShape(16.dp)
 
 @Immutable
 data class QuickJumpPill(
@@ -230,8 +230,8 @@ fun LauncherAmbientHero(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(332.dp)
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .height(268.dp)
+            .clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
     ) {
         val isCompact = maxWidth < 600.dp
 
@@ -293,8 +293,8 @@ fun LauncherAmbientHero(
                                     bottom = if (isCompact) 58.dp else 18.dp
                                 )
                                 .size(
-                                    width = if (isCompact) 142.dp else 236.dp,
-                                    height = if (isCompact) 86.dp else 138.dp
+                                    width = if (isCompact) 128.dp else 196.dp,
+                                    height = if (isCompact) 78.dp else 114.dp
                                 )
                         ) {
                             ChannelThumbBox(
@@ -404,10 +404,10 @@ fun LauncherAmbientHero(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isCompact) 20.dp else 28.dp,
+                    start = if (isCompact) 20.dp else 26.dp,
                     end = if (isCompact) 20.dp else 32.dp,
-                    top = 64.dp,
-                    bottom = 34.dp
+                    top = 52.dp,
+                    bottom = 26.dp
                 )
         ) {
             // Status + quality metadata pills
@@ -463,7 +463,7 @@ fun LauncherAmbientHero(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Real channel logo plate + bold launcher title
             Row(
@@ -478,8 +478,8 @@ fun LauncherAmbientHero(
                         shadowElevation = 14.dp,
                         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
                         modifier = Modifier.size(
-                            width = if (isCompact) 78.dp else 104.dp,
-                            height = if (isCompact) 50.dp else 64.dp
+                            width = if (isCompact) 72.dp else 88.dp,
+                            height = if (isCompact) 44.dp else 54.dp
                         )
                     ) {
                         ChannelThumbBox(
@@ -521,7 +521,7 @@ fun LauncherAmbientHero(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Action pills (clean Google TV layout)
             Row(
@@ -661,8 +661,8 @@ fun LauncherQuickPillsRow(
 ) {
     val palette = LocalAppColors.current
     LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
         modifier = modifier
     ) {
         items(pills, key = { it.id }) { pill ->
@@ -783,7 +783,7 @@ fun LauncherMarocTile(
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .width(178.dp)
+            .width(164.dp)
             .zIndex(if (isFocused) 3f else 0f)
     ) {
         Surface(
@@ -893,7 +893,7 @@ fun LauncherChannelCard(
     channel: ChannelEntity,
     showLogos: Boolean,
     channelNumber: Int? = null,
-    cardWidthDp: Int = 228,
+    cardWidthDp: Int = 200,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -1085,7 +1085,7 @@ fun LauncherSeeAllCard(
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .width(172.dp)
+            .width(156.dp)
             .zIndex(if (isFocused) 2f else 0f)
     ) {
         Surface(

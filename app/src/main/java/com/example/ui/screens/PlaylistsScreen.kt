@@ -393,8 +393,8 @@ fun PlaylistsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 1280.dp),
-                    contentPadding = PaddingValues(bottom = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(26.dp)
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     // 1. Full-bleed Ambient Live Preview Hero (Google TV Launcher style)
                     item(key = "launcher_hero") {
@@ -457,8 +457,8 @@ fun PlaylistsScreen(
                         LauncherQuickPillsRow(
                             pills = quickPills,
                             modifier = Modifier
-                                .offset(y = (-14).dp)
-                                .padding(start = 18.dp, end = 24.dp)
+                                .offset(y = (-12).dp)
+                                .padding(start = 18.dp, end = 32.dp)
                         )
                     }
 
@@ -478,11 +478,11 @@ fun PlaylistsScreen(
                                     actionLabel = stringResource(R.string.home_see_all),
                                     actionTestTag = "open_snrt_screen_button",
                                     onAction = onOpenSnrtScreen,
-                                    modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                                    modifier = Modifier.padding(start = 18.dp, end = 32.dp)
                                 )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(start = 18.dp, end = 32.dp, top = 8.dp, bottom = 8.dp)
                                 ) {
                                     items(primaryMarocBouquet, key = { it.id }) { entry ->
                                         LauncherMarocTile(
@@ -514,17 +514,17 @@ fun PlaylistsScreen(
                                     title = stringResource(R.string.recent_section),
                                     subtitle = stringResource(R.string.home_recent_subtitle),
                                     accentDotColor = palette.broadcastBlue,
-                                    modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                                    modifier = Modifier.padding(start = 18.dp, end = 32.dp)
                                 )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(start = 18.dp, end = 32.dp, top = 8.dp, bottom = 8.dp)
                                 ) {
                                     items(recentChannels, key = { "rec_${it.id}" }) { ch ->
                                         LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
-                                            cardWidthDp = 224,
+                                            cardWidthDp = 196,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
                                         )
@@ -544,7 +544,7 @@ fun PlaylistsScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                                    modifier = Modifier.padding(start = 18.dp, end = 32.dp)
                                 ) {
                                     Surface(
                                         shape = CircleShape,
@@ -567,14 +567,14 @@ fun PlaylistsScreen(
                                     )
                                 }
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(start = 18.dp, end = 32.dp, top = 8.dp, bottom = 8.dp)
                                 ) {
                                     items(favoriteChannels, key = { "fav_${it.id}" }) { ch ->
                                         LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
-                                            cardWidthDp = 208,
+                                            cardWidthDp = 190,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
                                         )
@@ -597,17 +597,17 @@ fun PlaylistsScreen(
                                 actionLabel = if (playlists.isNotEmpty()) stringResource(R.string.home_sources_action, playlists.size) else null,
                                 actionTestTag = "manage_sources_button",
                                 onAction = if (playlists.isNotEmpty()) ({ showSourcesDialog = true }) else null,
-                                modifier = Modifier.padding(start = 18.dp, end = 24.dp)
+                                modifier = Modifier.padding(start = 18.dp, end = 32.dp)
                             )
 
                             if (playlists.isEmpty() && allChannelCount == 0 && homeChannelsPreview.isEmpty()) {
                                 Surface(
                                     color = palette.surface,
                                     border = BorderStroke(1.dp, palette.outlineSubtle),
-                                    shape = RoundedCornerShape(22.dp),
+                                    shape = RoundedCornerShape(18.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 18.dp, end = 24.dp)
+                                        .padding(start = 18.dp, end = 32.dp)
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -644,15 +644,15 @@ fun PlaylistsScreen(
                                 }
                             } else {
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(start = 18.dp, end = 24.dp, top = 10.dp, bottom = 10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(start = 18.dp, end = 32.dp, top = 8.dp, bottom = 8.dp)
                                 ) {
                                     itemsIndexed(homeChannelsPreview, key = { _, ch -> "all_${ch.id}" }) { idx, ch ->
                                         LauncherChannelCard(
                                             channel = ch,
                                             showLogos = showLogos,
                                             channelNumber = idx + 1,
-                                            cardWidthDp = 202,
+                                            cardWidthDp = 184,
                                             onFocused = { focusedHero = HeroFocusSelection.Entity(ch) },
                                             onClick = { onPlayChannel(ch) }
                                         )
@@ -676,7 +676,7 @@ fun PlaylistsScreen(
         TvAlertDialog(
             onDismissRequest = { showSourcesDialog = false },
             title = stringResource(R.string.home_manage_sources, playlists.size),
-            maxWidth = 480.dp,
+            maxWidth = 420.dp,
             scrollableContent = false,
             content = {
                 if (playlists.isEmpty()) {

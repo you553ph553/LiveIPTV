@@ -150,8 +150,8 @@ fun SnrtScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 1200.dp)
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 32.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Header row
                 Row(

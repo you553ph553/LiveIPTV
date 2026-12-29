@@ -107,23 +107,23 @@ fun OtaUpdateDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(if (palette.isDark) Color(0xCC000000) else Color(0x700F172A))
-                .padding(horizontal = 28.dp, vertical = 20.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .testTag("ota_update_dialog")
         ) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = dialogSurface,
                 border = BorderStroke(1.dp, dialogBorder),
                 shadowElevation = if (palette.isDark) 0.dp else 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(min = 280.dp, max = 410.dp)
+                    .widthIn(min = 280.dp, max = 388.dp)
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 22.dp, vertical = 18.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                         .focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Compact Google TV App Update Header
                     Row(

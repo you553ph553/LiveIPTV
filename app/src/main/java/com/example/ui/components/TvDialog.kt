@@ -51,7 +51,7 @@ fun TvAlertDialog(
     onDismissRequest: () -> Unit,
     title: String,
     modifier: Modifier = Modifier,
-    maxWidth: Dp = 420.dp,
+    maxWidth: Dp = 390.dp,
     scrollableContent: Boolean = true,
     content: @Composable () -> Unit,
     confirmButton: (@Composable () -> Unit)? = null,
@@ -75,10 +75,10 @@ fun TvAlertDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(if (palette.isDark) Color(0xB8000000) else Color(0x660F172A))
-                .padding(horizontal = 28.dp, vertical = 18.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = surfaceColor,
                 border = BorderStroke(1.dp, borderColor),
                 shadowElevation = if (palette.isDark) 0.dp else 12.dp,
@@ -88,9 +88,9 @@ fun TvAlertDialog(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 22.dp, vertical = 18.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                         .focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = title,
@@ -107,10 +107,10 @@ fun TvAlertDialog(
                             .then(
                                 if (scrollableContent) {
                                     Modifier
-                                        .heightIn(max = 260.dp)
+                                        .heightIn(max = 220.dp)
                                         .verticalScroll(rememberScrollState())
                                 } else {
-                                    Modifier.heightIn(max = 300.dp)
+                                    Modifier.heightIn(max = 260.dp)
                                 }
                             )
                     ) {

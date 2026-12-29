@@ -87,7 +87,7 @@ enum class TopTab {
     NONE
 }
 
-private val RailShape = RoundedCornerShape(34.dp)
+private val RailShape = RoundedCornerShape(28.dp)
 private val RailItemShape = RoundedCornerShape(999.dp)
 
 // Matches PlayerScreen remote button colors 1:1
@@ -135,9 +135,9 @@ fun TvSideNavScaffold(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompact = maxWidth < 540.dp
         val isTightHeight = maxHeight < 500.dp
-        val railStartOffset: Dp = 10.dp
-        val collapsedWidth: Dp = if (isCompact) 62.dp else 70.dp
-        val expandedWidth: Dp = if (isCompact) 228.dp else 256.dp
+        val railStartOffset: Dp = 14.dp
+        val collapsedWidth: Dp = if (isCompact) 58.dp else 64.dp
+        val expandedWidth: Dp = if (isCompact) 212.dp else 232.dp
         val railGutter: Dp = if (isCompact) 14.dp else 18.dp
         val contentStartPadding: Dp = railStartOffset + collapsedWidth + railGutter
 
@@ -285,9 +285,9 @@ private fun TvFloatingRail(
         }
     }
 
-    val itemGap = if (isTightHeight) 4.dp else 8.dp
-    val railVerticalPad = if (isTightHeight) 10.dp else 16.dp
-    val railHorizontalPad = if (isCompact) 7.dp else 10.dp
+    val itemGap = if (isTightHeight) 4.dp else 6.dp
+    val railVerticalPad = if (isTightHeight) 8.dp else 12.dp
+    val railHorizontalPad = if (isCompact) 5.dp else 8.dp
 
     Box(
         modifier = modifier
@@ -650,7 +650,7 @@ private fun TvRailItem(
                 horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (expanded) 13.dp else if (isCompact) 8.dp else 12.dp)
+                    .padding(horizontal = if (expanded) 12.dp else if (isCompact) 6.dp else 10.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,

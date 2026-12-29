@@ -40,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,14 @@ import com.example.player.VideoQualityOption
 import com.example.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 
+private val QualityPanelShape = RoundedCornerShape(4.dp)
+private val QualityItemShape = RoundedCornerShape(4.dp)
+private val GlassTextShadow = Shadow(
+    color = Color(0xCC000000),
+    offset = Offset(0f, 1f),
+    blurRadius = 4f
+)
+
 @Composable
 fun PlayerQualityDialog(
     qualities: List<VideoQualityOption>,
@@ -61,7 +71,6 @@ fun PlayerQualityDialog(
     onSelectQuality: (VideoQualityOption?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalAppColors.current
     val activeOptionFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
     val hasMultiple = qualities.size > 1
@@ -75,24 +84,24 @@ fun PlayerQualityDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x40000000))
+            .background(Color(0x14000000))
             .testTag("player_quality_dialog"),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xA60E121B),
-            border = BorderStroke(1.dp, Color(0x3DFFFFFF)),
+            shape = QualityPanelShape,
+            color = Color(0x3D0A0E16),
+            border = BorderStroke(1.dp, Color(0x52FFFFFF)),
             modifier = Modifier
-                .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 16.dp)
-                .widthIn(max = 310.dp)
+                .widthIn(min = 216.dp, max = 236.dp)
+                .heightIn(min = 204.dp, max = 238.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
                     .focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -102,14 +111,16 @@ fun PlayerQualityDialog(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.player_quality_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall.copy(shadow = GlassTextShadow),
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
@@ -122,8 +133,8 @@ fun PlayerQualityDialog(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.player_quality_close),
-                            tint = Color(0xCCFFFFFF),
-                            modifier = Modifier.size(18.dp)
+                            tint = Color(0xE6FFFFFF),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -145,25 +156,29 @@ fun PlayerQualityDialog(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0x1CFFFFFF),
-                        border = BorderStroke(1.dp, Color(0x28FFFFFF)),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = QualityItemShape,
+                        color = Color(0x14FFFFFF),
+                        border = BorderStroke(1.dp, Color(0x30FFFFFF)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.copy(shadow = GlassTextShadow),
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
                             Text(
                                 text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xCCFFFFFF)
+                                style = MaterialTheme.typography.bodySmall.copy(shadow = GlassTextShadow),
+                                color = Color(0xE0FFFFFF)
                             )
                         }
                     }
@@ -176,7 +191,11 @@ fun PlayerQualityDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("player_quality_close_button")
                         ) {
-                            Text(stringResource(R.string.player_quality_close), color = Color.White)
+                            Text(
+                                text = stringResource(R.string.player_quality_close),
+                                style = MaterialTheme.typography.labelLarge.copy(shadow = GlassTextShadow),
+                                color = Color.White
+                            )
                         }
                     }
                 } else {
@@ -193,9 +212,9 @@ fun PlayerQualityDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 230.dp)
+                            .heightIn(max = 168.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         QualityOptionRow(
                             label = stringResource(R.string.player_quality_auto),
@@ -245,19 +264,19 @@ private fun QualityOptionRow(
     var isFocused by remember { mutableStateOf(false) }
 
     val containerColor = when {
-        isFocused -> Color(0x36FFFFFF)
+        isFocused -> Color(0x38FFFFFF)
         isSelected -> palette.broadcastBlue.copy(alpha = 0.24f)
-        else -> Color(0x14FFFFFF)
+        else -> Color(0x10FFFFFF)
     }
     val borderColor = when {
         isFocused -> Color.White
-        isSelected -> palette.broadcastBlue
-        else -> Color(0x26FFFFFF)
+        isSelected -> Color(0xAA93C5FD)
+        else -> Color(0x1FFFFFFF)
     }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = QualityItemShape,
         color = containerColor,
         border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
@@ -269,33 +288,33 @@ private fun QualityOptionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 7.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(shadow = GlassTextShadow),
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isSelected) Color(0xFF93C5FD) else Color.White,
+                    color = if (isSelected) Color(0xFFBFDBFE) else Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xBBFFFFFF),
+                    style = MaterialTheme.typography.bodySmall.copy(shadow = GlassTextShadow),
+                    color = Color(0xD8FFFFFF),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (isSelected) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = stringResource(R.string.player_selected),
-                    tint = Color(0xFF93C5FD),
-                    modifier = Modifier.size(18.dp)
+                    tint = Color(0xFFBFDBFE),
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

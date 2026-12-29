@@ -116,8 +116,8 @@ fun RecordingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 1240.dp)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(start = 18.dp, end = 32.dp, top = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Header
                 Row(

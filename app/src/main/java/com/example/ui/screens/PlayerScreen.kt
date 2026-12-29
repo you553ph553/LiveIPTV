@@ -916,7 +916,7 @@ fun PlayerScreen(
             }
         } else if (showOverlay && !showChannelPicker) {
             delay(40L)
-            runCatching { recFocusRequester.requestFocus() }
+            runCatching { qualityFocusRequester.requestFocus() }
         } else if (!showOverlay && !showChannelPicker) {
             runCatching { rootFocusRequester.requestFocus() }
         }
@@ -1035,7 +1035,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(TopHudScrim)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    .padding(horizontal = 32.dp, vertical = 18.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1127,7 +1127,7 @@ fun PlayerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(bottom = 112.dp, start = 24.dp, end = 24.dp)
+                .padding(bottom = 96.dp, start = 32.dp, end = 32.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -1162,11 +1162,11 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(BottomHudScrim)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 12.dp, vertical = 18.dp),
+                    .padding(horizontal = 32.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.focusGroup()
                 ) {
@@ -1807,9 +1807,9 @@ private fun TransparentColoredButton(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) Color(0x36FFFFFF) else Color.Transparent,
-        border = null,
+        shape = RoundedCornerShape(10.dp),
+        color = if (isFocused) Color(0x30FFFFFF) else Color.Transparent,
+        border = if (isFocused) BorderStroke(1.5.dp, remoteColor.copy(alpha = 0.85f)) else null,
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -1820,7 +1820,7 @@ private fun TransparentColoredButton(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Icon(
                 imageVector = icon,
