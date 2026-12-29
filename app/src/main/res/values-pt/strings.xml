@@ -17,6 +17,15 @@
     <string name="action_add">Adicionar</string>
     <string name="action_retry">Tentar novamente</string>
     <string name="channels_load_error">Não foi possível carregar os canais.</string>
+    <string name="diagnostic_title">Diagnóstico de falha</string>
+    <string name="diagnostic_subtitle_crash_and_trace">Foi detetada uma falha e um registo de erro (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">Foi registada uma falha no arranque anterior (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">Foi detetado um erro ou abertura incompleta em trace.txt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URLs ocultos)</string>
+    <string name="diagnostic_section_trace">trace.txt (URLs ocultos)</string>
+    <string name="diagnostic_continue">Continuar</string>
+    <string name="diagnostic_clear_and_continue">Limpar e continuar</string>
+    <string name="diagnostic_scroll_hint">Cima / Baixo: deslizar  •  Topo: botões  •  Page/CH: rápido  •  Voltar: continuar</string>
     <string name="action_back">Voltar</string>
     <string name="action_clear">Limpar</string>
     <string name="action_open">Abrir</string>

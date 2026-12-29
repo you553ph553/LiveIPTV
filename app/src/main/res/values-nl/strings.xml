@@ -17,6 +17,15 @@
     <string name="action_add">Toevoegen</string>
     <string name="action_retry">Opnieuw proberen</string>
     <string name="channels_load_error">Kan kanalen niet laden.</string>
+    <string name="diagnostic_title">Crashdiagnose</string>
+    <string name="diagnostic_subtitle_crash_and_trace">Een crash en een fouttrace zijn gedetecteerd (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">Bij de vorige start is een crash vastgelegd (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">Er is een fout of onvolledige opening gedetecteerd in trace.txt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URL’s verborgen)</string>
+    <string name="diagnostic_section_trace">trace.txt (URL’s verborgen)</string>
+    <string name="diagnostic_continue">Doorgaan</string>
+    <string name="diagnostic_clear_and_continue">Wissen en doorgaan</string>
+    <string name="diagnostic_scroll_hint">Omhoog / Omlaag: scrollen  •  Bovenaan: knoppen  •  Page/CH: snel  •  Terug: doorgaan</string>
     <string name="action_back">Terug</string>
     <string name="action_clear">Wissen</string>
     <string name="action_open">Openen</string>

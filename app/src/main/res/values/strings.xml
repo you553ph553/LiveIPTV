@@ -17,6 +17,15 @@
     <string name="action_add">Add</string>
     <string name="action_retry">Retry</string>
     <string name="channels_load_error">Unable to load channels.</string>
+    <string name="diagnostic_title">Crash diagnostic</string>
+    <string name="diagnostic_subtitle_crash_and_trace">A crash and an error trace were detected (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">A crash was recorded on the previous launch (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">An error or incomplete opening was detected in trace.txt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URLs masked)</string>
+    <string name="diagnostic_section_trace">trace.txt (URLs masked)</string>
+    <string name="diagnostic_continue">Continue</string>
+    <string name="diagnostic_clear_and_continue">Clear logs &amp; continue</string>
+    <string name="diagnostic_scroll_hint">Up / Down: scroll  •  Top edge: buttons  •  Page/CH: fast scroll  •  Back: continue</string>
     <string name="action_back">Back</string>
     <string name="action_clear">Clear</string>
     <string name="action_open">Open</string>

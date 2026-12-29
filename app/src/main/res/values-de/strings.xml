@@ -17,6 +17,15 @@
     <string name="action_add">Hinzufügen</string>
     <string name="action_retry">Erneut versuchen</string>
     <string name="channels_load_error">Sender konnten nicht geladen werden.</string>
+    <string name="diagnostic_title">Absturzdiagnose</string>
+    <string name="diagnostic_subtitle_crash_and_trace">Ein Absturz und ein Fehlerprotokoll wurden erkannt (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">Beim letzten Start wurde ein Absturz aufgezeichnet (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">Ein Fehler oder unvollständiges Öffnen wurde in trace.txt erkannt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URLs maskiert)</string>
+    <string name="diagnostic_section_trace">trace.txt (URLs maskiert)</string>
+    <string name="diagnostic_continue">Weiter</string>
+    <string name="diagnostic_clear_and_continue">Löschen &amp; weiter</string>
+    <string name="diagnostic_scroll_hint">Hoch / Runter: scrollen  •  Oben: Schaltflächen  •  Page/CH: schnell  •  Zurück: weiter</string>
     <string name="action_back">Zurück</string>
     <string name="action_clear">Löschen</string>
     <string name="action_open">Öffnen</string>

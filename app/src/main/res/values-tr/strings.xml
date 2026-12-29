@@ -17,6 +17,15 @@
     <string name="action_add">Ekle</string>
     <string name="action_retry">Tekrar dene</string>
     <string name="channels_load_error">Kanallar yüklenemedi.</string>
+    <string name="diagnostic_title">Çökme tanılama</string>
+    <string name="diagnostic_subtitle_crash_and_trace">Bir çökme ve hata izi algılandı (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">Önceki başlatmada bir çökme kaydedildi (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">trace.txt içinde bir hata veya yarım kalan açılış algılandı.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URL’ler gizlendi)</string>
+    <string name="diagnostic_section_trace">trace.txt (URL’ler gizlendi)</string>
+    <string name="diagnostic_continue">Devam et</string>
+    <string name="diagnostic_clear_and_continue">Temizle ve devam et</string>
+    <string name="diagnostic_scroll_hint">Yukarı / Aşağı: kaydır  •  Üstte: düğmeler  •  Page/CH: hızlı  •  Geri: devam</string>
     <string name="action_back">Geri</string>
     <string name="action_clear">Temizle</string>
     <string name="action_open">Aç</string>

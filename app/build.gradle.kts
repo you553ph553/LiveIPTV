@@ -17,7 +17,7 @@ android {
         applicationId = "com.mediatek.iptv.tvcenter"
         minSdk = 24
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 3301
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 3302
         versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "3.3"
         val githubRepoProp = (project.findProperty("githubRepo") as? String)
             ?.trim()

@@ -17,6 +17,15 @@
     <string name="action_add">Aggiungi</string>
     <string name="action_retry">Riprova</string>
     <string name="channels_load_error">Impossibile caricare i canali.</string>
+    <string name="diagnostic_title">Diagnostica arresto anomalo</string>
+    <string name="diagnostic_subtitle_crash_and_trace">Rilevati un arresto anomalo e un errore (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">È stato registrato un arresto anomalo all’avvio precedente (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">Rilevato un errore o apertura incompleta in trace.txt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URL nascosti)</string>
+    <string name="diagnostic_section_trace">trace.txt (URL nascosti)</string>
+    <string name="diagnostic_continue">Continua</string>
+    <string name="diagnostic_clear_and_continue">Cancella e continua</string>
+    <string name="diagnostic_scroll_hint">Su / Giù: scorri  •  In alto: pulsanti  •  Page/CH: rapido  •  Indietro: continua</string>
     <string name="action_back">Indietro</string>
     <string name="action_clear">Cancella</string>
     <string name="action_open">Apri</string>

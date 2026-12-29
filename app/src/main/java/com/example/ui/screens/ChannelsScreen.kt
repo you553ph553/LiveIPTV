@@ -58,6 +58,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +77,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +90,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
+import com.example.CrashDiagnostics
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.ui.ChannelsScreenState
@@ -139,6 +143,7 @@ fun ChannelsScreen(
     updateBadgeTag: String? = null,
     onClickUpdateBadge: () -> Unit = onNavigateSettings
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var channelOptionsTarget by remember { mutableStateOf<ChannelEntity?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
@@ -155,6 +160,18 @@ fun ChannelsScreen(
     val appendState = pagedChannels.loadState.append
     val itemCount = pagedChannels.itemCount
 
+    DisposableEffect(state.favoritesOnly) {
+        CrashDiagnostics.logChannelsStep(
+            context = context,
+            step = "ui_channels_enter favoritesOnly=${state.favoritesOnly} gridView=$isGridView showLogos=$showLogos",
+            channelCount = state.totalCount,
+            groupCount = state.groups.size
+        )
+        onDispose {
+            CrashDiagnostics.markChannelsTraceAborted(context, "screen_disposed")
+        }
+    }
+
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
             snackbarHostState.showSnackbar(feedbackMessage)
@@ -162,15 +179,71 @@ fun ChannelsScreen(
         }
     }
 
-    LaunchedEffect(refreshState) {
-        if (refreshState is LoadState.Error) {
-            Log.e(LOG_TAG, "Channels paging refresh error", refreshState.error)
+    LaunchedEffect(refreshState, itemCount, state.groups.size, state.totalCount) {
+        when (refreshState) {
+            is LoadState.Loading -> {
+                CrashDiagnostics.logChannelsStep(
+                    context = context,
+                    step = "ui_paging_refresh_loading",
+                    channelCount = itemCount,
+                    groupCount = state.groups.size
+                )
+            }
+            is LoadState.Error -> {
+                Log.e(LOG_TAG, "Channels paging refresh error", refreshState.error)
+                CrashDiagnostics.logChannelsStep(
+                    context = context,
+                    step = "ui_paging_refresh_error",
+                    channelCount = itemCount,
+                    groupCount = state.groups.size,
+                    error = refreshState.error,
+                    isFailure = true
+                )
+            }
+            is LoadState.NotLoading -> {
+                CrashDiagnostics.logChannelsStep(
+                    context = context,
+                    step = "ui_paging_refresh_not_loading endReached=${refreshState.endOfPaginationReached}",
+                    channelCount = itemCount,
+                    groupCount = state.groups.size
+                )
+                if (refreshState.endOfPaginationReached || itemCount > 0) {
+                    // Wait two rendered frames so layout/draw crashes inside the grid stay caught by trace.txt.
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    CrashDiagnostics.markChannelsTraceDone(
+                        context = context,
+                        channelCount = state.totalCount.coerceAtLeast(itemCount),
+                        groupCount = state.groups.size
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(state.errorMessage) {
+        if (state.errorMessage != null) {
+            CrashDiagnostics.logChannelsStep(
+                context = context,
+                step = "ui_state_error_message msg=${state.errorMessage}",
+                channelCount = state.filteredCount,
+                groupCount = state.groups.size,
+                isFailure = true
+            )
         }
     }
 
     LaunchedEffect(appendState) {
         if (appendState is LoadState.Error) {
             Log.e(LOG_TAG, "Channels paging append error", appendState.error)
+            CrashDiagnostics.logChannelsStep(
+                context = context,
+                step = "ui_paging_append_error",
+                channelCount = itemCount,
+                groupCount = state.groups.size,
+                error = appendState.error,
+                isFailure = true
+            )
         }
     }
 

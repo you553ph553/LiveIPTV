@@ -61,6 +61,7 @@ import com.example.ui.navigation.SnrtRoute
 import com.example.ui.navigation.VenolieRoute
 import com.example.ui.screens.ChannelDetailScreen
 import com.example.ui.screens.ChannelsScreen
+import com.example.ui.screens.DiagnosticScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.RecordingPlayerScreen
@@ -82,6 +83,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            val initialDiagnostic = remember { CrashDiagnostics.loadPendingFailureReport(applicationContext) }
+            var pendingDiagnostic by remember { mutableStateOf(initialDiagnostic) }
+            val activeDiagnostic = pendingDiagnostic
+            if (activeDiagnostic != null) {
+                LiveIptvTheme(themeMode = ThemeMode.DARK) {
+                    DiagnosticScreen(
+                        report = activeDiagnostic,
+                        onContinue = { pendingDiagnostic = null },
+                        onClearAndContinue = {
+                            CrashDiagnostics.clearReports(applicationContext)
+                            pendingDiagnostic = null
+                        }
+                    )
+                }
+                return@setContent
+            }
+
             val sharedViewModel: IptvViewModel = viewModel()
             val rootSettings by sharedViewModel.settings.collectAsStateWithLifecycle()
             val isDarkMode = when (rootSettings.themeMode) {
@@ -191,6 +209,12 @@ private fun LiveIptvNavHost(
     }
 
     fun navigateToChannelsGrid() {
+        CrashDiagnostics.startChannelsTrace(
+            context = context,
+            playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+            favoritesOnly = false,
+            source = "nav_channels_grid"
+        )
         viewModel.resetChannelFilters()
         viewModel.setChannelsPlaylistId(IptvRepository.ALL_PLAYLISTS_ID)
         navigateTopTab(ChannelsRoute(playlistId = IptvRepository.ALL_PLAYLISTS_ID, showTopNav = true))
@@ -236,6 +260,12 @@ private fun LiveIptvNavHost(
                 onNavigateRecordings = { navigateTopTab(RecordingsRoute) },
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onOpenPlaylist = { playlist ->
+                    CrashDiagnostics.startChannelsTrace(
+                        context = context,
+                        playlistId = playlist.id,
+                        favoritesOnly = false,
+                        source = "nav_open_playlist"
+                    )
                     viewModel.resetChannelFilters()
                     viewModel.setChannelsPlaylistId(playlist.id)
                     navController.navigate(ChannelsRoute(playlistId = playlist.id))
@@ -415,6 +445,14 @@ private fun LiveIptvNavHost(
         }
 
         composable<FavoritesRoute> {
+            LaunchedEffect(Unit) {
+                CrashDiagnostics.ensureChannelsTraceStarted(
+                    context = context,
+                    playlistId = IptvRepository.ALL_PLAYLISTS_ID,
+                    favoritesOnly = true,
+                    source = "route_favorites"
+                )
+            }
             val state by remember {
                 viewModel.observeFavoritesState()
             }.collectAsStateWithLifecycle(initialValue = ChannelsScreenState(favoritesOnly = true))
@@ -469,6 +507,16 @@ private fun LiveIptvNavHost(
         composable<ChannelsRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<ChannelsRoute>()
             LaunchedEffect(route.playlistId) {
+                CrashDiagnostics.ensureChannelsTraceStarted(
+                    context = context,
+                    playlistId = route.playlistId,
+                    favoritesOnly = false,
+                    source = "route_channels"
+                )
+                CrashDiagnostics.logChannelsStep(
+                    context = context,
+                    step = "route_channels_enter playlistId=${route.playlistId} showTopNav=${route.showTopNav}"
+                )
                 viewModel.setChannelsPlaylistId(route.playlistId)
             }
             val state by remember(route.playlistId) {

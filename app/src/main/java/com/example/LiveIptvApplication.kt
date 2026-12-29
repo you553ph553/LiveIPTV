@@ -16,6 +16,11 @@ import java.util.concurrent.TimeUnit
 
 class LiveIptvApplication : Application(), ImageLoaderFactory {
 
+    override fun onCreate() {
+        super.onCreate()
+        CrashDiagnostics.installUncaughtExceptionHandler(this)
+    }
+
     /**
      * Smooth in-session RAM cache + fresh web fetching (no stale disk cache) with snappy
      * timeouts and SVG support so channel logos always load from the web without stuttering.

@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.example.BuildConfig
+import com.example.CrashDiagnostics
 import com.example.data.AppSettings
 import com.example.data.AspectMode
 import com.example.data.BufferPreset
@@ -214,6 +215,11 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { key ->
             val favoritesOnly = key.selectedGroup == GROUP_FAVORITES
             val sqlGroup = if (favoritesOnly) null else key.selectedGroup
+            CrashDiagnostics.logChannelsStep(
+                context = getApplication(),
+                step = "vm_pagedChannels_query playlistId=${key.playlistId} favOnly=$favoritesOnly " +
+                    "hasGroup=${sqlGroup != null} hasQuery=${key.query.isNotEmpty()} retryTick=${key.retryTick}"
+            )
             if (key.playlistId <= 0L) {
                 repository.pagedAllFilteredChannels(
                     groupFilter = sqlGroup,
@@ -512,6 +518,10 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setChannelsPlaylistId(playlistId: Long) {
+        CrashDiagnostics.logChannelsStep(
+            context = getApplication(),
+            step = "vm_setChannelsPlaylistId playlistId=$playlistId changed=${_activeChannelsPlaylistId.value != playlistId}"
+        )
         if (_activeChannelsPlaylistId.value != playlistId) {
             _activeChannelsPlaylistId.value = playlistId
         }
@@ -550,6 +560,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 (if (isMergedAll) repository.observeAllChannelCount() else repository.observePlaylistChannelCount(playlistId)).distinctUntilChanged(),
                 (if (isMergedAll) repository.observeAllFavoriteCount() else repository.observePlaylistFavoriteCount(playlistId)).distinctUntilChanged()
             ) { rows, totalCount, favCount ->
+                CrashDiagnostics.logChannelsStep(
+                    context = getApplication(),
+                    step = "vm_groups_loaded playlistId=$playlistId favCount=$favCount",
+                    channelCount = totalCount,
+                    groupCount = rows.size
+                )
                 val groups = buildList {
                     add(GroupSummary(name = "Favoris", count = favCount, isFavoritesCategory = true))
                     rows.forEach { row ->
@@ -615,6 +631,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                     params.selectedGroup != null && payload.validGroupNames.contains(params.selectedGroup) -> params.selectedGroup
                     else -> null
                 }
+                CrashDiagnostics.logChannelsStep(
+                    context = getApplication(),
+                    step = "vm_state_emit playlistId=$playlistId total=${payload.totalCount}",
+                    channelCount = payload.filteredCount,
+                    groupCount = payload.groups.size
+                )
                 ChannelsScreenState(
                     playlist = playlist,
                     favoritesOnly = false,
@@ -628,6 +650,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             }.catch { t ->
                 if (t is CancellationException) throw t
                 Log.e(TAG, "Failed loading channels metadata for playlistId=$playlistId", t)
+                CrashDiagnostics.logChannelsStep(
+                    context = getApplication(),
+                    step = "vm_state_error playlistId=$playlistId",
+                    error = t,
+                    isFailure = true
+                )
                 emit(
                     ChannelsScreenState(
                         playlist = null,
@@ -652,6 +680,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                 repository.observeFilteredFavoriteChannelsCount(trimmed).distinctUntilChanged(),
                 repository.observeFilteredFavoriteChannelsCount("").distinctUntilChanged()
             ) { filteredCount, totalFavs ->
+                CrashDiagnostics.logChannelsStep(
+                    context = getApplication(),
+                    step = "vm_favorites_state_emit totalFavs=$totalFavs",
+                    channelCount = filteredCount,
+                    groupCount = 0
+                )
                 ChannelsScreenState(
                     playlist = null,
                     favoritesOnly = true,
@@ -665,6 +699,12 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
             }.catch { t ->
                 if (t is CancellationException) throw t
                 Log.e(TAG, "Failed loading favorites metadata", t)
+                CrashDiagnostics.logChannelsStep(
+                    context = getApplication(),
+                    step = "vm_favorites_state_error",
+                    error = t,
+                    isFailure = true
+                )
                 emit(
                     ChannelsScreenState(
                         playlist = null,

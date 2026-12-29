@@ -17,6 +17,15 @@
     <string name="action_add">إضافة</string>
     <string name="action_retry">إعادة المحاولة</string>
     <string name="channels_load_error">تعذر تحميل القنوات.</string>
+    <string name="diagnostic_title">تشخيص التعطل</string>
+    <string name="diagnostic_subtitle_crash_and_trace">تم اكتشاف تعطل وسجل خطأ (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">تم تسجيل تعطل في التشغيل السابق (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">تم اكتشاف خطأ أو فتح غير مكتمل في trace.txt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (تم إخفاء الروابط)</string>
+    <string name="diagnostic_section_trace">trace.txt (تم إخفاء الروابط)</string>
+    <string name="diagnostic_continue">متابعة</string>
+    <string name="diagnostic_clear_and_continue">مسح السجلات والمتابعة</string>
+    <string name="diagnostic_scroll_hint">أعلى / أسفل: تمرير  •  الأعلى: الأزرار  •  Page/CH: سريع  •  رجوع: متابعة</string>
     <string name="action_back">رجوع</string>
     <string name="action_clear">مسح</string>
     <string name="action_open">فتح</string>

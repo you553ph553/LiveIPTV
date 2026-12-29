@@ -17,6 +17,15 @@
     <string name="action_add">Ajouter</string>
     <string name="action_retry">Réessayer</string>
     <string name="channels_load_error">Impossible de charger les chaînes.</string>
+    <string name="diagnostic_title">Diagnostic de plantage</string>
+    <string name="diagnostic_subtitle_crash_and_trace">Un plantage et une trace d’échec ont été détectés (last_crash.txt + trace.txt).</string>
+    <string name="diagnostic_subtitle_crash">Un plantage a été enregistré au lancement précédent (last_crash.txt).</string>
+    <string name="diagnostic_subtitle_trace">Une erreur ou une ouverture interrompue a été détectée dans trace.txt.</string>
+    <string name="diagnostic_section_crash">last_crash.txt (URL masquées)</string>
+    <string name="diagnostic_section_trace">trace.txt (URL masquées)</string>
+    <string name="diagnostic_continue">Continuer</string>
+    <string name="diagnostic_clear_and_continue">Effacer et continuer</string>
+    <string name="diagnostic_scroll_hint">Haut / Bas : défiler  •  Tout en haut : boutons  •  Page/CH : rapide  •  Retour : continuer</string>
     <string name="action_back">Retour</string>
     <string name="action_clear">Effacer</string>
     <string name="action_open">Ouvrir</string>
