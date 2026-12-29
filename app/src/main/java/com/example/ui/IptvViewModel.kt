@@ -3,9 +3,12 @@ package com.example.ui
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import com.example.BuildConfig
 import com.example.data.AppSettings
 import com.example.data.AspectMode
@@ -27,6 +30,7 @@ import com.example.data.StreamRecorder
 import com.example.data.ThemeMode
 import com.example.data.UpdateUiState
 import com.example.player.PlayerHolder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -34,10 +38,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -56,11 +62,10 @@ data class ChannelsScreenState(
     val favoritesOnly: Boolean = false,
     val totalCount: Int = 0,
     val filteredCount: Int = 0,
-    val channels: List<ChannelEntity> = emptyList(),
     val groups: List<GroupSummary> = emptyList(),
     val selectedGroup: String? = null,
     val searchQuery: String = "",
-    val hasMore: Boolean = false
+    val errorMessage: String? = null
 )
 
 sealed interface StartupTarget {
@@ -72,11 +77,17 @@ sealed interface StartupTarget {
 private data class ChannelFilterParams(
     val query: String,
     val selectedGroup: String?,
-    val limit: Int
+    val retryTick: Int
 )
 
-private data class ChannelPagePayload(
-    val channels: List<ChannelEntity>,
+private data class PagedChannelsKey(
+    val playlistId: Long,
+    val query: String,
+    val selectedGroup: String?,
+    val retryTick: Int
+)
+
+private data class ChannelMetaPayload(
     val filteredCount: Int,
     val totalCount: Int,
     val groups: List<GroupSummary>,
@@ -87,9 +98,8 @@ private data class ChannelPagePayload(
 class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
+        private const val TAG = "LiveIPTV"
         const val GROUP_FAVORITES = "__FAVORITES__"
-        private const val INITIAL_PAGE_LIMIT = 200
-        private const val PAGE_INCREMENT = 200
         private const val MAX_PLAYER_CHANNELS = 2_000
     }
 
@@ -185,29 +195,83 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedGroup = MutableStateFlow<String?>(null)
-    private val _channelLimit = MutableStateFlow(INITIAL_PAGE_LIMIT)
+    private val _activeChannelsPlaylistId = MutableStateFlow(IptvRepository.ALL_PLAYLISTS_ID)
+    private val _channelsRetryTick = MutableStateFlow(0)
+
+    val pagedChannels: Flow<PagingData<ChannelEntity>> = combine(
+        _activeChannelsPlaylistId,
+        _searchQuery,
+        _selectedGroup,
+        _channelsRetryTick
+    ) { playlistId, query, group, retryTick ->
+        PagedChannelsKey(
+            playlistId = playlistId,
+            query = query.trim(),
+            selectedGroup = group,
+            retryTick = retryTick
+        )
+    }.distinctUntilChanged()
+        .flatMapLatest { key ->
+            val favoritesOnly = key.selectedGroup == GROUP_FAVORITES
+            val sqlGroup = if (favoritesOnly) null else key.selectedGroup
+            if (key.playlistId <= 0L) {
+                repository.pagedAllFilteredChannels(
+                    groupFilter = sqlGroup,
+                    favoritesOnly = favoritesOnly,
+                    query = key.query
+                )
+            } else {
+                repository.pagedFilteredChannels(
+                    playlistId = key.playlistId,
+                    groupFilter = sqlGroup,
+                    favoritesOnly = favoritesOnly,
+                    query = key.query
+                )
+            }
+        }
+        .flowOn(Dispatchers.IO)
+        .cachedIn(viewModelScope)
+
+    val pagedFavoriteChannels: Flow<PagingData<ChannelEntity>> = combine(
+        _searchQuery,
+        _channelsRetryTick
+    ) { query, retryTick ->
+        query.trim() to retryTick
+    }.distinctUntilChanged()
+        .flatMapLatest { (query, _) ->
+            repository.pagedFilteredFavoriteChannels(query)
+        }
+        .flowOn(Dispatchers.IO)
+        .cachedIn(viewModelScope)
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.ensureDefaultPlaylistSeeded(settingsStore)
-            val (loadedSnrt, source) = SnrtChannels.loadChannels(getApplication())
-            _snrtChannels.value = loadedSnrt
-            _snrtConfigSource.value = source
-            _snrtPlaylistId.value = repository.ensureSnrtPlaylistSeeded()
-            val prefs = runCatching { settingsStore.settingsFlow.first() }.getOrDefault(AppSettings())
-            val targetChannel = if (prefs.resumeLast) {
-                repository.getLastWatchedChannel() ?: repository.getFirstChannel()
-            } else {
-                null
+            try {
+                repository.ensureDefaultPlaylistSeeded(settingsStore)
+                val (loadedSnrt, source) = SnrtChannels.loadChannels(getApplication())
+                _snrtChannels.value = loadedSnrt
+                _snrtConfigSource.value = source
+                _snrtPlaylistId.value = repository.ensureSnrtPlaylistSeeded()
+                val prefs = runCatching { settingsStore.settingsFlow.first() }.getOrDefault(AppSettings())
+                val targetChannel = if (prefs.resumeLast) {
+                    repository.getLastWatchedChannel() ?: repository.getFirstChannel()
+                } else {
+                    null
+                }
+                _startupTarget.value = if (targetChannel != null) {
+                    StartupTarget.Player(targetChannel)
+                } else {
+                    StartupTarget.Home
+                }
+                GitHubUpdateManager.cleanupOldUpdates(getApplication())
+                kotlinx.coroutines.delay(2_500L)
+                checkForUpdates(silent = true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e(TAG, "Error during startup initialization", t)
+                _startupTarget.value = StartupTarget.Home
             }
-            _startupTarget.value = if (targetChannel != null) {
-                StartupTarget.Player(targetChannel)
-            } else {
-                StartupTarget.Home
-            }
-            GitHubUpdateManager.cleanupOldUpdates(getApplication())
-            kotlinx.coroutines.delay(2_500L)
-            checkForUpdates(silent = true)
         }
     }
 
@@ -447,24 +511,27 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         _feedbackMessage.value = null
     }
 
+    fun setChannelsPlaylistId(playlistId: Long) {
+        if (_activeChannelsPlaylistId.value != playlistId) {
+            _activeChannelsPlaylistId.value = playlistId
+        }
+    }
+
     fun resetChannelFilters() {
         _searchQuery.value = ""
         _selectedGroup.value = null
-        _channelLimit.value = INITIAL_PAGE_LIMIT
     }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
-        _channelLimit.value = INITIAL_PAGE_LIMIT
     }
 
     fun setSelectedGroup(group: String?) {
         _selectedGroup.value = group
-        _channelLimit.value = INITIAL_PAGE_LIMIT
     }
 
-    fun loadMoreChannels() {
-        _channelLimit.value = (_channelLimit.value + PAGE_INCREMENT).coerceAtMost(10_000)
+    fun retryChannelsLoad() {
+        _channelsRetryTick.value += 1
     }
 
     fun observeChannelsState(playlistId: Long): Flow<ChannelsScreenState> {
@@ -472,135 +539,139 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         val filterParamsFlow = combine(
             _searchQuery,
             _selectedGroup,
-            _channelLimit
-        ) { query, group, limit ->
-            ChannelFilterParams(query = query, selectedGroup = group, limit = limit)
+            _channelsRetryTick
+        ) { query, group, retryTick ->
+            ChannelFilterParams(query = query, selectedGroup = group, retryTick = retryTick)
         }.distinctUntilChanged()
 
-        val groupsFlow = combine(
-            (if (isMergedAll) repository.observeAllGroupCounts() else repository.observeGroupCounts(playlistId)).distinctUntilChanged(),
-            (if (isMergedAll) repository.observeAllChannelCount() else repository.observePlaylistChannelCount(playlistId)).distinctUntilChanged(),
-            (if (isMergedAll) repository.observeAllFavoriteCount() else repository.observePlaylistFavoriteCount(playlistId)).distinctUntilChanged()
-        ) { rows, totalCount, favCount ->
-            val groups = buildList {
-                add(GroupSummary(name = "Favoris", count = favCount, isFavoritesCategory = true))
-                rows.forEach { row ->
-                    add(GroupSummary(name = row.groupTitle, count = row.count, isFavoritesCategory = false))
+        return _channelsRetryTick.flatMapLatest {
+            val groupsFlow = combine(
+                (if (isMergedAll) repository.observeAllGroupCounts() else repository.observeGroupCounts(playlistId)).distinctUntilChanged(),
+                (if (isMergedAll) repository.observeAllChannelCount() else repository.observePlaylistChannelCount(playlistId)).distinctUntilChanged(),
+                (if (isMergedAll) repository.observeAllFavoriteCount() else repository.observePlaylistFavoriteCount(playlistId)).distinctUntilChanged()
+            ) { rows, totalCount, favCount ->
+                val groups = buildList {
+                    add(GroupSummary(name = "Favoris", count = favCount, isFavoritesCategory = true))
+                    rows.forEach { row ->
+                        add(GroupSummary(name = row.groupTitle, count = row.count, isFavoritesCategory = false))
+                    }
+                }
+                Triple(totalCount, groups, rows.mapTo(HashSet(rows.size)) { it.groupTitle })
+            }
+
+            val metaPayloadFlow = combine(groupsFlow, filterParamsFlow) { groupInfo, params ->
+                groupInfo to params
+            }.flatMapLatest { (groupInfo, params) ->
+                val (totalCount, groups, validNames) = groupInfo
+                val activeGroup = when {
+                    params.selectedGroup == GROUP_FAVORITES -> GROUP_FAVORITES
+                    params.selectedGroup != null && validNames.contains(params.selectedGroup) -> params.selectedGroup
+                    else -> null
+                }
+                val favoritesOnly = activeGroup == GROUP_FAVORITES
+                val sqlGroup = if (favoritesOnly) null else activeGroup
+                val trimmed = params.query.trim()
+
+                val countFlow = if (isMergedAll) {
+                    repository.observeAllFilteredChannelsCount(
+                        groupFilter = sqlGroup,
+                        favoritesOnly = favoritesOnly,
+                        query = trimmed
+                    )
+                } else {
+                    repository.observeFilteredChannelsCount(
+                        playlistId = playlistId,
+                        groupFilter = sqlGroup,
+                        favoritesOnly = favoritesOnly,
+                        query = trimmed
+                    )
+                }
+
+                countFlow.distinctUntilChanged().let { cf ->
+                    combine(cf, flowOf(Unit)) { filteredCount, _ ->
+                        ChannelMetaPayload(
+                            filteredCount = filteredCount,
+                            totalCount = totalCount,
+                            groups = groups,
+                            validGroupNames = validNames
+                        )
+                    }
                 }
             }
-            Triple(totalCount, groups, rows.mapTo(HashSet(rows.size)) { it.groupTitle })
-        }
 
-        val pagePayloadFlow = combine(groupsFlow, filterParamsFlow) { groupInfo, params ->
-            groupInfo to params
-        }.flatMapLatest { (groupInfo, params) ->
-            val (totalCount, groups, validNames) = groupInfo
-            val activeGroup = when {
-                params.selectedGroup == GROUP_FAVORITES -> GROUP_FAVORITES
-                params.selectedGroup != null && validNames.contains(params.selectedGroup) -> params.selectedGroup
-                else -> null
-            }
-            val favoritesOnly = activeGroup == GROUP_FAVORITES
-            val sqlGroup = if (favoritesOnly) null else activeGroup
-            val trimmed = params.query.trim()
-
-            val channelsFlow = if (isMergedAll) {
-                repository.observeAllFilteredChannels(
-                    groupFilter = sqlGroup,
-                    favoritesOnly = favoritesOnly,
-                    query = trimmed,
-                    limit = params.limit
-                )
+            val playlistFlow: Flow<PlaylistEntity?> = if (isMergedAll) {
+                flowOf(null)
             } else {
-                repository.observeFilteredChannels(
-                    playlistId = playlistId,
-                    groupFilter = sqlGroup,
-                    favoritesOnly = favoritesOnly,
-                    query = trimmed,
-                    limit = params.limit
-                )
-            }
-            val countFlow = if (isMergedAll) {
-                repository.observeAllFilteredChannelsCount(
-                    groupFilter = sqlGroup,
-                    favoritesOnly = favoritesOnly,
-                    query = trimmed
-                )
-            } else {
-                repository.observeFilteredChannelsCount(
-                    playlistId = playlistId,
-                    groupFilter = sqlGroup,
-                    favoritesOnly = favoritesOnly,
-                    query = trimmed
-                )
+                repository.observePlaylist(playlistId).distinctUntilChanged()
             }
 
             combine(
-                channelsFlow.distinctUntilChanged(),
-                countFlow.distinctUntilChanged()
-            ) { channels, filteredCount ->
-                ChannelPagePayload(
-                    channels = channels,
-                    filteredCount = filteredCount,
-                    totalCount = totalCount,
-                    groups = groups,
-                    validGroupNames = validNames
+                playlistFlow,
+                metaPayloadFlow,
+                filterParamsFlow
+            ) { playlist, payload, params ->
+                val activeGroup = when {
+                    params.selectedGroup == GROUP_FAVORITES -> GROUP_FAVORITES
+                    params.selectedGroup != null && payload.validGroupNames.contains(params.selectedGroup) -> params.selectedGroup
+                    else -> null
+                }
+                ChannelsScreenState(
+                    playlist = playlist,
+                    favoritesOnly = false,
+                    totalCount = payload.totalCount,
+                    filteredCount = payload.filteredCount,
+                    groups = payload.groups,
+                    selectedGroup = activeGroup,
+                    searchQuery = params.query,
+                    errorMessage = null
+                )
+            }.catch { t ->
+                if (t is CancellationException) throw t
+                Log.e(TAG, "Failed loading channels metadata for playlistId=$playlistId", t)
+                emit(
+                    ChannelsScreenState(
+                        playlist = null,
+                        favoritesOnly = false,
+                        searchQuery = _searchQuery.value,
+                        selectedGroup = _selectedGroup.value,
+                        errorMessage = t.message ?: t::class.java.simpleName
+                    )
                 )
             }
-        }
-
-        val playlistFlow: Flow<PlaylistEntity?> = if (isMergedAll) {
-            kotlinx.coroutines.flow.flowOf(null)
-        } else {
-            repository.observePlaylist(playlistId).distinctUntilChanged()
-        }
-
-        return combine(
-            playlistFlow,
-            pagePayloadFlow,
-            filterParamsFlow
-        ) { playlist, payload, params ->
-            val activeGroup = when {
-                params.selectedGroup == GROUP_FAVORITES -> GROUP_FAVORITES
-                params.selectedGroup != null && payload.validGroupNames.contains(params.selectedGroup) -> params.selectedGroup
-                else -> null
-            }
-            ChannelsScreenState(
-                playlist = playlist,
-                favoritesOnly = false,
-                totalCount = payload.totalCount,
-                filteredCount = payload.filteredCount,
-                channels = payload.channels,
-                groups = payload.groups,
-                selectedGroup = activeGroup,
-                searchQuery = params.query,
-                hasMore = payload.channels.size < payload.filteredCount
-            )
         }.flowOn(Dispatchers.Default)
     }
 
     fun observeFavoritesState(): Flow<ChannelsScreenState> {
-        val filterFlow = combine(_searchQuery, _channelLimit) { query, limit ->
-            query to limit
+        val filterFlow = combine(_searchQuery, _channelsRetryTick) { query, retryTick ->
+            query to retryTick
         }.distinctUntilChanged()
 
-        return filterFlow.flatMapLatest { (query, limit) ->
+        return filterFlow.flatMapLatest { (query, _) ->
             val trimmed = query.trim()
             combine(
-                repository.observeFilteredFavoriteChannels(trimmed, limit).distinctUntilChanged(),
                 repository.observeFilteredFavoriteChannelsCount(trimmed).distinctUntilChanged(),
                 repository.observeFilteredFavoriteChannelsCount("").distinctUntilChanged()
-            ) { channels, filteredCount, totalFavs ->
+            ) { filteredCount, totalFavs ->
                 ChannelsScreenState(
                     playlist = null,
                     favoritesOnly = true,
                     totalCount = totalFavs,
                     filteredCount = filteredCount,
-                    channels = channels,
                     groups = emptyList(),
                     selectedGroup = null,
                     searchQuery = query,
-                    hasMore = channels.size < filteredCount
+                    errorMessage = null
+                )
+            }.catch { t ->
+                if (t is CancellationException) throw t
+                Log.e(TAG, "Failed loading favorites metadata", t)
+                emit(
+                    ChannelsScreenState(
+                        playlist = null,
+                        favoritesOnly = true,
+                        searchQuery = query,
+                        errorMessage = t.message ?: t::class.java.simpleName
+                    )
                 )
             }
         }.flowOn(Dispatchers.Default)
@@ -614,23 +685,42 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
         searchQuery: String,
         favoritesOnly: Boolean
     ): List<ChannelEntity> = withContext(Dispatchers.IO) {
-        if (favoritesOnly) {
+        try {
+            if (favoritesOnly) {
+                val trimmed = searchQuery.trim()
+                val favs = repository.observeFilteredFavoriteChannels(trimmed, MAX_PLAYER_CHANNELS).first()
+                return@withContext favs.ifEmpty { favoriteChannels.value }
+            }
+            val groupFavs = selectedGroup == GROUP_FAVORITES
+            val sqlGroup = if (groupFavs) null else selectedGroup
             val trimmed = searchQuery.trim()
-            val favs = repository.observeFilteredFavoriteChannels(trimmed, MAX_PLAYER_CHANNELS).first()
-            return@withContext favs.ifEmpty { favoriteChannels.value }
-        }
-        val groupFavs = selectedGroup == GROUP_FAVORITES
-        val sqlGroup = if (groupFavs) null else selectedGroup
-        val trimmed = searchQuery.trim()
-        if (playlistId <= 0L) {
-            val merged = repository.getAllFilteredChannelsLimited(
+            if (playlistId <= 0L) {
+                val merged = repository.getAllFilteredChannelsLimited(
+                    groupFilter = sqlGroup,
+                    favoritesOnly = groupFavs,
+                    query = trimmed,
+                    limit = MAX_PLAYER_CHANNELS
+                )
+                return@withContext if (merged.isNotEmpty()) {
+                    merged
+                } else {
+                    repository.getAllFilteredChannelsLimited(
+                        groupFilter = null,
+                        favoritesOnly = false,
+                        query = "",
+                        limit = MAX_PLAYER_CHANNELS
+                    )
+                }
+            }
+            val filtered = repository.getFilteredChannelsLimited(
+                playlistId = playlistId,
                 groupFilter = sqlGroup,
                 favoritesOnly = groupFavs,
                 query = trimmed,
                 limit = MAX_PLAYER_CHANNELS
             )
-            return@withContext if (merged.isNotEmpty()) {
-                merged
+            if (filtered.isNotEmpty()) {
+                filtered
             } else {
                 repository.getAllFilteredChannelsLimited(
                     groupFilter = null,
@@ -639,23 +729,11 @@ class IptvViewModel(application: Application) : AndroidViewModel(application) {
                     limit = MAX_PLAYER_CHANNELS
                 )
             }
-        }
-        val filtered = repository.getFilteredChannelsLimited(
-            playlistId = playlistId,
-            groupFilter = sqlGroup,
-            favoritesOnly = groupFavs,
-            query = trimmed,
-            limit = MAX_PLAYER_CHANNELS
-        )
-        if (filtered.isNotEmpty()) {
-            filtered
-        } else {
-            repository.getAllFilteredChannelsLimited(
-                groupFilter = null,
-                favoritesOnly = false,
-                query = "",
-                limit = MAX_PLAYER_CHANNELS
-            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed loading channels for player (playlistId=$playlistId)", t)
+            emptyList()
         }
     }
 

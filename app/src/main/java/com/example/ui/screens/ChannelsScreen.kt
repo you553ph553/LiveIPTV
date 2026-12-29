@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.util.Log
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,17 +28,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -46,8 +46,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -61,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,14 +79,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import com.example.R
 import com.example.data.ChannelEntity
 import com.example.ui.ChannelsScreenState
 import com.example.ui.IptvViewModel
-import androidx.compose.runtime.snapshotFlow
 import com.example.ui.components.AppIcons
 import com.example.ui.components.GoogleTvTopTabBar
 import com.example.ui.components.LeanbackChannelCard
@@ -95,14 +99,11 @@ import com.example.ui.components.TvAlertDialog
 import com.example.ui.components.TvDialogPillButton
 import com.example.ui.components.TvSideNavScaffold
 import com.example.ui.theme.BroadcastBlue
-import com.example.ui.theme.BroadcastBlueDeep
 import com.example.ui.theme.CinemaBackground
 import com.example.ui.theme.CinemaBackgroundTop
 import com.example.ui.theme.CinemaSurface
-import com.example.ui.theme.CinemaSurfaceElevated
 import com.example.ui.theme.CinemaSurfaceVariant
 import com.example.ui.theme.FavoriteGold
-import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalAppColors
 import com.example.ui.theme.OnFocusPillColor
 import com.example.ui.theme.RecordingRed
@@ -110,11 +111,13 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
+private const val LOG_TAG = "LiveIPTV"
 private val ChannelCardShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun ChannelsScreen(
     state: ChannelsScreenState,
+    pagedChannels: LazyPagingItems<ChannelEntity>,
     showLogos: Boolean,
     isBusy: Boolean,
     feedbackMessage: String?,
@@ -128,7 +131,7 @@ fun ChannelsScreen(
     onNavigateSettings: () -> Unit = {},
     onSearchChange: (String) -> Unit,
     onSelectGroup: (String?) -> Unit,
-    onLoadMore: () -> Unit = {},
+    onRetry: () -> Unit = { pagedChannels.retry() },
     onRefresh: () -> Unit,
     onOpenChannel: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
@@ -141,12 +144,16 @@ fun ChannelsScreen(
     var showSearchDialog by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(true) }
     var focusedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
-    var focusedIndex by remember { mutableStateOf(1) }
+    var focusedIndex by remember { mutableIntStateOf(1) }
     var hasAutoFocusedGrid by remember { mutableStateOf(false) }
 
     val gridFirstFocusRequester = remember { FocusRequester() }
     val sidebarFocusRequester = remember { FocusRequester() }
     val topSearchFocusRequester = remember { FocusRequester() }
+
+    val refreshState = pagedChannels.loadState.refresh
+    val appendState = pagedChannels.loadState.append
+    val itemCount = pagedChannels.itemCount
 
     LaunchedEffect(feedbackMessage) {
         if (!feedbackMessage.isNullOrBlank()) {
@@ -155,21 +162,34 @@ fun ChannelsScreen(
         }
     }
 
-    LaunchedEffect(state.channels) {
-        val currentFocused = focusedChannel
-        if (currentFocused == null || state.channels.none { it.id == currentFocused.id }) {
-            focusedChannel = state.channels.firstOrNull()
-            focusedIndex = 1
-        } else {
-            val idx = state.channels.indexOfFirst { it.id == currentFocused.id }
-            if (idx >= 0) focusedIndex = idx + 1
+    LaunchedEffect(refreshState) {
+        if (refreshState is LoadState.Error) {
+            Log.e(LOG_TAG, "Channels paging refresh error", refreshState.error)
         }
-        if (state.channels.isNotEmpty() && !hasAutoFocusedGrid) {
+    }
+
+    LaunchedEffect(appendState) {
+        if (appendState is LoadState.Error) {
+            Log.e(LOG_TAG, "Channels paging append error", appendState.error)
+        }
+    }
+
+    val firstSnapshotChannel = if (itemCount > 0) pagedChannels.peek(0) else null
+    LaunchedEffect(firstSnapshotChannel?.id, itemCount) {
+        if (focusedChannel == null && firstSnapshotChannel != null) {
+            focusedChannel = firstSnapshotChannel
+            focusedIndex = 1
+        }
+        if (itemCount > 0 && !hasAutoFocusedGrid) {
             hasAutoFocusedGrid = true
             delay(50L)
             runCatching { gridFirstFocusRequester.requestFocus() }
         }
     }
+
+    val combinedErrorMessage = state.errorMessage
+        ?: (refreshState as? LoadState.Error)?.error?.localizedMessage
+        ?: if (refreshState is LoadState.Error) "" else null
 
     val bgTop = CinemaBackgroundTop
     val bgBottom = CinemaBackground
@@ -349,7 +369,7 @@ fun ChannelsScreen(
                         }
                     }
 
-                    if (isBusy) {
+                    if (isBusy || (refreshState is LoadState.Loading && itemCount > 0)) {
                         Spacer(modifier = Modifier.height(6.dp))
                         LinearProgressIndicator(
                             modifier = Modifier
@@ -364,21 +384,21 @@ fun ChannelsScreen(
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val isCompactLayout = maxWidth < 640.dp
                         val useTwoPane = !state.favoritesOnly && maxWidth >= 680.dp
-                        val showSpotlight = !isCompactLayout && isGridView && state.channels.isNotEmpty()
+                        val showSpotlight = !isCompactLayout && isGridView && itemCount > 0 && combinedErrorMessage == null
 
                         if (state.favoritesOnly) {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 if (showSpotlight) {
                                     LeanbackSpotlightBanner(
                                         channelNumber = focusedIndex,
-                                        channel = focusedChannel ?: state.channels.firstOrNull(),
+                                        channel = focusedChannel ?: firstSnapshotChannel,
                                         showLogos = showLogos
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                 }
-                                ChannelsBody(
-                                    channels = state.channels,
-                                    hasMore = state.hasMore,
+                                PagedChannelsBody(
+                                    pagedChannels = pagedChannels,
+                                    errorMessage = combinedErrorMessage,
                                     showLogos = showLogos,
                                     isGridView = isGridView,
                                     isCompact = isCompactLayout,
@@ -386,7 +406,7 @@ fun ChannelsScreen(
                                     firstFocusRequester = gridFirstFocusRequester,
                                     leftFocusRequester = null,
                                     upFocusRequester = topSearchFocusRequester,
-                                    onLoadMore = onLoadMore,
+                                    onRetry = onRetry,
                                     onChannelFocused = { idx, ch ->
                                         focusedIndex = idx
                                         focusedChannel = ch
@@ -409,7 +429,7 @@ fun ChannelsScreen(
                                         .padding(end = 18.dp)
                                         .focusGroup()
                                 ) {
-                                    item(key = "grp_all") {
+                                    item(key = "grp_all_root") {
                                         GroupSidebarItem(
                                             name = stringResource(R.string.all_groups),
                                             count = state.totalCount,
@@ -420,21 +440,24 @@ fun ChannelsScreen(
                                             onClick = { onSelectGroup(null) }
                                         )
                                     }
-                                    items(state.groups, key = {
-                                        if (it.isFavoritesCategory) IptvViewModel.GROUP_FAVORITES else it.name
-                                    }) { grp ->
-                                        val key = if (grp.isFavoritesCategory) IptvViewModel.GROUP_FAVORITES else grp.name
+                                    items(
+                                        items = state.groups,
+                                        key = { grp ->
+                                            if (grp.isFavoritesCategory) "fav_cat" else "grp_${grp.name}"
+                                        }
+                                    ) { grp ->
+                                        val filterKey = if (grp.isFavoritesCategory) IptvViewModel.GROUP_FAVORITES else grp.name
                                         GroupSidebarItem(
                                             name = grp.name,
                                             count = grp.count,
-                                            selected = state.selectedGroup == key,
+                                            selected = state.selectedGroup == filterKey,
                                             modifier = Modifier.focusProperties { right = gridFirstFocusRequester },
-                                            onClick = { onSelectGroup(key) }
+                                            onClick = { onSelectGroup(filterKey) }
                                         )
                                     }
                                 }
 
-                                // Right Leanback Spotlight + Grid
+                                // Right Leanback Spotlight + Paged Grid
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
@@ -443,14 +466,14 @@ fun ChannelsScreen(
                                     if (showSpotlight) {
                                         LeanbackSpotlightBanner(
                                             channelNumber = focusedIndex,
-                                            channel = focusedChannel ?: state.channels.firstOrNull(),
+                                            channel = focusedChannel ?: firstSnapshotChannel,
                                             showLogos = showLogos
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                     }
-                                    ChannelsBody(
-                                        channels = state.channels,
-                                        hasMore = state.hasMore,
+                                    PagedChannelsBody(
+                                        pagedChannels = pagedChannels,
+                                        errorMessage = combinedErrorMessage,
                                         showLogos = showLogos,
                                         isGridView = isGridView,
                                         isCompact = false,
@@ -458,7 +481,7 @@ fun ChannelsScreen(
                                         firstFocusRequester = gridFirstFocusRequester,
                                         leftFocusRequester = sidebarFocusRequester,
                                         upFocusRequester = topSearchFocusRequester,
-                                        onLoadMore = onLoadMore,
+                                        onRetry = onRetry,
                                         onChannelFocused = { idx, ch ->
                                             focusedIndex = idx
                                             focusedChannel = ch
@@ -501,9 +524,9 @@ fun ChannelsScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
-                                ChannelsBody(
-                                    channels = state.channels,
-                                    hasMore = state.hasMore,
+                                PagedChannelsBody(
+                                    pagedChannels = pagedChannels,
+                                    errorMessage = combinedErrorMessage,
                                     showLogos = showLogos,
                                     isGridView = isGridView,
                                     isCompact = isCompactLayout,
@@ -511,7 +534,7 @@ fun ChannelsScreen(
                                     firstFocusRequester = gridFirstFocusRequester,
                                     leftFocusRequester = null,
                                     upFocusRequester = topSearchFocusRequester,
-                                    onLoadMore = onLoadMore,
+                                    onRetry = onRetry,
                                     onChannelFocused = { idx, ch ->
                                         focusedIndex = idx
                                         focusedChannel = ch
@@ -779,10 +802,6 @@ private fun LeanbackHeaderPillButton(
     }
 }
 
-/**
- * Purely informational Google TV 2027 frosted Spotlight Banner at the top of the grid:
- * updates live with D-pad focus without stealing focus away from the grid.
- */
 @Composable
 private fun LeanbackSpotlightBanner(
     channelNumber: Int,
@@ -1022,9 +1041,9 @@ private fun GroupSidebarItem(
 }
 
 @Composable
-private fun ChannelsBody(
-    channels: List<ChannelEntity>,
-    hasMore: Boolean,
+private fun PagedChannelsBody(
+    pagedChannels: LazyPagingItems<ChannelEntity>,
+    errorMessage: String?,
     showLogos: Boolean,
     isGridView: Boolean,
     isCompact: Boolean,
@@ -1032,14 +1051,34 @@ private fun ChannelsBody(
     firstFocusRequester: FocusRequester,
     leftFocusRequester: FocusRequester?,
     upFocusRequester: FocusRequester?,
-    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
     onChannelFocused: (Int, ChannelEntity) -> Unit,
     onOpenChannel: (ChannelEntity) -> Unit,
     onLongClickChannel: (ChannelEntity) -> Unit,
     onQuickFavorite: (ChannelEntity) -> Unit,
     onQuickRecord: (ChannelEntity) -> Unit
 ) {
-    if (channels.isEmpty()) {
+    val refreshState = pagedChannels.loadState.refresh
+    val appendState = pagedChannels.loadState.append
+    val itemCount = pagedChannels.itemCount
+
+    if (errorMessage != null && itemCount == 0) {
+        ChannelsErrorState(
+            detail = errorMessage,
+            firstFocusRequester = firstFocusRequester,
+            onRetry = onRetry
+        )
+        return
+    }
+
+    if (refreshState is LoadState.Loading && itemCount == 0) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = BroadcastBlue)
+        }
+        return
+    }
+
+    if (itemCount == 0) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -1061,15 +1100,6 @@ private fun ChannelsBody(
 
     if (isGridView) {
         val gridState = rememberLazyGridState()
-        LaunchedEffect(gridState, channels.size, hasMore) {
-            if (!hasMore) return@LaunchedEffect
-            snapshotFlow {
-                val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= (channels.size - 24).coerceAtLeast(0)
-            }.collect { shouldLoad ->
-                if (shouldLoad) onLoadMore()
-            }
-        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columnCount = if (isCompact) {
                 2
@@ -1088,7 +1118,12 @@ private fun ChannelsBody(
                     .focusGroup()
                     .testTag("leanback_channels_grid")
             ) {
-                itemsIndexed(channels, key = { _, ch -> ch.id }) { index, channel ->
+                items(
+                    count = pagedChannels.itemCount,
+                    key = pagedChannels.itemKey { "grid_ch_${it.id}" },
+                    contentType = pagedChannels.itemContentType { "channel" }
+                ) { index ->
+                    val channel = pagedChannels[index] ?: return@items
                     val isFirstRow = index < columnCount
                     val isFirstCol = index % columnCount == 0
 
@@ -1113,19 +1148,35 @@ private fun ChannelsBody(
                         onQuickRecord = { onQuickRecord(channel) }
                     )
                 }
+
+                when (appendState) {
+                    is LoadState.Loading -> {
+                        item(key = "grid_append_loading", span = { GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = BroadcastBlue,
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 3.dp
+                                )
+                            }
+                        }
+                    }
+                    is LoadState.Error -> {
+                        item(key = "grid_append_error", span = { GridItemSpan(maxLineSpan) }) {
+                            ChannelsAppendRetryRow(onRetry = { pagedChannels.retry() })
+                        }
+                    }
+                    else -> Unit
+                }
             }
         }
     } else {
         val listState = rememberLazyListState()
-        LaunchedEffect(listState, channels.size, hasMore) {
-            if (!hasMore) return@LaunchedEffect
-            snapshotFlow {
-                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= (channels.size - 20).coerceAtLeast(0)
-            }.collect { shouldLoad ->
-                if (shouldLoad) onLoadMore()
-            }
-        }
         LazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1134,7 +1185,12 @@ private fun ChannelsBody(
                 .fillMaxSize()
                 .focusGroup()
         ) {
-            itemsIndexed(channels, key = { _, ch -> ch.id }) { index, channel ->
+            items(
+                count = pagedChannels.itemCount,
+                key = pagedChannels.itemKey { "list_ch_${it.id}" },
+                contentType = pagedChannels.itemContentType { "channel" }
+            ) { index ->
+                val channel = pagedChannels[index] ?: return@items
                 ChannelRowCard(
                     index = index + 1,
                     channel = channel,
@@ -1150,7 +1206,118 @@ private fun ChannelsBody(
                     onLongClick = { onLongClickChannel(channel) }
                 )
             }
+
+            when (appendState) {
+                is LoadState.Loading -> {
+                    item(key = "list_append_loading") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = BroadcastBlue,
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 3.dp
+                            )
+                        }
+                    }
+                }
+                is LoadState.Error -> {
+                    item(key = "list_append_error") {
+                        ChannelsAppendRetryRow(onRetry = { pagedChannels.retry() })
+                    }
+                }
+                else -> Unit
+            }
         }
+    }
+}
+
+@Composable
+private fun ChannelsErrorState(
+    detail: String,
+    firstFocusRequester: FocusRequester,
+    onRetry: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .testTag("channels_error_state")
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = palette.surface.copy(alpha = if (palette.isDark) 0.90f else 0.96f),
+            border = BorderStroke(1.dp, palette.outlineSubtle),
+            modifier = Modifier.widthIn(max = 420.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.WarningAmber,
+                    contentDescription = null,
+                    tint = palette.recordingRed,
+                    modifier = Modifier.size(40.dp)
+                )
+                Text(
+                    text = stringResource(R.string.channels_load_error),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+                if (detail.isNotBlank()) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TvDialogPillButton(
+                    label = stringResource(R.string.action_retry),
+                    isPrimary = true,
+                    testTag = "channels_retry_button",
+                    modifier = Modifier.focusRequester(firstFocusRequester),
+                    onClick = onRetry
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelsAppendRetryRow(
+    onRetry: () -> Unit
+) {
+    val palette = LocalAppColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.channels_load_error),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary
+        )
+        TvDialogPillButton(
+            label = stringResource(R.string.action_retry),
+            isPrimary = false,
+            testTag = "channels_append_retry_button",
+            onClick = onRetry
+        )
     }
 }
 

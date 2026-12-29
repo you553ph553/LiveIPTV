@@ -16,6 +16,7 @@
     <string name="action_save">Kaydet</string>
     <string name="action_add">Ekle</string>
     <string name="action_retry">Tekrar dene</string>
+    <string name="channels_load_error">Kanallar yüklenemedi.</string>
     <string name="action_back">Geri</string>
     <string name="action_clear">Temizle</string>
     <string name="action_open">Aç</string>

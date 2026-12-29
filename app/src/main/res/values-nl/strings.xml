@@ -16,6 +16,7 @@
     <string name="action_save">Opslaan</string>
     <string name="action_add">Toevoegen</string>
     <string name="action_retry">Opnieuw proberen</string>
+    <string name="channels_load_error">Kan kanalen niet laden.</string>
     <string name="action_back">Terug</string>
     <string name="action_clear">Wissen</string>
     <string name="action_open">Openen</string>

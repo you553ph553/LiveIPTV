@@ -146,13 +146,15 @@ object MarocBouquetBuilder {
     private fun normalizeKey(url: String): String =
         SnrtChannels.normalizeStreamUrl(url).trim().lowercase(Locale.ROOT).substringBefore('?')
 
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+
     private fun normalizeNameKey(name: String): String =
-        name.trim().lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
+        name.trim().lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, " ")
 
     private fun initialsForChannel(name: String): String {
         val trimmed = name.trim()
         if (trimmed.startsWith("2M", ignoreCase = true)) return "2M"
-        val words = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val words = trimmed.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         return when {
             words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase(Locale.ROOT)
             trimmed.length >= 2 -> trimmed.take(2).uppercase(Locale.ROOT)

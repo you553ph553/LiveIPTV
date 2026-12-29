@@ -152,6 +152,18 @@ object ChannelLogoResolver {
         """https?://tse\d+\.mm\.bing\.net/th\?[^"'\\\s<>()]+""",
         RegexOption.IGNORE_CASE
     )
+    private val PAREN_BRACKET_REGEX = Regex("""\[[^\]]*]|\([^)]*\)""")
+    private val QUALITY_TAG_REGEX = Regex("""\b(hd|fhd|uhd|4k|sd|hevc|vip|live|ar|fr)\b""")
+    private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{N}]+""")
+
+    private const val MAX_NORMALIZED_KEY_CACHE = 512
+    private val normalizedKeyCache: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+                return size > MAX_NORMALIZED_KEY_CACHE
+            }
+        }
+    )
 
     private val SLUG_ALIASES = mapOf(
         "aljazeeraarabic" to "aljazeera",
@@ -201,14 +213,17 @@ object ChannelLogoResolver {
     }
 
     internal fun normalizeChannelKey(channelName: String): String {
-        return channelName
+        normalizedKeyCache[channelName]?.let { return it }
+        val normalized = channelName
             .lowercase()
             .replace("+", " plus ")
             .replace("&", " and ")
-            .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
-            .replace(Regex("""\b(hd|fhd|uhd|4k|sd|hevc|vip|live|ar|fr)\b"""), " ")
-            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .replace(PAREN_BRACKET_REGEX, " ")
+            .replace(QUALITY_TAG_REGEX, " ")
+            .replace(NON_ALNUM_REGEX, " ")
             .trim()
+        normalizedKeyCache[channelName] = normalized
+        return normalized
     }
 
     internal fun compactSlug(raw: String): String {

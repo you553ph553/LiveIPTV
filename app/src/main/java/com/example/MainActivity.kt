@@ -40,6 +40,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.example.data.GitHubUpdateManager
 import com.example.data.IptvRepository
 import com.example.data.UpdateUiState
@@ -191,6 +192,7 @@ private fun LiveIptvNavHost(
 
     fun navigateToChannelsGrid() {
         viewModel.resetChannelFilters()
+        viewModel.setChannelsPlaylistId(IptvRepository.ALL_PLAYLISTS_ID)
         navigateTopTab(ChannelsRoute(playlistId = IptvRepository.ALL_PLAYLISTS_ID, showTopNav = true))
     }
 
@@ -235,6 +237,7 @@ private fun LiveIptvNavHost(
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onOpenPlaylist = { playlist ->
                     viewModel.resetChannelFilters()
+                    viewModel.setChannelsPlaylistId(playlist.id)
                     navController.navigate(ChannelsRoute(playlistId = playlist.id))
                 },
                 onPlayChannel = { channel ->
@@ -415,12 +418,14 @@ private fun LiveIptvNavHost(
             val state by remember {
                 viewModel.observeFavoritesState()
             }.collectAsStateWithLifecycle(initialValue = ChannelsScreenState(favoritesOnly = true))
+            val pagedFavorites = viewModel.pagedFavoriteChannels.collectAsLazyPagingItems()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             ChannelsScreen(
                 state = state,
+                pagedChannels = pagedFavorites,
                 showLogos = settings.showLogos,
                 isBusy = isBusy,
                 feedbackMessage = feedbackMessage,
@@ -439,7 +444,10 @@ private fun LiveIptvNavHost(
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onSearchChange = viewModel::setSearchQuery,
                 onSelectGroup = viewModel::setSelectedGroup,
-                onLoadMore = viewModel::loadMoreChannels,
+                onRetry = {
+                    viewModel.retryChannelsLoad()
+                    pagedFavorites.retry()
+                },
                 onRefresh = {},
                 onOpenChannel = { channel ->
                     navController.navigate(
@@ -460,15 +468,20 @@ private fun LiveIptvNavHost(
 
         composable<ChannelsRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<ChannelsRoute>()
+            LaunchedEffect(route.playlistId) {
+                viewModel.setChannelsPlaylistId(route.playlistId)
+            }
             val state by remember(route.playlistId) {
                 viewModel.observeChannelsState(route.playlistId)
             }.collectAsStateWithLifecycle(initialValue = ChannelsScreenState())
+            val pagedChannels = viewModel.pagedChannels.collectAsLazyPagingItems()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
             val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
             ChannelsScreen(
                 state = state,
+                pagedChannels = pagedChannels,
                 showLogos = settings.showLogos,
                 isBusy = isBusy,
                 feedbackMessage = feedbackMessage,
@@ -484,7 +497,10 @@ private fun LiveIptvNavHost(
                 onNavigateSettings = { navigateTopTab(SettingsRoute) },
                 onSearchChange = viewModel::setSearchQuery,
                 onSelectGroup = viewModel::setSelectedGroup,
-                onLoadMore = viewModel::loadMoreChannels,
+                onRetry = {
+                    viewModel.retryChannelsLoad()
+                    pagedChannels.retry()
+                },
                 onRefresh = {
                     if (route.playlistId <= 0L) {
                         viewModel.refreshAllPlaylists()

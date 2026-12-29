@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -13,35 +14,33 @@ data class GroupCountRow(
 )
 
 private const val DEFAULT_CHANNEL_PRIORITY_ORDER =
-    "CASE " +
-        "WHEN LOWER(name) = 'al aoula' OR tvgId LIKE 'AlAoula%' OR streamUrl LIKE '%73_aloula%' THEN 0 " +
-        "WHEN LOWER(name) = '2m' OR LOWER(name) LIKE '2m (%' OR tvgId LIKE '2M.ma%' THEN 1 " +
-        "WHEN tvgId = '2MMonde.ma@SD' OR LOWER(name) LIKE '2m monde (360%' THEN 2 " +
-        "WHEN tvgId = '2MMonde.ma@Plus1' OR LOWER(name) LIKE '2m monde +1%' THEN 3 " +
-        "WHEN LOWER(name) LIKE '2m monde%' OR tvgId LIKE '2MMonde%' THEN 4 " +
-        "WHEN LOWER(name) = 'arryadia' OR tvgId LIKE 'Arryadia%' OR streamUrl LIKE '%73_arryadia%' THEN 5 " +
-        "WHEN LOWER(name) = 'athaqafia' OR tvgId LIKE 'Athaqafia%' OR streamUrl LIKE '%73_arrabia%' THEN 6 " +
-        "WHEN LOWER(name) = 'al maghribia' OR tvgId LIKE 'AlMaghribia%' OR streamUrl LIKE '%73_almaghribia%' THEN 7 " +
-        "WHEN LOWER(name) = 'assadissa' OR tvgId LIKE 'Assadissa%' OR streamUrl LIKE '%73_assadissa%' THEN 8 " +
-        "WHEN LOWER(name) = 'tamazight' OR tvgId LIKE 'Tamazight%' OR streamUrl LIKE '%73_tamazight%' THEN 9 " +
-        "WHEN LOWER(name) = 'laayoune' OR tvgId LIKE 'Laayoune%' OR streamUrl LIKE '%73_laayoune%' THEN 10 " +
-        "WHEN groupTitle IN ('Maroc', 'SNRT Maroc') THEN 11 " +
-        "ELSE 100 " +
-        "END ASC, playlistId ASC, position ASC"
+    "sortPriority ASC, playlistId ASC, position ASC"
 
 @Dao
 interface IptvDao {
 
-    @Query("SELECT * FROM playlists WHERE source NOT LIKE '__tmp__:%' ORDER BY updatedAt DESC, id DESC")
+    @Query(
+        "SELECT id, name, source, isLocalFile, channelCount, updatedAt " +
+            "FROM playlists WHERE source NOT LIKE '__tmp__:%' ORDER BY updatedAt DESC, id DESC"
+    )
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
-    @Query("SELECT * FROM playlists WHERE id = :playlistId")
+    @Query(
+        "SELECT id, name, source, isLocalFile, channelCount, updatedAt " +
+            "FROM playlists WHERE id = :playlistId"
+    )
     fun observePlaylist(playlistId: Long): Flow<PlaylistEntity?>
 
-    @Query("SELECT * FROM playlists WHERE id = :playlistId")
+    @Query(
+        "SELECT id, name, source, isLocalFile, channelCount, updatedAt " +
+            "FROM playlists WHERE id = :playlistId"
+    )
     suspend fun getPlaylistById(playlistId: Long): PlaylistEntity?
 
-    @Query("SELECT * FROM playlists WHERE source = :source LIMIT 1")
+    @Query(
+        "SELECT id, name, source, isLocalFile, channelCount, updatedAt " +
+            "FROM playlists WHERE source = :source LIMIT 1"
+    )
     suspend fun getPlaylistBySource(source: String): PlaylistEntity?
 
     @Query("SELECT groupTitle, COUNT(*) AS count FROM channels WHERE playlistId = :playlistId GROUP BY groupTitle ORDER BY groupTitle COLLATE NOCASE ASC")
@@ -52,6 +51,20 @@ interface IptvDao {
 
     @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId AND isFavorite = 1")
     fun observePlaylistFavoriteCount(playlistId: Long): Flow<Int>
+
+    @Query(
+        "SELECT * FROM channels WHERE playlistId = :playlistId " +
+            "AND (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY position ASC"
+    )
+    fun pagingFilteredChannels(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): PagingSource<Int, ChannelEntity>
 
     @Query(
         "SELECT * FROM channels WHERE playlistId = :playlistId " +
@@ -99,7 +112,7 @@ interface IptvDao {
     @Query(
         "SELECT groupTitle, COUNT(*) AS count FROM channels " +
             "GROUP BY groupTitle " +
-            "ORDER BY CASE WHEN groupTitle IN ('Maroc', 'SNRT Maroc') THEN 0 ELSE 1 END ASC, groupTitle COLLATE NOCASE ASC"
+            "ORDER BY MIN(sortPriority) ASC, groupTitle COLLATE NOCASE ASC"
     )
     fun observeAllGroupCounts(): Flow<List<GroupCountRow>>
 
@@ -108,6 +121,19 @@ interface IptvDao {
 
     @Query("SELECT COUNT(*) FROM channels WHERE isFavorite = 1")
     fun observeAllFavoriteCount(): Flow<Int>
+
+    @Query(
+        "SELECT * FROM channels " +
+            "WHERE (:favoritesOnly = 0 OR isFavorite = 1) " +
+            "AND (:groupFilter IS NULL OR groupTitle = :groupFilter) " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY $DEFAULT_CHANNEL_PRIORITY_ORDER"
+    )
+    fun pagingAllFilteredChannels(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): PagingSource<Int, ChannelEntity>
 
     @Query(
         "SELECT * FROM channels " +
@@ -148,6 +174,13 @@ interface IptvDao {
         query: String,
         limit: Int
     ): List<ChannelEntity>
+
+    @Query(
+        "SELECT * FROM channels WHERE isFavorite = 1 " +
+            "AND (:query = '' OR name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY name COLLATE NOCASE ASC"
+    )
+    fun pagingFilteredFavoriteChannels(query: String): PagingSource<Int, ChannelEntity>
 
     @Query(
         "SELECT * FROM channels WHERE isFavorite = 1 " +
@@ -216,8 +249,8 @@ interface IptvDao {
     @Query("DELETE FROM channels WHERE playlistId = :playlistId")
     suspend fun deleteChannelsForPlaylist(playlistId: Long)
 
-    @Query("UPDATE playlists SET channelCount = :count, updatedAt = :updatedAt, rawContentCache = :rawCache WHERE id = :playlistId")
-    suspend fun updatePlaylistMeta(playlistId: Long, count: Int, updatedAt: Long, rawCache: String?)
+    @Query("UPDATE playlists SET channelCount = :count, updatedAt = :updatedAt WHERE id = :playlistId")
+    suspend fun updatePlaylistMeta(playlistId: Long, count: Int, updatedAt: Long)
 
     @Query("UPDATE playlists SET name = :newName WHERE id = :playlistId")
     suspend fun renamePlaylist(playlistId: Long, newName: String)
@@ -259,8 +292,7 @@ interface IptvDao {
     suspend fun swapStagingPlaylistChannels(
         targetPlaylistId: Long,
         tempPlaylistId: Long,
-        count: Int,
-        rawCache: String?
+        count: Int
     ) {
         copyFavoritesToStaging(targetPlaylistId, tempPlaylistId)
         copyLastWatchedToStaging(targetPlaylistId, tempPlaylistId)
@@ -269,8 +301,7 @@ interface IptvDao {
         updatePlaylistMeta(
             playlistId = targetPlaylistId,
             count = count,
-            updatedAt = System.currentTimeMillis(),
-            rawCache = rawCache
+            updatedAt = System.currentTimeMillis()
         )
         deletePlaylistById(tempPlaylistId)
     }
@@ -278,15 +309,13 @@ interface IptvDao {
     @Transaction
     suspend fun replaceChannelsForPlaylist(
         playlistId: Long,
-        channels: List<ChannelEntity>,
-        rawCache: String?
+        channels: List<ChannelEntity>
     ) {
         val tempId = insertPlaylist(
             PlaylistEntity(
                 name = "__tmp__",
                 source = "__tmp__:$playlistId:${System.nanoTime()}",
                 isLocalFile = true,
-                rawContentCache = null,
                 channelCount = 0
             )
         )
@@ -296,8 +325,7 @@ interface IptvDao {
             swapStagingPlaylistChannels(
                 targetPlaylistId = playlistId,
                 tempPlaylistId = tempId,
-                count = staged.size,
-                rawCache = rawCache
+                count = staged.size
             )
         } catch (t: Throwable) {
             deletePlaylistById(tempId)

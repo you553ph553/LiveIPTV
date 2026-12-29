@@ -186,27 +186,31 @@ fun PlaylistsScreen(
     val heroLogoGroup: String?
     val heroLogoTvgId: String?
     val heroHasChannel: Boolean
-    val heroPreviewFile = when (val sel = focusedHero) {
-        is HeroFocusSelection.Entity -> {
-            LivePreviewStore.getPreviewFile(context, sel.channel.id, sel.channel.name)
-                ?: if (sel.channel.id == defaultEntity?.id) LivePreviewStore.getLastPreviewFile(context) else null
-        }
-        is HeroFocusSelection.Maroc -> {
-            LivePreviewStore.getPreviewFile(context, sel.entry.entityId, sel.entry.name)
-        }
-        null -> {
-            if (defaultEntity != null) {
-                LivePreviewStore.getPreviewFile(context, defaultEntity.id, defaultEntity.name)
-                    ?: LivePreviewStore.getLastPreviewFile(context)
-            } else {
-                LivePreviewStore.getLastPreviewFile(context)
-            }
-        }
+    var resolvedPreviewFile by remember { mutableStateOf<java.io.File?>(null) }
+    val heroPreviewChannelId = when (val sel = focusedHero) {
+        is HeroFocusSelection.Entity -> sel.channel.id
+        is HeroFocusSelection.Maroc -> sel.entry.entityId
+        null -> defaultEntity?.id
     }
-
-    // Read previewVersion so Compose re-evaluates preview existence on fresh captures
-    val resolvedPreviewFile = remember(heroPreviewFile?.absolutePath, heroPreviewFile?.lastModified(), previewVersion) {
-        heroPreviewFile?.takeIf { it.exists() }
+    val heroPreviewChannelName = when (val sel = focusedHero) {
+        is HeroFocusSelection.Entity -> sel.channel.name
+        is HeroFocusSelection.Maroc -> sel.entry.name
+        null -> defaultEntity?.name
+    }
+    val allowLastPreviewFallback = when (val sel = focusedHero) {
+        is HeroFocusSelection.Entity -> sel.channel.id == defaultEntity?.id
+        is HeroFocusSelection.Maroc -> false
+        null -> true
+    }
+    LaunchedEffect(heroPreviewChannelId, heroPreviewChannelName, allowLastPreviewFallback, previewVersion) {
+        resolvedPreviewFile = if (heroPreviewChannelId != null || !heroPreviewChannelName.isNullOrBlank()) {
+            LivePreviewStore.getPreviewFileAsync(context, heroPreviewChannelId, heroPreviewChannelName)
+                ?: if (allowLastPreviewFallback) LivePreviewStore.getLastPreviewFileAsync(context) else null
+        } else if (allowLastPreviewFallback) {
+            LivePreviewStore.getLastPreviewFileAsync(context)
+        } else {
+            null
+        }
     }
 
     when (val sel = focusedHero) {
@@ -938,13 +942,9 @@ fun ChannelThumbBox(
     val normalizedDirect = remember(logoUrl) { ChannelLogoResolver.normalizeLogoUrl(logoUrl) }
 
     var candidates by remember(normalizedDirect, channelName, tvgId) {
-        val initial = buildList {
-            if (normalizedDirect != null) add(normalizedDirect)
-            if (normalizedDirect == null && (!channelName.isNullOrBlank() || !tvgId.isNullOrBlank())) {
-                ChannelLogoResolver.getCachedLogo(context, channelName, tvgId)?.let { add(it) }
-            }
-        }
-        mutableStateOf(initial)
+        mutableStateOf(
+            if (normalizedDirect != null) listOf(normalizedDirect) else emptyList()
+        )
     }
     var candidateIdx by remember(normalizedDirect, channelName, tvgId) { mutableIntStateOf(0) }
     var lookupAttempted by remember(normalizedDirect, channelName, tvgId) { mutableStateOf(false) }
@@ -955,6 +955,14 @@ fun ChannelThumbBox(
     LaunchedEffect(normalizedDirect, channelName, channelGroup, tvgId, activeUrl, lookupAttempted) {
         if (activeUrl == null && !lookupAttempted && (!channelName.isNullOrBlank() || !tvgId.isNullOrBlank())) {
             lookupAttempted = true
+            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChannelLogoResolver.getCachedLogo(context, channelName, tvgId)
+            }
+            if (cached != null) {
+                candidates = listOf(cached)
+                candidateIdx = 0
+                return@LaunchedEffect
+            }
             val resolved = ChannelLogoResolver.resolveLogoCandidates(
                 context = context,
                 channelName = channelName.orEmpty(),

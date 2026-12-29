@@ -16,6 +16,7 @@
     <string name="action_save">Guardar</string>
     <string name="action_add">Añadir</string>
     <string name="action_retry">Reintentar</string>
+    <string name="channels_load_error">No se pudieron cargar los canales.</string>
     <string name="action_back">Volver</string>
     <string name="action_clear">Borrar</string>
     <string name="action_open">Abrir</string>

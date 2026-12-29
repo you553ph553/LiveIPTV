@@ -13,9 +13,11 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -51,7 +53,11 @@ object LivePreviewStore {
     val previewVersion: StateFlow<Long> = _previewVersion.asStateFlow()
 
     private val lastCaptureTimeByKey = ConcurrentHashMap<String, Long>()
+    private val previewFileCache = ConcurrentHashMap<String, File>()
+    private val previewMissingKeys = ConcurrentHashMap.newKeySet<String>()
     private val captureInFlight = AtomicBoolean(false)
+    private val PAREN_BRACKET_REGEX = Regex("""\[[^\]]*]|\([^)]*\)""")
+    private val QUALITY_TAG_REGEX = Regex("""\b(hd|fhd|uhd|4k|sd|hevc|vip|live|ar|fr|en)\b""")
 
     @Volatile
     private var workerThread: HandlerThread? = null
@@ -80,8 +86,8 @@ object LivePreviewStore {
         if (channelName.isNullOrBlank()) return null
         val slug = channelName
             .lowercase(Locale.ROOT)
-            .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
-            .replace(Regex("""\b(hd|fhd|uhd|4k|sd|hevc|vip|live|ar|fr|en)\b"""), " ")
+            .replace(PAREN_BRACKET_REGEX, " ")
+            .replace(QUALITY_TAG_REGEX, " ")
             .filter { it.isLetterOrDigit() }
         return slug.takeIf { it.isNotEmpty() }
     }
@@ -111,21 +117,52 @@ object LivePreviewStore {
         channelId: Long? = null,
         channelName: String? = null
     ): File? {
+        val cacheKey = "${channelId ?: -1L}:${channelName.orEmpty()}"
+        previewFileCache[cacheKey]?.let { return it }
+        if (previewMissingKeys.contains(cacheKey)) return null
         if (channelId != null && channelId > 0L) {
             val f = channelFile(context, channelId)
-            if (f.exists() && f.length() >= MIN_FILE_BYTES) return f
+            if (f.exists() && f.length() >= MIN_FILE_BYTES) {
+                previewFileCache[cacheKey] = f
+                return f
+            }
         }
         val key = normalizeNameKey(channelName)
         if (key != null) {
             val f = nameFile(context, key)
-            if (f.exists() && f.length() >= MIN_FILE_BYTES) return f
+            if (f.exists() && f.length() >= MIN_FILE_BYTES) {
+                previewFileCache[cacheKey] = f
+                return f
+            }
         }
+        previewMissingKeys.add(cacheKey)
         return null
     }
 
+    suspend fun getPreviewFileAsync(
+        context: Context,
+        channelId: Long? = null,
+        channelName: String? = null
+    ): File? = withContext(Dispatchers.IO) {
+        getPreviewFile(context, channelId, channelName)
+    }
+
     fun getLastPreviewFile(context: Context): File? {
+        val cacheKey = "__last__"
+        previewFileCache[cacheKey]?.let { return it }
+        if (previewMissingKeys.contains(cacheKey)) return null
         val f = lastFile(context)
-        return f.takeIf { it.exists() && it.length() >= MIN_FILE_BYTES }
+        return if (f.exists() && f.length() >= MIN_FILE_BYTES) {
+            previewFileCache[cacheKey] = f
+            f
+        } else {
+            previewMissingKeys.add(cacheKey)
+            null
+        }
+    }
+
+    suspend fun getLastPreviewFileAsync(context: Context): File? = withContext(Dispatchers.IO) {
+        getLastPreviewFile(context)
     }
 
     /**
@@ -420,6 +457,8 @@ object LivePreviewStore {
             .apply()
 
         Log.i(TAG, "Saved live preview (${saved.length()}B) for $channelName (id=$channelId)")
+        previewFileCache.clear()
+        previewMissingKeys.clear()
         _previewVersion.value = now
         onSaved?.invoke(saved)
     }

@@ -16,6 +16,7 @@
     <string name="action_save">Save</string>
     <string name="action_add">Add</string>
     <string name="action_retry">Retry</string>
+    <string name="channels_load_error">Unable to load channels.</string>
     <string name="action_back">Back</string>
     <string name="action_clear">Clear</string>
     <string name="action_open">Open</string>

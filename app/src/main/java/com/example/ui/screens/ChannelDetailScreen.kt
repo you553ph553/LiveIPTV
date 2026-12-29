@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,8 +117,9 @@ fun ChannelDetailScreen(
         }.getOrDefault(palette.broadcastBlue)
     }
 
-    val previewFile = remember(channel.id, channel.name, previewVersion) {
-        LivePreviewStore.getPreviewFile(context, channel.id, channel.name)?.takeIf { it.exists() }
+    var previewFile by remember(channel.id, channel.name) { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(channel.id, channel.name, previewVersion) {
+        previewFile = LivePreviewStore.getPreviewFileAsync(context, channel.id, channel.name)
     }
     val previewRequest = rememberPreviewImageRequest(previewFile, previewVersion)
 

@@ -16,6 +16,7 @@
     <string name="action_save">Speichern</string>
     <string name="action_add">Hinzufügen</string>
     <string name="action_retry">Erneut versuchen</string>
+    <string name="channels_load_error">Sender konnten nicht geladen werden.</string>
     <string name="action_back">Zurück</string>
     <string name="action_clear">Löschen</string>
     <string name="action_open">Öffnen</string>

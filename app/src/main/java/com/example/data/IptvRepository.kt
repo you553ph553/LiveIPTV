@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
@@ -19,6 +24,7 @@ class IptvRepository(
     private val dao: IptvDao
 ) {
     companion object {
+        private const val TAG = "LiveIPTV"
         private const val LEGACY_DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/2m"
         const val ALL_PLAYLISTS_ID = 0L
         const val DEFAULT_PLAYLIST_SOURCE = "liveiptv://default/chaines_arabes"
@@ -30,6 +36,10 @@ class IptvRepository(
         const val DEFAULT_SPORTS_PLAYLIST_NAME = "Sports IPTV"
         private const val DEFAULT_SPORTS_ASSET = "sports_iptv.m3u"
         private const val IMPORT_BATCH_SIZE = 500
+
+        private const val PAGING_PAGE_SIZE = 60
+        private const val PAGING_PREFETCH_DISTANCE = 20
+        private const val PAGING_INITIAL_LOAD_SIZE = 90
 
         val DEFAULT_PLAYLIST_M3U = """
             #EXTM3U
@@ -91,6 +101,13 @@ class IptvRepository(
 
     private val httpClient get() = NetworkClient.okHttp
 
+    private fun defaultPagingConfig(): PagingConfig = PagingConfig(
+        pageSize = PAGING_PAGE_SIZE,
+        prefetchDistance = PAGING_PREFETCH_DISTANCE,
+        initialLoadSize = PAGING_INITIAL_LOAD_SIZE,
+        enablePlaceholders = false
+    )
+
     fun observePlaylists(): Flow<List<PlaylistEntity>> = dao.observePlaylists()
 
     fun observePlaylist(playlistId: Long): Flow<PlaylistEntity?> = dao.observePlaylist(playlistId)
@@ -103,6 +120,45 @@ class IptvRepository(
 
     fun observePlaylistFavoriteCount(playlistId: Long): Flow<Int> =
         dao.observePlaylistFavoriteCount(playlistId)
+
+    fun pagedFilteredChannels(
+        playlistId: Long,
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): Flow<PagingData<ChannelEntity>> = Pager(
+        config = defaultPagingConfig(),
+        pagingSourceFactory = {
+            dao.pagingFilteredChannels(
+                playlistId = playlistId,
+                groupFilter = groupFilter,
+                favoritesOnly = favoritesOnly,
+                query = query
+            )
+        }
+    ).flow
+
+    fun pagedAllFilteredChannels(
+        groupFilter: String?,
+        favoritesOnly: Boolean,
+        query: String
+    ): Flow<PagingData<ChannelEntity>> = Pager(
+        config = defaultPagingConfig(),
+        pagingSourceFactory = {
+            dao.pagingAllFilteredChannels(
+                groupFilter = groupFilter,
+                favoritesOnly = favoritesOnly,
+                query = query
+            )
+        }
+    ).flow
+
+    fun pagedFilteredFavoriteChannels(query: String): Flow<PagingData<ChannelEntity>> = Pager(
+        config = defaultPagingConfig(),
+        pagingSourceFactory = {
+            dao.pagingFilteredFavoriteChannels(query = query)
+        }
+    ).flow
 
     fun observeFilteredChannels(
         playlistId: Long,
@@ -230,6 +286,8 @@ class IptvRepository(
 
     suspend fun ensureDefaultPlaylistSeeded(settingsStore: SettingsStore) = withContext(Dispatchers.IO) {
         dao.cleanupStaleTempPlaylists()
+        PlaylistCacheStorage.cleanupTempFiles(context)
+
         if (!settingsStore.isDefaultPlaylistSeeded()) {
             val parsed = M3uParser.parse(DEFAULT_PLAYLIST_M3U)
             if (parsed.isNotEmpty()) {
@@ -237,19 +295,19 @@ class IptvRepository(
                 val existingLegacy = dao.getPlaylistBySource(LEGACY_DEFAULT_PLAYLIST_SOURCE)
                 when {
                     existingNew != null -> {
+                        PlaylistCacheStorage.write(context, existingNew.id, DEFAULT_PLAYLIST_M3U)
                         dao.replaceChannelsForPlaylist(
                             playlistId = existingNew.id,
-                            channels = parsed.toEntities(existingNew.id, startPosition = 0),
-                            rawCache = DEFAULT_PLAYLIST_M3U
+                            channels = parsed.toEntities(existingNew.id, startPosition = 0)
                         )
                     }
                     existingLegacy != null -> {
                         dao.renamePlaylist(existingLegacy.id, DEFAULT_PLAYLIST_NAME)
                         dao.updatePlaylistSource(existingLegacy.id, DEFAULT_PLAYLIST_SOURCE)
+                        PlaylistCacheStorage.write(context, existingLegacy.id, DEFAULT_PLAYLIST_M3U)
                         dao.replaceChannelsForPlaylist(
                             playlistId = existingLegacy.id,
-                            channels = parsed.toEntities(existingLegacy.id, startPosition = 0),
-                            rawCache = DEFAULT_PLAYLIST_M3U
+                            channels = parsed.toEntities(existingLegacy.id, startPosition = 0)
                         )
                     }
                     else -> {
@@ -258,11 +316,11 @@ class IptvRepository(
                                 name = DEFAULT_PLAYLIST_NAME,
                                 source = DEFAULT_PLAYLIST_SOURCE,
                                 isLocalFile = false,
-                                rawContentCache = DEFAULT_PLAYLIST_M3U,
                                 channelCount = parsed.size,
                                 updatedAt = System.currentTimeMillis()
                             )
                         )
+                        PlaylistCacheStorage.write(context, playlistId, DEFAULT_PLAYLIST_M3U)
                         dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
                     }
                 }
@@ -299,29 +357,50 @@ class IptvRepository(
         assetName: String
     ): Boolean {
         val raw = readAssetM3u(assetName) ?: return false
-        val parsed = M3uParser.parse(raw)
-        if (parsed.isEmpty()) return false
         val existing = dao.getPlaylistBySource(source)
-        if (existing != null) {
+        return if (existing != null) {
+            PlaylistCacheStorage.write(context, existing.id, raw)
+            val reader = PlaylistCacheStorage.openReader(context, existing.id)
+                ?: BufferedReader(StringReader(raw))
+            val parsed = reader.use { M3uParser.parse(it) }
+            if (parsed.isEmpty()) return false
             dao.replaceChannelsForPlaylist(
                 playlistId = existing.id,
-                channels = parsed.toEntities(existing.id, startPosition = 0),
-                rawCache = raw
+                channels = parsed.toEntities(existing.id, startPosition = 0)
             )
+            true
         } else {
             val playlistId = dao.insertPlaylist(
                 PlaylistEntity(
                     name = name,
                     source = source,
                     isLocalFile = false,
-                    rawContentCache = raw,
-                    channelCount = parsed.size,
+                    channelCount = 0,
                     updatedAt = System.currentTimeMillis()
                 )
             )
-            dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
+            try {
+                PlaylistCacheStorage.write(context, playlistId, raw)
+                val count = (PlaylistCacheStorage.openReader(context, playlistId)
+                    ?: BufferedReader(StringReader(raw))).use { reader ->
+                    streamReaderIntoPlaylist(reader, playlistId)
+                }
+                if (count == 0) {
+                    PlaylistCacheStorage.delete(context, playlistId)
+                    dao.deletePlaylistById(playlistId)
+                    false
+                } else {
+                    dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis())
+                    true
+                }
+            } catch (t: Throwable) {
+                PlaylistCacheStorage.delete(context, playlistId)
+                dao.deletePlaylistById(playlistId)
+                if (t is CancellationException) throw t
+                Log.e(TAG, "Failed seeding bundled playlist $assetName", t)
+                false
+            }
         }
-        return true
     }
 
     suspend fun ensureSnrtPlaylistSeeded(): Long = withContext(Dispatchers.IO) {
@@ -340,10 +419,10 @@ class IptvRepository(
             if (existing.name != SnrtChannels.PLAYLIST_NAME) {
                 dao.renamePlaylist(existing.id, SnrtChannels.PLAYLIST_NAME)
             }
-            val hasLegacyTsCorp = existing.rawContentCache?.contains("/ts_corp/", ignoreCase = true) == true ||
-                cachedChannels.any { it.streamUrl.contains("/ts_corp/", ignoreCase = true) }
-            val hasLegacyGroupName = existing.rawContentCache?.contains("group-title=\"SNRT Maroc\"", ignoreCase = true) == true ||
-                cachedChannels.any { it.groupTitle.equals("SNRT Maroc", ignoreCase = true) }
+            val hasLegacyTsCorp = cachedChannels.any { it.streamUrl.contains("/ts_corp/", ignoreCase = true) } ||
+                PlaylistCacheStorage.containsAnyIgnoreCase(context, existing.id, "/ts_corp/")
+            val hasLegacyGroupName = cachedChannels.any { it.groupTitle.equals("SNRT Maroc", ignoreCase = true) } ||
+                PlaylistCacheStorage.containsAnyIgnoreCase(context, existing.id, "group-title=\"SNRT Maroc\"")
             val hasMissingDefaultLogos = channels.any { def ->
                 !def.logoUrl.isNullOrBlank() && cachedChannels.any { c ->
                     c.name.equals(def.name, ignoreCase = true) && c.logoUrl.isNullOrBlank()
@@ -351,11 +430,13 @@ class IptvRepository(
             }
             if ((hasLegacyTsCorp || hasLegacyGroupName || hasMissingDefaultLogos) && parsed.isNotEmpty()) {
                 SnrtChannels.logI("[MIGRATION] Refreshing Maroc playlist (${parsed.size} channels, ts_corp=$hasLegacyTsCorp, legacyGroup=$hasLegacyGroupName, logos=$hasMissingDefaultLogos)")
+                PlaylistCacheStorage.write(context, existing.id, m3u)
                 dao.replaceChannelsForPlaylist(
                     playlistId = existing.id,
-                    channels = parsed.toEntities(existing.id, startPosition = 0),
-                    rawCache = m3u
+                    channels = parsed.toEntities(existing.id, startPosition = 0)
                 )
+            } else if (!PlaylistCacheStorage.exists(context, existing.id) && m3u.isNotBlank()) {
+                PlaylistCacheStorage.write(context, existing.id, m3u)
             }
             return@withContext existing.id
         }
@@ -364,11 +445,11 @@ class IptvRepository(
                 name = SnrtChannels.PLAYLIST_NAME,
                 source = SnrtChannels.PLAYLIST_SOURCE,
                 isLocalFile = false,
-                rawContentCache = m3u,
                 channelCount = parsed.size,
                 updatedAt = System.currentTimeMillis()
             )
         )
+        PlaylistCacheStorage.write(context, playlistId, m3u)
         if (parsed.isNotEmpty()) {
             dao.insertChannelsChunked(parsed.toEntities(playlistId, startPosition = 0))
         }
@@ -384,16 +465,15 @@ class IptvRepository(
                 name = SnrtChannels.PLAYLIST_NAME,
                 source = SnrtChannels.PLAYLIST_SOURCE,
                 isLocalFile = false,
-                rawContentCache = m3u,
                 channelCount = parsed.size,
                 updatedAt = System.currentTimeMillis()
             )
         )
+        PlaylistCacheStorage.write(context, playlistId, m3u)
         if (parsed.isNotEmpty()) {
             dao.replaceChannelsForPlaylist(
                 playlistId = playlistId,
-                channels = parsed.toEntities(playlistId, startPosition = 0),
-                rawCache = m3u
+                channels = parsed.toEntities(playlistId, startPosition = 0)
             )
         }
         playlistId
@@ -428,7 +508,8 @@ class IptvRepository(
     }
 
     suspend fun addPlaylistFromUrl(rawUrl: String, customName: String?): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
+        var createdPlaylistId: Long? = null
+        try {
             val normalizedUrl = normalizeUrl(rawUrl)
             val finalName = customName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: M3uParser.inferPlaylistNameFromUrl(normalizedUrl)
@@ -438,27 +519,40 @@ class IptvRepository(
                     name = finalName,
                     source = normalizedUrl,
                     isLocalFile = false,
-                    rawContentCache = null,
                     channelCount = 0,
                     updatedAt = System.currentTimeMillis()
                 )
             )
-            try {
-                val count = streamUrlIntoPlaylist(normalizedUrl, playlistId)
-                if (count == 0) {
-                    throw IllegalArgumentException("Aucune chaîne trouvée dans cette liste M3U.")
-                }
-                dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis(), rawCache = null)
-                playlistId
-            } catch (t: Throwable) {
-                dao.deletePlaylistById(playlistId)
-                throw t
+            createdPlaylistId = playlistId
+            val count = streamUrlIntoPlaylist(
+                url = normalizedUrl,
+                targetPlaylistId = playlistId,
+                cachePlaylistId = playlistId
+            )
+            if (count == 0) {
+                throw IllegalArgumentException("Aucune chaîne trouvée dans cette liste M3U.")
             }
+            dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis())
+            Result.success(playlistId)
+        } catch (ce: CancellationException) {
+            createdPlaylistId?.let { id ->
+                PlaylistCacheStorage.delete(context, id)
+                dao.deletePlaylistById(id)
+            }
+            throw ce
+        } catch (t: Throwable) {
+            createdPlaylistId?.let { id ->
+                PlaylistCacheStorage.delete(context, id)
+                dao.deletePlaylistById(id)
+            }
+            Log.e(TAG, "Failed adding playlist from URL: $rawUrl", t)
+            Result.failure(t)
         }
     }
 
     suspend fun addPlaylistFromUri(uri: Uri, customName: String?): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
+        var createdPlaylistId: Long? = null
+        try {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
@@ -480,104 +574,160 @@ class IptvRepository(
                     name = finalName,
                     source = uri.toString(),
                     isLocalFile = true,
-                    rawContentCache = null,
                     channelCount = 0,
                     updatedAt = System.currentTimeMillis()
                 )
             )
-            try {
-                val count = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                    streamReaderIntoPlaylist(reader, playlistId)
-                } ?: throw IOException("Impossible de lire le fichier sélectionné")
+            createdPlaylistId = playlistId
 
-                if (count == 0) {
-                    throw IllegalArgumentException("Aucune chaîne trouvée dans ce fichier M3U.")
-                }
-                dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis(), rawCache = null)
-                playlistId
-            } catch (t: Throwable) {
-                dao.deletePlaylistById(playlistId)
-                throw t
+            val cachedFile = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                PlaylistCacheStorage.writeFromReader(context, playlistId, reader)
+            } ?: throw IOException("Impossible de lire le fichier sélectionné")
+
+            val count = cachedFile.bufferedReader(Charsets.UTF_8).use { reader ->
+                streamReaderIntoPlaylist(reader, playlistId)
             }
+            if (count == 0) {
+                throw IllegalArgumentException("Aucune chaîne trouvée dans ce fichier M3U.")
+            }
+            dao.updatePlaylistMeta(playlistId, count, System.currentTimeMillis())
+            Result.success(playlistId)
+        } catch (ce: CancellationException) {
+            createdPlaylistId?.let { id ->
+                PlaylistCacheStorage.delete(context, id)
+                dao.deletePlaylistById(id)
+            }
+            throw ce
+        } catch (t: Throwable) {
+            createdPlaylistId?.let { id ->
+                PlaylistCacheStorage.delete(context, id)
+                dao.deletePlaylistById(id)
+            }
+            Log.e(TAG, "Failed adding playlist from URI: $uri", t)
+            Result.failure(t)
         }
     }
 
     suspend fun refreshPlaylist(playlistId: Long): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        var tempId: Long? = null
+        try {
             val playlist = dao.getPlaylistById(playlistId)
                 ?: throw IllegalStateException("Liste introuvable.")
 
-            val tempId = dao.insertPlaylist(
+            val stagingId = dao.insertPlaylist(
                 PlaylistEntity(
                     name = "__tmp__",
                     source = "__tmp__:$playlistId:${System.nanoTime()}",
                     isLocalFile = playlist.isLocalFile,
-                    rawContentCache = null,
                     channelCount = 0
                 )
             )
-            try {
-                val count = when {
-                    playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE -> {
-                        BufferedReader(StringReader(DEFAULT_PLAYLIST_M3U)).use { reader ->
-                            streamReaderIntoPlaylist(reader, tempId)
-                        }
+            tempId = stagingId
+
+            val count = when {
+                playlist.source == DEFAULT_PLAYLIST_SOURCE || playlist.source == LEGACY_DEFAULT_PLAYLIST_SOURCE -> {
+                    PlaylistCacheStorage.write(context, playlistId, DEFAULT_PLAYLIST_M3U)
+                    BufferedReader(StringReader(DEFAULT_PLAYLIST_M3U)).use { reader ->
+                        streamReaderIntoPlaylist(reader, stagingId)
                     }
-                    playlist.source == DEFAULT_FILMS_PLAYLIST_SOURCE -> {
-                        val raw = readAssetM3u(DEFAULT_FILMS_ASSET)
-                            ?: playlist.rawContentCache
+                }
+                playlist.source == DEFAULT_FILMS_PLAYLIST_SOURCE -> {
+                    val assetRaw = readAssetM3u(DEFAULT_FILMS_ASSET)
+                    if (assetRaw != null) {
+                        PlaylistCacheStorage.write(context, playlistId, assetRaw)
+                        BufferedReader(StringReader(assetRaw)).use { reader ->
+                            streamReaderIntoPlaylist(reader, stagingId)
+                        }
+                    } else {
+                        val cachedReader = PlaylistCacheStorage.openReader(context, playlistId)
                             ?: throw IOException("Playlist Films introuvable.")
-                        BufferedReader(StringReader(raw)).use { reader ->
-                            streamReaderIntoPlaylist(reader, tempId)
-                        }
+                        cachedReader.use { streamReaderIntoPlaylist(it, stagingId) }
                     }
-                    playlist.source == DEFAULT_SPORTS_PLAYLIST_SOURCE -> {
-                        val raw = readAssetM3u(DEFAULT_SPORTS_ASSET)
-                            ?: playlist.rawContentCache
+                }
+                playlist.source == DEFAULT_SPORTS_PLAYLIST_SOURCE -> {
+                    val assetRaw = readAssetM3u(DEFAULT_SPORTS_ASSET)
+                    if (assetRaw != null) {
+                        PlaylistCacheStorage.write(context, playlistId, assetRaw)
+                        BufferedReader(StringReader(assetRaw)).use { reader ->
+                            streamReaderIntoPlaylist(reader, stagingId)
+                        }
+                    } else {
+                        val cachedReader = PlaylistCacheStorage.openReader(context, playlistId)
                             ?: throw IOException("Playlist Sports introuvable.")
-                        BufferedReader(StringReader(raw)).use { reader ->
-                            streamReaderIntoPlaylist(reader, tempId)
-                        }
+                        cachedReader.use { streamReaderIntoPlaylist(it, stagingId) }
                     }
-                    playlist.source == SnrtChannels.PLAYLIST_SOURCE -> {
-                        val refreshed = SnrtChannels.refreshConfigFromRemote(context)
-                        val snrtM3u = SnrtChannels.toM3u(refreshed.channels)
-                        BufferedReader(StringReader(snrtM3u)).use { reader ->
-                            streamReaderIntoPlaylist(reader, tempId)
-                        }
-                    }
-                    playlist.isLocalFile -> {
-                        runCatching {
-                            context.contentResolver.openInputStream(Uri.parse(playlist.source))
-                                ?.bufferedReader()?.use { reader ->
-                                    streamReaderIntoPlaylist(reader, tempId)
-                                } ?: throw IOException("Impossible de lire le fichier")
-                        }.getOrElse { err ->
-                            val fallback = playlist.rawContentCache ?: throw err
-                            dao.deleteChannelsForPlaylist(tempId)
-                            BufferedReader(StringReader(fallback)).use { reader ->
-                                streamReaderIntoPlaylist(reader, tempId)
-                            }
-                        }
-                    }
-                    else -> streamUrlIntoPlaylist(playlist.source, tempId)
                 }
-
-                if (count == 0) {
-                    throw IllegalArgumentException("Aucune chaîne trouvée lors de l'actualisation.")
+                playlist.source == SnrtChannels.PLAYLIST_SOURCE -> {
+                    val refreshed = SnrtChannels.refreshConfigFromRemote(context)
+                    val snrtM3u = SnrtChannels.toM3u(refreshed.channels)
+                    PlaylistCacheStorage.write(context, playlistId, snrtM3u)
+                    BufferedReader(StringReader(snrtM3u)).use { reader ->
+                        streamReaderIntoPlaylist(reader, stagingId)
+                    }
                 }
-
-                dao.swapStagingPlaylistChannels(
-                    targetPlaylistId = playlistId,
-                    tempPlaylistId = tempId,
-                    count = count,
-                    rawCache = null
-                )
-                count
-            } catch (t: Throwable) {
-                dao.deletePlaylistById(tempId)
-                throw t
+                playlist.isLocalFile -> {
+                    val freshCount = runCatching {
+                        val stagedFile = context.contentResolver.openInputStream(Uri.parse(playlist.source))
+                            ?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                                PlaylistCacheStorage.writeFromReader(context, stagingId, reader)
+                            } ?: throw IOException("Impossible de lire le fichier")
+                        stagedFile.bufferedReader(Charsets.UTF_8).use { reader ->
+                            streamReaderIntoPlaylist(reader, stagingId)
+                        }
+                    }.getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        Log.w(TAG, "Local URI unreadable for playlist=$playlistId, trying disk cache", err)
+                        val fallbackReader = PlaylistCacheStorage.openReader(context, playlistId) ?: throw err
+                        dao.deleteChannelsForPlaylist(stagingId)
+                        fallbackReader.use { streamReaderIntoPlaylist(it, stagingId) }
+                    }
+                    if (PlaylistCacheStorage.exists(context, stagingId)) {
+                        PlaylistCacheStorage.fileFor(context, stagingId).let { src ->
+                            runCatching { src.copyTo(PlaylistCacheStorage.fileFor(context, playlistId), overwrite = true) }
+                        }
+                        PlaylistCacheStorage.delete(context, stagingId)
+                    }
+                    freshCount
+                }
+                else -> {
+                    val fetchedCount = streamUrlIntoPlaylist(
+                        url = playlist.source,
+                        targetPlaylistId = stagingId,
+                        cachePlaylistId = stagingId
+                    )
+                    if (fetchedCount > 0 && PlaylistCacheStorage.exists(context, stagingId)) {
+                        PlaylistCacheStorage.fileFor(context, stagingId).let { src ->
+                            runCatching { src.copyTo(PlaylistCacheStorage.fileFor(context, playlistId), overwrite = true) }
+                        }
+                    }
+                    PlaylistCacheStorage.delete(context, stagingId)
+                    fetchedCount
+                }
             }
+
+            if (count == 0) {
+                throw IllegalArgumentException("Aucune chaîne trouvée lors de l'actualisation.")
+            }
+
+            dao.swapStagingPlaylistChannels(
+                targetPlaylistId = playlistId,
+                tempPlaylistId = stagingId,
+                count = count
+            )
+            Result.success(count)
+        } catch (ce: CancellationException) {
+            tempId?.let { id ->
+                PlaylistCacheStorage.delete(context, id)
+                dao.deletePlaylistById(id)
+            }
+            throw ce
+        } catch (t: Throwable) {
+            tempId?.let { id ->
+                PlaylistCacheStorage.delete(context, id)
+                dao.deletePlaylistById(id)
+            }
+            Log.e(TAG, "Failed refreshing playlist id=$playlistId", t)
+            Result.failure(t)
         }
     }
 
@@ -590,6 +740,7 @@ class IptvRepository(
 
     suspend fun deletePlaylist(playlistId: Long) = withContext(Dispatchers.IO) {
         dao.deletePlaylistById(playlistId)
+        PlaylistCacheStorage.delete(context, playlistId)
     }
 
     private fun normalizeUrl(rawUrl: String): String {
@@ -604,7 +755,11 @@ class IptvRepository(
         }
     }
 
-    private fun streamUrlIntoPlaylist(url: String, playlistId: Long): Int {
+    private fun streamUrlIntoPlaylist(
+        url: String,
+        targetPlaylistId: Long,
+        cachePlaylistId: Long
+    ): Int {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "LiveIPTV/3.3 (Android)")
@@ -615,7 +770,12 @@ class IptvRepository(
             }
             val reader = response.body?.charStream()?.buffered()
                 ?: throw IOException("Réponse vide du serveur")
-            return reader.use { streamReaderIntoPlaylist(it, playlistId) }
+            val cachedFile = reader.use {
+                PlaylistCacheStorage.writeFromReader(context, cachePlaylistId, it)
+            } ?: throw IOException("Impossible d'enregistrer le cache de la playlist")
+            return cachedFile.bufferedReader(Charsets.UTF_8).use { buffered ->
+                streamReaderIntoPlaylist(buffered, targetPlaylistId)
+            }
         }
     }
 
@@ -653,7 +813,13 @@ class IptvRepository(
                 logoUrl = ch.logoUrl,
                 tvgId = ch.tvgId,
                 userAgent = ch.userAgent,
-                referrer = ch.referrer
+                referrer = ch.referrer,
+                sortPriority = ChannelSortPriority.compute(
+                    name = ch.name,
+                    groupTitle = ch.groupTitle,
+                    tvgId = ch.tvgId,
+                    streamUrl = ch.streamUrl
+                )
             )
         }
     }

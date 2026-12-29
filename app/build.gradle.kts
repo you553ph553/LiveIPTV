@@ -17,7 +17,7 @@ android {
         applicationId = "com.mediatek.iptv.tvcenter"
         minSdk = 24
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 3300
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 3301
         versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "3.3"
         val githubRepoProp = (project.findProperty("githubRepo") as? String)
             ?.trim()
@@ -118,7 +118,10 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
+  implementation(libs.androidx.room.paging)
   implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.paging.runtime)
+  implementation(libs.androidx.paging.compose)
   implementation(libs.coil.compose)
   implementation(libs.coil.svg)
   implementation(libs.androidx.media3.exoplayer)

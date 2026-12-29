@@ -16,6 +16,7 @@
     <string name="action_save">حفظ</string>
     <string name="action_add">إضافة</string>
     <string name="action_retry">إعادة المحاولة</string>
+    <string name="channels_load_error">تعذر تحميل القنوات.</string>
     <string name="action_back">رجوع</string>
     <string name="action_clear">مسح</string>
     <string name="action_open">فتح</string>
